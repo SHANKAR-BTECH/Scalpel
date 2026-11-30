@@ -667,3 +667,17 @@ test("Vikram checks four demo-seed holds on his own findings; the assistant spea
   await expect(meera.getByTestId("sc-revised")).toHaveText("1");
   await expect(meera.getByTestId("sc-flawed")).toHaveText("0");
 });
+
+test("one story: the landing strip opens each person's step, CASE-001 shows Telco-A's work, and Verify catches a tampered sample", async ({ browser }) => {
+  const p = await (await browser.newContext()).newPage();
+  await p.goto("/");
+  await expect(p.getByTestId("story").locator("li")).toHaveCount(6);
+  await p.getByTestId("story-1").click();
+  await expect(p).toHaveURL(/case\/CASE-001/);
+  await expect(p.getByTestId("telco-on-case")).toContainText("RIG-1");
+  await p.goto("/verify");
+  await p.getByTestId("sample-ok").click();
+  await expect(p.getByTestId("verify-result")).toContainText("Intact");
+  await p.getByTestId("sample-tampered").click();
+  await expect(p.getByTestId("verify-result")).toContainText("Not intact");
+});

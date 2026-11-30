@@ -846,3 +846,14 @@ describe("demo-seed holds for the supervisor", () => {
     expect((await desk()).proposals.filter((p) => p.seed).map((p) => p.seed)).toEqual(trapOrder(1));
   });
 });
+
+describe("mid-demo state at reset", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("one hold already placed end to end, so the portal and Meera have something live", async () => {
+    await resetDemo(userById("asha")!, { seeds: true });
+    const d = await desk();
+    expect(d.holds.length).toBe(1);
+    expect(d.proposals.filter((p) => p.status === "approved").length).toBe(1);
+    expect(d.proposals.filter((p) => p.seed && p.status === "pending").length).toBe(4);
+  });
+});

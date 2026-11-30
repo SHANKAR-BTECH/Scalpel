@@ -38,7 +38,8 @@ export async function loginAs(f: FormData) {
   const u = USERS.find((x) => x.id === id);
   if (!u) redirect("/login");
   await signIn(u.id);
-  redirect(u.home);
+  const next = str(f, "next");
+  redirect(/^\/[a-z]/i.test(next) ? next : u.home);
 }
 export async function logout() { await signOut(); revalidatePath("/", "layout"); redirect("/login"); }
 

@@ -15,6 +15,7 @@ import { aiView } from "@/lib/server/judge";
 import { askTelcoAction } from "@/app/actions";
 import { ago, inr, when } from "@/lib/format";
 import { userById } from "@/lib/users";
+import { alerts, ACTION_LABEL } from "@/lib/server/telco";
 
 export default async function CasePage({ params }: { params: Promise<{ id: string }> }) {
   const u = await requireUser("officer", "supervisor");
@@ -159,6 +160,23 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
           <div className="card p-4" data-testid="phone-panel">
             <h2 className="text-[var(--phone)]">The phone behind it</h2>
             <p className="mt-1 text-[14px]">{c.calls.length} scam calls reached these victims.</p>
+            {(() => {
+              // The same case at Telco-A: the alerts its fraud desk works on these calls. Banks see the outcome only, never call records.
+              const tal = alerts().filter((a) => a.cases.includes(c.id));
+              if (!tal.length) return null;
+              return (
+                <div className="mt-3 rounded-xl border border-[var(--line)] p-3 text-[13px]" data-testid="telco-on-case">
+                  <p className="label">Calls traced by Telco-A</p>
+                  <ul className="mt-1 space-y-1">
+                    {tal.map((a) => {
+                      const t = d.telcoByAlert.get(a.id), tr = d.traces.get(a.id);
+                      return <li key={a.id}><span className="mono">{a.id}</span>: {t ? <>{ACTION_LABEL[t.action]} <span className="muted">({userById(t.by)?.name ?? t.by}, {ago(t.at, d.now)})</span></> : tr ? <span className="muted">trace in progress (version {tr.version})</span> : <span className="muted">not worked yet</span>}{a.cases.length > 1 && <span className="muted"> · also behind {a.cases.filter((x) => x !== c.id).join(", ")}</span>}</li>;
+                    })}
+                  </ul>
+                  <p className="mt-1 text-[12px] muted">Telco-A shares its decision with the bank, never the call records.</p>
+                </div>
+              );
+            })()}
             <ul className="mt-3 space-y-3">
               {rigTargets.map(({ rig, t, kind, value }) => {
                 const ask = asks.find((a) => a.kind === kind && a.value === value);
@@ -222,6 +240,11 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "TRACE_SAVED": return `${who} saved the SIM trace for ${p.alert}, version ${p.version}`;
     case "TRAIL_SAVED": return `${who} saved the money trail, version ${p.version} (${(p.pins as unknown[]).length} pins)`;
     case "DECISION": return `${who} decided ${acct}: ${p.choice === "HOLD" ? `hold${p.amount ? ` ${inr(p.amount)}` : ""}` : p.choice === "NO_HOLD" ? "no hold, watch" : "send back to police"}${p.trail ? ` (trail v${p.trail.version})` : ""}`;
+    case "TELCO_DECISION": return `Telco-A (${who}) decided ${p.alert}: ${(ACTION_LABEL as Record<string, string>)[p.action]?.toLowerCase() ?? p.action}`;
+    case "TELCO_GROUP": return `Telco-A (${who}) acted on ${(p.sims as unknown[]).length} linked SIMs from ${p.alert}`;
+    case "TELCO_SHOP": return `Telco-A (${who}) ${p.outcome === "SUSPENDED" ? "suspended" : "could not suspend"} shop ${p.pos}`;
+    case "POLICE_PACKET": return `Telco-A packed call records for ${p.alert} for the police (not shared with the bank)`;
+    case "DRAFT_SIGNED": return `Telco-A (${who}) signed its report to DoT on ${p.alert}`;
     default: return `${who}: ${e.type}`;
   }
 }

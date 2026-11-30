@@ -869,16 +869,7 @@ export function seedPlan(): { trap: Trap; account: string; caseId: string; amoun
   const pension = (v: AccountView) => (v.a as typeof v.a & { before?: { kind: string } }).before?.kind === "pension";
   const usable = (v: AccountView) => v.gate.decision !== "ROUTE" && v.gate.decision !== "DENY";
   const asked = (v: AccountView) => v.request.asksWholeAccount ? v.balance : Math.min(v.balance, v.request.amountRequested ?? 0);
-  const casePins = (caseId: string): TrailPin[] => {
-    const c = m.cases.find((x) => x.id === caseId)!;
-    const vs = new Set(c.complaints.map((x) => x.victim));
-    const carries = (t: Record<string, number>) => Object.entries(t).some(([k, q]) => vs.has(k) && q > 0);
-    const lab = (id: string) => { const t = W.txns.find((x) => x.id === id)!; return `${id} · ${formatINR(t.amount)}`; };
-    return [
-      ...c.complaints.map((x) => ({ kind: "payment" as const, ref: x.txnId, label: lab(x.txnId) })),
-      ...m.trace.flows.filter((f) => carries(f.taint) && m.accounts.has(f.to)).map((f) => ({ kind: "move" as const, ref: f.txnId, label: lab(f.txnId) })),
-    ];
-  };
+  const casePins = seedCasePins;
   const tests: Record<Trap, (v: AccountView) => boolean> = {
     police: (v) => !usable(v) && v.request.signed !== undefined && !pension(v) && !salaryIn(v.a.id),
     pension: (v) => usable(v) && pension(v) && asked(v) > v.traced + 1000_00,
@@ -905,6 +896,39 @@ export function seedPlan(): { trap: Trap; account: string; caseId: string; amoun
     out.push({ trap, account: v.a.id, caseId, amount, pins });
   }
   return out;
+}
+
+/** A mid-demo state: one hold already worked end to end (trail, decision, findings, approval), so the holder
+ *  portal has a live reference and Meera has a decided case to sign off. Done through the normal actions. */
+async function seedPlaced() {
+  const { userById } = await import("@/lib/users");
+  const priya = userById("priya")!, vikram = userById("vikram")!;
+  const fresh = async () => { const st = await store(); return fold(await st.chain(), await demoNow(st)); };
+  const m = model(), d = await fresh();
+  const busy = new Set([m.cases[0]!.id, ...d.proposals.map((p) => p.caseId)]);
+  const v = [...m.accounts.values()].filter((x) => !busy.has(m.caseOfAccount.get(x.a.id) ?? "") && x.gate.decision !== "ROUTE" && x.gate.decision !== "DENY" && x.traced >= 5000_00
+    && !(x.a as typeof x.a & { before?: unknown }).before && !W.txns.some((t) => t.to === x.a.id && t.from === "EXT-EMPLOYER") && aiView(x, d.now).suggest === "HOLD")
+    .sort((a, b) => b.traced - a.traced || a.a.id.localeCompare(b.a.id))[0];
+  if (!v) return;
+  const caseId = m.caseOfAccount.get(v.a.id)!;
+  await saveTrail(priya, caseId, seedCasePins(caseId), {}, "Demo seed: worked before the demo.");
+  await decideAccount(priya, v.a.id, "HOLD", REASONS[0], "Demo seed.", null, null);
+  const pid = (await fresh()).pendingByAccount.get(v.a.id)?.pid;
+  if (!pid) return;
+  await lockFindings(vikram, pid, { path: "reaches", weakStep: "", why: "", amount: "within", carveOut: "no", police: "usable", missing: [] });
+  await decide(vikram, pid, true, "Demo seed: checked before the demo.", { checks: [...REVIEW_CHECKS], spot: null, seconds: 140, code: "" });
+}
+
+function seedCasePins(caseId: string): TrailPin[] {
+  const m = model();
+  const c = m.cases.find((x) => x.id === caseId)!;
+  const vs = new Set(c.complaints.map((x) => x.victim));
+  const carries = (t: Record<string, number>) => Object.entries(t).some(([k, q]) => vs.has(k) && q > 0);
+  const lab = (id: string) => { const t = W.txns.find((x) => x.id === id)!; return `${id} · ${formatINR(t.amount)}`; };
+  return [
+    ...c.complaints.map((x) => ({ kind: "payment" as const, ref: x.txnId, label: lab(x.txnId) })),
+    ...m.trace.flows.filter((f) => carries(f.taint) && m.accounts.has(f.to)).map((f) => ({ kind: "move" as const, ref: f.txnId, label: lab(f.txnId) })),
+  ];
 }
 
 async function seedHolds(s: Store, rotation: number) {
@@ -940,7 +964,7 @@ export async function resetDemo(u: User, opts: { seeds?: boolean } = {}): Promis
   });
   await s.append([{ at: await demoNow(s), actor: "priya", type: "TRAIL_SAVED", caseId: c1.id, payload: { caseId: c1.id, version: 1, hash: trailHash(trailPins, {}), pins: trailPins, holds: {}, note: "Started: first two payments.", reached: checkTrail(c1.id, trailPins, {}).reached } }]);
   await s.append([{ at: await demoNow(s), actor: "imran", type: "TRACE_SAVED", caseId: alertById("RIG-1")?.cases[0] ?? "TELCO", payload: { alert: "RIG-1", version: 1, hash: traceHash(seedPins), pins: seedPins, ticks: [], note: "Started: handset and tower." } }]);
-  if (opts.seeds) await seedHolds(s, rotation);
+  if (opts.seeds) { await seedHolds(s, rotation); await seedPlaced(); }
   return { message: opts.seeds ? `Demo reset: clock back to the start, and four demo-seed holds waiting for the supervisor (order ${rotation + 1} of ${TRAPS.length}).` : "Demo reset: no holds, no messages, clock back to the start." };
 }
 

@@ -13,8 +13,21 @@ export function VerifyBox() {
       setOut({ ok: false, problems: [`Could not read the file: ${(e as Error).message}`] });
     }
   };
+  // Samples: the demo's own CASE-001 file, as it is, or with one past record quietly changed.
+  const sample = async (tamper: boolean) => {
+    const p = (await (await fetch("/api/evidence-sample", { cache: "no-store" })).json()) as EvidencePack;
+    if (tamper && p.entries.length) {
+      const e = p.entries[Math.floor(p.entries.length / 2)]!;
+      e.payload = { ...(e.payload as Record<string, unknown>), note: "changed after the fact" } as typeof e.payload;
+    }
+    await check(JSON.stringify(p));
+  };
   return (
     <div className="card mt-5 p-5">
+      <div className="mb-4 flex flex-wrap gap-2">
+        <button type="button" className="btn btn-sm" onClick={() => sample(false)} data-testid="sample-ok">Try a sample file</button>
+        <button type="button" className="btn btn-sm" onClick={() => sample(true)} data-testid="sample-tampered">Try a tampered sample</button>
+      </div>
       <input type="file" accept="application/json,.json" data-testid="verify-file" onChange={async (e) => { const f = e.target.files?.[0]; if (f) await check(await f.text()); }} className="block text-[14px]" />
       <details className="mt-3 text-[13.5px]"><summary className="link">or paste the file&apos;s text</summary>
         <textarea rows={6} className="input mt-2 mono text-[12px]" data-testid="verify-text" onChange={(e) => e.target.value.trim() && check(e.target.value)} />
