@@ -18,7 +18,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Motion>
         <Header />
         <main className="mx-auto w-full max-w-[1760px] px-4 pb-16 pt-6 sm:px-6 lg:px-10">{children}</main>
-        <footer className="mx-auto w-full max-w-[1760px] px-4 pb-6 text-[12px] muted sm:px-6 lg:px-10 no-print">Fictional people, banks and numbers. Not legal advice.</footer>
+        <footer className="mx-auto w-full max-w-[1760px] px-4 pb-6 text-[12px] muted sm:px-6 lg:px-10 no-print">Fictional people, banks and numbers. Not legal advice. <a className="link" href="/legal">The law behind the demo</a>.</footer>
         <Flash />
         </Motion>
       </body>

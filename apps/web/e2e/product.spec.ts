@@ -680,4 +680,7 @@ test("one story: the landing strip opens each person's step, CASE-001 shows Telc
   await expect(p.getByTestId("verify-result")).toContainText("Intact");
   await p.getByTestId("sample-tampered").click();
   await expect(p.getByTestId("verify-result")).toContainText("Not intact");
+  await p.goto("/legal");
+  await expect(p.getByTestId("legal-sources").locator("li")).toHaveCount(5);
+  await expect(p.getByTestId("not-claimed")).toContainText("does not claim it is an RBI rule");
 });
