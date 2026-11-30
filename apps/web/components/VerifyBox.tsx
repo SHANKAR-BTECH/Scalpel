@@ -17,8 +17,8 @@ export function VerifyBox() {
   // "drop" takes one record out and rebuilds the case fingerprint and certificate, as a careful forger would.
   const sample = async (tamper: boolean | "drop") => {
     const p = (await (await fetch("/api/evidence-sample", { cache: "no-store" })).json()) as EvidencePack;
-    if (tamper === "drop" && p.entries.length > 2) {
-      p.entries.splice(Math.floor(p.entries.length / 2), 1);
+    if (tamper === "drop" && p.entries.length >= 2) {
+      p.entries.splice(Math.floor((p.entries.length - 1) / 2), 1);   // never the newest: see the note on Verify
       p.merkleRoot = await merkleRoot(p.entries.map((e) => e.hash));
       p.certificate.partA["Merkle root of records"] = p.merkleRoot;
     } else if (tamper && p.entries.length) {

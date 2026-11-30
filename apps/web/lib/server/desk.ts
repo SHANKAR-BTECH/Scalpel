@@ -27,7 +27,7 @@ import { sisters, protectedReason, shopAbuse, shopDocCount, blast } from "./telc
 import { caseProof, pickAnswer, MATCH } from "./proof";
 import { draftPlan, AGREE_REASONS, blindSpot as draftWrong, vikramBrief, aiWrong, BRIEF_KEYS, type BriefKey } from "./coworker";
 import { norm as tnorm } from "./telcodata";
-import { returnSplit, ORDER_KINDS, POLICE_RESTORE_BELOW, type OrderKind, type SplitLine } from "./closing";
+import { returnSplit, ORDER_KINDS, POLICE_RESTORE_BELOW, type OrderKind, type SplitLine, type PoliceOrder } from "./closing";
 const REVIEW_LABEL: Record<string, string> = { path: "money path", amount: "amount", police: "police request", impact: "holder impact" };
 import type { TrailPin, TrailHolds } from "@/lib/trail";
 
@@ -128,6 +128,8 @@ export interface Desk {
   holdByAccount: Map<string, HoldRow>; pendingByAccount: Map<string, Proposal>;
   findings: Map<string, LockedFindings>; seedRotation: number | null;
   closed: Map<string, CaseClosed>;
+  /** Police decisions on holds, newest last; policeByHold holds the latest per hold. */
+  police: PoliceOrder[]; policeByHold: Map<string, PoliceOrder>;
 }
 
 export const holdRef = (seq: number) => `H-${((48211 + seq * 7919) % 90000) + 10000}`;
@@ -157,6 +159,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const drafts = new Map<string, SignedDraft>();
   const trails = new Map<string, SavedTrail>();
   const closed = new Map<string, CaseClosed>();
+  const police = new Map<string, PoliceOrder>();
   const ev = (row: HoldRow, type: HoldEvent, e: AuditEntry, note?: string) => {
     row.hold = applyEvent(row.hold, { type, at: e.at, by: e.actor, note }, policyNow(row.hold.events[0]!.at));
   };
@@ -217,6 +220,18 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         if (!row || row.hold.state === "RELEASED") break;
         ev(row, "RELEASED", e, "Returned to the victims");
         row.returned = { at: e.at, by: e.actor, order: p.order, split: p.split ?? [] };
+        for (const o of police.values()) if (o.holdId === p.holdId && o.status === "approved") o.status = "done";
+        break;
+      }
+      case "POLICE_ORDER": {
+        police.set(p.oid, { oid: p.oid, holdId: p.holdId, caseId: e.caseId, kind: p.kind, orderKind: p.orderKind ?? null, ref: p.ref ?? "", fir: p.fir ?? "", note: p.note ?? "", by: e.actor, at: e.at, status: p.kind === "KEEP" ? "done" : "pending" });
+        const row = holds.get(p.holdId);
+        if (p.kind === "KEEP" && row && row.hold.state === "ACTIVE") ev(row, "IO_DECISION", e, p.note);
+        break;
+      }
+      case "POLICE_SP": {
+        const o = police.get(p.oid);
+        if (o && o.status === "pending") { o.status = p.approved ? "approved" : "rejected"; o.sp = { by: e.actor, at: e.at, approved: p.approved, note: p.note ?? "" }; }
         break;
       }
       case "CASE_CLOSED":
@@ -307,7 +322,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const linkOf = new Map(links.filter((l) => l.ok).map((l) => [l.alert, l] as const));
   const trailOfAccount = new Map<string, SavedTrail>();
   for (const t of trails.values()) for (const a of t.reached) if (!trailOfAccount.has(a)) trailOfAccount.set(a, t);
-  return { now, chain, telco, telcoByAlert, fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed };
+  return { now, chain, telco, telcoByAlert, fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, police: [...police.values()], policeByHold: new Map([...police.values()].map((o) => [o.holdId, o] as const)), decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed };
 }
 
 /** Read once per page render: the header and the page share it instead of each asking the database. */
@@ -370,8 +385,8 @@ export function simSwapLookup(msisdn: string, now: number): number | null {
 // ---------- actions ----------
 
 export class DeskError extends Error {}
-function must(ok: unknown, msg: string): asserts ok { if (!ok) throw new DeskError(msg); }
-const id = (p: string) => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+export function must(ok: unknown, msg: string): asserts ok { if (!ok) throw new DeskError(msg); }
+export const id = (p: string) => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 export interface ActionResult { message: string }
 
@@ -426,6 +441,9 @@ export async function proposeReturn(u: User, holdId: string, orderKind: string, 
   const row = fold(await s.chain(), now).holds.find((h) => h.hold.id === holdId);
   must(row && row.hold.state === "ACTIVE", "This hold is not active.");
   must(orderKind !== "POLICE" || row.hold.amount < POLICE_RESTORE_BELOW, "From ₹50,000 up, the money goes back only on a court order.");
+  // A police order reaches the bank only through the police desk, approved by the SP; the bank cannot type one in.
+  const po = fold(await s.chain(), now).policeByHold.get(holdId);
+  must(orderKind !== "POLICE" || (po && po.kind === "REFUND" && po.status === "approved" && po.ref === ref), "A police refund order must come from the police desk, approved by the SP.");
   const split = returnSplit(row.hold.account, row.caseId, row.hold.amount);
   must(split.length > 0, "No victim's money is traced in this account, so there is nobody to return it to.");
   const label = holderName(model().accounts.get(row.hold.account)!.a);

@@ -30,3 +30,10 @@ export const lossOf = (complaintId: string) => {
   const cp = W.complaints.find((c) => c.id === complaintId);
   return cp ? W.txns.find((t) => t.id === cp.txnId)?.amount ?? 0 : 0;
 };
+
+/** A police decision on a held amount (police desk). REFUND needs the SP's approval before the bank acts on it
+ *  (MHA SOP Para 11); KEEP is the IO's reasoned decision to keep the hold, recorded at once. */
+export interface PoliceOrder {
+  oid: string; holdId: string; caseId: string; kind: "REFUND" | "KEEP"; orderKind: OrderKind | null; ref: string; fir: string; note: string;
+  by: string; at: number; status: "pending" | "approved" | "rejected" | "done"; sp?: { by: string; at: number; approved: boolean; note: string };
+}

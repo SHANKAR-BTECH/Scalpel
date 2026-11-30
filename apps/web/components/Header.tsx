@@ -17,6 +17,8 @@ const LINKS: Record<Role | "public", { href: string; label: string }[]> = {
   supervisor: [{ href: "/approvals", label: "Approvals" }, { href: "/holds", label: "Holds" }, { href: "/inbox", label: "Inbox" }, { href: "/mules", label: "Mules" }],
   auditor: [{ href: "/assure", label: "Assure" }, { href: "/mules", label: "Mules" }, { href: "/holds", label: "Holds" }],
   telco: [{ href: "/telco", label: "Alerts" }, { href: "/telco/work", label: "Workbench" }, { href: "/telco/police", label: "Police requests" }],
+  police: [{ href: "/police", label: "Police desk" }],
+  sp: [{ href: "/police", label: "Police desk" }],
   admin: [{ href: "/admin", label: "Admin" }],
   victim: [{ href: "/victim", label: "My complaint" }],
   public: [{ href: "/portal", label: "Account holder" }, { href: "/verify", label: "Verify a file" }],
@@ -30,6 +32,7 @@ export async function Header() {
   const badge: Record<string, number> = {};
   if (d && u?.role === "supervisor") badge["/approvals"] = d.proposals.filter((p) => p.status === "pending").length;
   if (d && u?.role === "telco") badge["/telco"] = d.asks.filter((a) => !a.done).length + alerts().filter((a) => alertShown(a, d.telcoByAlert) && !d.telcoByAlert.has(a.id)).length + returnItems().filter((r) => returnShown(r, d.telcoByAlert) && !d.returnByItem.has(r.id)).length;
+  if (d && u?.role === "sp") badge["/police"] = d.police.filter((o) => o.status === "pending").length;
   if (d && u?.role === "telco") badge["/telco/police"] = leaRequests().filter((r) => !d.leaByReq.has(r.id)).length;
   const links = (u ? LINKS[u.role] : LINKS.public).map((l) => ({ ...l, badge: badge[l.href] ?? 0 }));
   return (

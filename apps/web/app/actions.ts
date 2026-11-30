@@ -11,6 +11,7 @@ import * as L from "@/lib/server/lookup";
 import * as G from "@/lib/server/telcogroup";
 import { checkTrace, cleanPins } from "@/lib/server/tracecheck";
 import * as B from "@/lib/server/bank";
+import * as P from "@/lib/server/police";
 import { checkTrail, cleanTrail } from "@/lib/server/trailcheck";
 
 export interface Result { ok: boolean; message: string; at?: number }
@@ -68,6 +69,15 @@ export async function proposeReleaseAction(_: Result | null, f: FormData) {
 }
 export async function proposeReturnAction(_: Result | null, f: FormData) {
   return run(async () => D.proposeReturn(await me(), str(f, "hold"), str(f, "order"), str(f, "ref")));
+}
+export async function policeRefundAction(_: Result | null, f: FormData) {
+  return run(async () => P.orderRefund(await me(), str(f, "hold"), str(f, "fir"), str(f, "court")));
+}
+export async function policeKeepAction(_: Result | null, f: FormData) {
+  return run(async () => P.keepHold(await me(), str(f, "hold"), str(f, "reason"), str(f, "note")));
+}
+export async function spDecideAction(_: Result | null, f: FormData) {
+  return run(async () => P.spDecide(await me(), str(f, "oid"), str(f, "approved") === "yes", str(f, "note")));
 }
 export async function closeCaseAction(_: Result | null, f: FormData) {
   return run(async () => D.closeCase(await me(), str(f, "case")));

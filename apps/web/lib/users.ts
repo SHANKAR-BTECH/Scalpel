@@ -1,5 +1,5 @@
 /** The demo team. Fictional people at a fictional bank and telecom company. Safe to import in the browser. */
-export type Role = "officer" | "supervisor" | "auditor" | "telco" | "admin" | "victim";
+export type Role = "officer" | "supervisor" | "auditor" | "telco" | "police" | "sp" | "admin" | "victim";
 
 export interface User { id: string; name: string; role: Role; org: string; title: string; home: string; can: string[] }
 
@@ -12,6 +12,10 @@ export const USERS: User[] = [
     can: ["Checks that holds match the traced money", "Downloads the evidence file for any case", "Proves nothing was edited later"] },
   { id: "imran", name: "Imran Shaikh", role: "telco", org: "Telco-A", title: "Telecom fraud analyst", home: "/telco",
     can: ["Finds the phone behind many cases (SIM boxes, shared handsets)", "Blocks handsets, SIMs and routes", "Refuses to block spoofed or protected numbers"] },
+  { id: "io", name: "Sunil Pandey", role: "police", org: "Cyber Police (demo)", title: "Investigating officer, Cyber Crime PS", home: "/police",
+    can: ["Sees the holds placed on police requests and the holders' explanations", "Orders held money back to victims, or keeps the hold with reasons"] },
+  { id: "sp", name: "Anjali Mehta", role: "sp", org: "Cyber Police (demo)", title: "Superintendent of Police, Cyber", home: "/police",
+    can: ["Approves or sends back the officer's refund orders (MHA SOP Para 11)"] },
   { id: "victim", name: "Geeta Bose", role: "victim", org: "Fraud victim", title: "Complaint C00012, Kanpur", home: "/victim",
     can: ["See the progress of your complaint"] },
   { id: "asha", name: "Asha Kulkarni", role: "admin", org: "Scalpel demo", title: "Demo admin", home: "/admin",
@@ -26,4 +30,4 @@ export const SEED_USERS: User[] = [
 ];
 
 export const userById = (id: string) => USERS.find((u) => u.id === id) ?? SEED_USERS.find((u) => u.id === id);
-export const ROLE_LABEL: Record<Role, string> = { victim: "Victim", officer: "Fraud officer", supervisor: "Supervisor", auditor: "Compliance", telco: "Telco-A analyst", admin: "Admin" };
+export const ROLE_LABEL: Record<Role, string> = { victim: "Victim", officer: "Fraud officer", supervisor: "Supervisor", auditor: "Compliance", telco: "Telco-A analyst", police: "Police officer", sp: "Superintendent of Police", admin: "Admin" };

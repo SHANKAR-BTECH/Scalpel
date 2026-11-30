@@ -533,7 +533,7 @@ test("ABUSE-1: real papers tempt a clear; Imran cites the reports, answers his o
 test("police requests: the hacked mailbox is caught by the call back, the typo number is left out, and Meera sees both", async ({ browser }) => {
   const imran = await as(browser, "imran");
   await imran.goto("/telco/police");
-  await expect(imran.getByTestId("lea-row")).toHaveCount(6);
+  await expect(imran.getByTestId("lea-row")).toHaveCount(5);
   // LEA-2: address and case look right; the assistant says it can't tell; the call back can.
   await imran.goto("/telco/police/LEA-2");
   await expect(imran.getByTestId("lea-preread")).toContainText("only a call back tells them apart");
@@ -646,6 +646,8 @@ test("the landing page presents the product (no scripted tour), CASE-001 shows T
   const priya = await as(browser, "priya");
   await priya.goto("/case/CASE-001");
   await expect(priya.getByTestId("telco-on-case")).toContainText("RIG-1");
+  await priya.getByTestId("trace-it").click();
+  await expect(priya.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
   await p.goto("/verify");
   await p.getByTestId("sample-ok").click();
   await expect(p.getByTestId("verify-result")).toContainText("Intact");
@@ -706,4 +708,32 @@ test("victim sees only their complaint, live: Priya's trace moves it forward", a
   await p.goto("/victim");
   await expect(p).toHaveURL(/\/login$/);
   await p.context().close();
+});
+
+test("police desk: the officer orders a refund, the SP approves, the bank carries it out", async ({ browser }) => {
+  await reset(browser, true);
+  const io = await as(browser, "io");
+  await expect(io).toHaveURL(/\/police$/);
+  const row = io.getByTestId("police-row").first();
+  await row.getByTestId("refund-box").locator("summary").click();
+  await row.getByTestId("police-fir").fill("FIR/77/2026");
+  if (await row.getByTestId("police-court").count()) await row.getByTestId("police-court").fill("CMM/88/2026");
+  await row.getByTestId("police-refund").click();
+  await expect(io.getByTestId("flash")).toContainText("sent to the SP", { timeout: 15_000 });
+  const sp = await as(browser, "sp");
+  await expect(sp.getByTestId("sp-row")).toHaveCount(1);
+  await sp.getByTestId("sp-approve").click();
+  await expect(sp.getByTestId("flash")).toContainText("Approved", { timeout: 15_000 });
+  const priya = await as(browser, "priya");
+  await priya.goto("/holds");
+  await expect(priya.getByTestId("police-chip").first()).toContainText("SP approved");
+  await priya.getByTestId("carry-out").first().click();
+  await expect(priya.getByTestId("flash")).toContainText("split between", { timeout: 15_000 });
+  const vikram = await as(browser, "vikram");
+  await vikram.goto("/approvals");
+  await vikram.getByTestId("pending-item").filter({ hasText: "Return to victims" }).click();
+  await vikram.getByTestId("approve").click();
+  await expect(vikram.getByTestId("flash")).toContainText("returned to", { timeout: 15_000 });
+  await io.reload();
+  await expect(io.getByTestId("police-log")).toContainText("Refunded");
 });

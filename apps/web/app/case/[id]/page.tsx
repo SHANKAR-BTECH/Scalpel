@@ -199,13 +199,17 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
   const who = userById(e.actor)?.name ?? (e.actor.startsWith("holder:") ? "The account holder" : e.actor === "system" ? "Scalpel" : e.actor);
   const acct = p.account ? holderName(model().accounts.get(p.account)!.a) : "";
   switch (e.type) {
-    case "PROPOSE": return `${who} proposed ${p.kind === "HOLD" ? `a hold of ${inr(p.amount)}` : "a release"} on ${acct}`;
+    case "PROPOSE": return `${who} proposed ${p.kind === "HOLD" ? `a hold of ${inr(p.amount)}` : p.kind === "RETURN" ? `returning ${inr(p.amount)} to the victims` : "a release"} on ${acct}`;
     case "DECIDE": return `${who} ${p.approved ? "approved" : "rejected"} it${p.note ? `: "${p.note}"` : ""}`;
     case "HOLD_PLACED": return `Hold ${p.ref} placed: ${inr(p.amount)} on ${acct}`;
     case "NOTICE_SENT": return `Account holder told by ${p.channel} (${p.ref})`;
     case "REPLY_RECEIVED": return `Account holder explained (${p.ref})`;
     case "GRM_UPLOADED": return `${who} sent the explanation to the police (${p.ref})`;
     case "RELEASED": return `Hold released`;
+    case "RETURNED": return `Held money returned to ${count((p.split as unknown[] ?? []).length, "victims")}`;
+    case "POLICE_ORDER": return p.kind === "KEEP" ? `Police (${who}) kept the hold: ${p.note}` : `Police (${who}) ordered a refund to the victims (${p.ref})`;
+    case "POLICE_SP": return `The SP (${who}) ${p.approved ? "approved" : "sent back"} the refund order${p.note ? `: "${p.note}"` : ""}`;
+    case "CASE_CLOSED": return `${who} signed the case closed`;
     case "TELCO_ASK": return `${who} asked Telco-A to block ${p.kind === "IMEI" ? "handset" : "number"} ${p.value}`;
     case "TELCO_ACTION": return `Telco-A ${p.outcome === "BLOCKED" ? "blocked" : "refused to block"} ${p.value}`;
     case "EVIDENCE_EXPORTED": return `${who} downloaded the evidence file`;
