@@ -27,7 +27,7 @@ async function run(fn: () => Promise<{ message: string }>): Promise<Result> {
 }
 async function me() {
   const u = await currentUser();
-  if (!u) throw new D.DeskError("Please sign in again.");
+  if (!u || u.role === "victim") throw new D.DeskError("Please sign in again.");
   return u;
 }
 const str = (f: FormData, k: string) => String(f.get(k) ?? "");
@@ -115,6 +115,7 @@ export async function markReadAction() {
 
 // ---- account holder ----
 export async function holderLookup(_: Result | null, f: FormData): Promise<Result> {
+  if ((await currentUser())?.role === "victim") redirect("/victim");
   const ref = str(f, "ref").trim().toUpperCase();
   const last4 = str(f, "last4").trim();
   const d = await D.desk();

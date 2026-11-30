@@ -98,3 +98,15 @@ def test_built_demo_has_no_roles_and_ids_only_in_memo_and_worst():
         assert f'"{prefix}' not in text
     assert d["schema"] == "scalpel-demo/3"
     assert "demoSha256" not in d["provenance"]  # the fingerprint is written next to the file (demo.sha256)
+
+
+def test_victim_snapshot_shares_partial_hold_only_among_linked_complaints():
+    from scalpel_grade.demo_export import victim_snapshot
+
+    world = read_json(DEMO / "world" / "world.json")
+    # The three reports supplied this account in a 12:3:1 ratio.
+    holds = [{"account": "D09001", "held": 1600}]
+    statuses = [victim_snapshot(world, holds, c) for c in ("DSC1", "DSC2", "DSC3")]
+    assert [s["heldPaise"] for s in statuses] == [1200, 300, 100]
+    assert statuses[0]["tracedPaise"] == 3750000
+    assert victim_snapshot(world, [], "DSC1")["heldPaise"] == 0

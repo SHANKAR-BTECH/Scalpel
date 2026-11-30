@@ -18,13 +18,14 @@ const LINKS: Record<Role | "public", { href: string; label: string }[]> = {
   auditor: [{ href: "/assure", label: "Assure" }, { href: "/mules", label: "Mules" }, { href: "/holds", label: "Holds" }],
   telco: [{ href: "/telco", label: "Alerts" }, { href: "/telco/work", label: "Workbench" }, { href: "/telco/police", label: "Police requests" }],
   admin: [{ href: "/admin", label: "Admin" }],
+  victim: [{ href: "/victim", label: "My complaint" }],
   public: [{ href: "/portal", label: "Account holder" }, { href: "/verify", label: "Verify a file" }],
 };
 
 export async function Header() {
   const u = await currentUser();
   const ref = await holderRef();
-  const d = u ? await desk() : null;
+  const d = u && u.role !== "victim" ? await desk() : null;
   const s = await store();
   const badge: Record<string, number> = {};
   if (d && u?.role === "supervisor") badge["/approvals"] = d.proposals.filter((p) => p.status === "pending").length;
@@ -43,7 +44,7 @@ export async function Header() {
         <div className="ml-auto flex items-center gap-2.5">
           {d && <span className="hidden items-center gap-1.5 text-[12.5px] muted md:flex" title="Demo clock" data-testid="demo-clock"><span className="live-dot" />{when(d.now)}</span>}
           {s.kind === "memory" && u?.role === "admin" && <span className="chip chip-warn">Memory store</span>}
-          <LiveBell signedIn={Boolean(u || ref)} />
+          {u?.role !== "victim" && <LiveBell signedIn={Boolean(u || ref)} />}
           {u ? (
             <form action={logout} className="flex items-center gap-2">
               <span className="hidden text-right leading-tight sm:block"><span className="block text-[13px] font-semibold">{u.name}</span><span className="block text-[11.5px] muted">{u.title} · {u.org}</span></span>

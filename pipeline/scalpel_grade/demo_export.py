@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from scalpel_sim.export import read_json
+from scalpel_sim.tracing import split_proportional, trace
 from scalpel_sim.world import remaining_victim_money
 
 from .grade import _saved, grade_holds, oracle_order, rescue
@@ -176,6 +177,22 @@ def write_memo(pipe: Path = PIPE) -> Path:
     return out
 
 
+def victim_snapshot(world: dict, holds: list[dict], complaint_id: str) -> dict:
+    """Attribute recorded holds to complaints using only reported transfers."""
+    complaint = next(c for c in world["complaints"] if c["id"] == complaint_id)
+    accounts = trace({a["id"]: a["opening"] for a in world["accounts"]}, world["txns"],
+                     {c["txnId"]: c["id"] for c in world["complaints"]}, world["cutoff"])
+    traced = sum(a["taint"].get(complaint_id, 0) for a in accounts.values())
+    held = 0
+    for row in holds:
+        account = accounts[row["account"]]
+        if complaint_id in account["taint"]:
+            covered = min(account["tainted"], row["held"])
+            held += split_proportional(covered, account["taint"], account["tainted"]).get(complaint_id, 0)
+    return {"complaint": complaint_id, "reportedAt": complaint["reportedAt"], "asOf": world["cutoff"],
+            "tracedPaise": traced, "heldPaise": held}
+
+
 def build_demo(pipe: Path = PIPE) -> dict:
     demo = pipe / "demo"
     truth = read_json(demo / "truth" / "truth.json")
@@ -218,6 +235,7 @@ def build_demo(pipe: Path = PIPE) -> dict:
         "world": {"name": "demo", "accounts": len(world["accounts"]), "complaints": len(world["complaints"]),
                   "victims": truth["stats"]["victims"], "reportRate": truth["stats"]["reportRate"],
                   "muleDrainPerHour": truth["muleDrainPerHour"], "drainRatio": truth["drainRatio"]},
+        "victimStatus": victim_snapshot(world, rows["C"], "DSC1"),
         "headline": headline,
         "headlineV2": v2_head,
         "replay": {"k": K, "hours": HOURS, "timeline": timeline_30d(world, truth), "lanes": lanes},

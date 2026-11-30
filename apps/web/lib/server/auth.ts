@@ -35,7 +35,11 @@ export async function requireUser(...roles: Role[]): Promise<User> {
   return u;
 }
 
-export async function signIn(id: string) { (await cookies()).set(STAFF, pack(id), opts); }
+export async function signIn(id: string) {
+  const c = await cookies();
+  c.delete(HOLDER);
+  c.set(STAFF, pack(id), opts);
+}
 export async function signOut() { const c = await cookies(); c.delete(STAFF); c.delete(HOLDER); }
 
 export async function holderRef(): Promise<string | null> { return unpack((await cookies()).get(HOLDER)?.value); }

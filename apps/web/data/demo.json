@@ -10,6 +10,13 @@
   "muleDrainPerHour": 0.15,
   "drainRatio": 5.0
  },
+ "victimStatus": {
+  "complaint": "DSC1",
+  "reportedAt": 1798547400000,
+  "asOf": 1798569000000,
+  "tracedPaise": 3750000,
+  "heldPaise": 3750000
+ },
  "headline": {
   "none": {
    "freezeRatio": 0.0,

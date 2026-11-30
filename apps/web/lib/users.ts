@@ -1,5 +1,5 @@
 /** The demo team. Fictional people at a fictional bank and telecom company. Safe to import in the browser. */
-export type Role = "officer" | "supervisor" | "auditor" | "telco" | "admin";
+export type Role = "officer" | "supervisor" | "auditor" | "telco" | "admin" | "victim";
 
 export interface User { id: string; name: string; role: Role; org: string; title: string; home: string; can: string[] }
 
@@ -12,9 +12,11 @@ export const USERS: User[] = [
     can: ["Checks that holds match the traced money", "Downloads the evidence file for any case", "Proves nothing was edited later"] },
   { id: "imran", name: "Imran Shaikh", role: "telco", org: "Telco-A", title: "Telecom fraud analyst", home: "/telco",
     can: ["Finds the phone behind many cases (SIM boxes, shared handsets)", "Blocks handsets, SIMs and routes", "Refuses to block spoofed or protected numbers"] },
+  { id: "victim", name: "Victim", role: "victim", org: "Complaint status", title: "Fraud victim", home: "/victim",
+    can: ["See the progress of your complaint"] },
   { id: "asha", name: "Asha Kulkarni", role: "admin", org: "Scalpel demo", title: "Demo admin", home: "/admin",
     can: ["Resets the demo", "Moves the clock forward to show deadlines", "Sees whether the shared database is connected"] },
 ];
 
 export const userById = (id: string) => USERS.find((u) => u.id === id);
-export const ROLE_LABEL: Record<Role, string> = { officer: "Fraud officer", supervisor: "Supervisor", auditor: "Compliance", telco: "Telco-A analyst", admin: "Admin" };
+export const ROLE_LABEL: Record<Role, string> = { victim: "Victim", officer: "Fraud officer", supervisor: "Supervisor", auditor: "Compliance", telco: "Telco-A analyst", admin: "Admin" };

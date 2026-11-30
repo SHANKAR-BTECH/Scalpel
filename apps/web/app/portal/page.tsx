@@ -1,9 +1,12 @@
+import { redirect } from "next/navigation";
+import { currentUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { model, holderName } from "@/lib/server/world";
 import { ActForm } from "@/components/ActForm";
 import { holderLookup } from "@/app/actions";
 
 export default async function Portal() {
+  if ((await currentUser())?.role === "victim") redirect("/victim");
   const d = await desk();
   const m = model();
   const demo = d.holds.filter((h) => h.hold.state === "ACTIVE").slice(-4);

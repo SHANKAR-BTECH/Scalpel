@@ -645,3 +645,25 @@ test("one story: the landing strip opens each person's step, CASE-001 shows Telc
   await expect(p.getByTestId("legal-sources").locator("li")).toHaveCount(5);
   await expect(p.getByTestId("not-claimed")).toContainText("does not claim it is an RBI rule");
 });
+
+test("victim sees only their complaint and cannot open holder or staff records", async ({ browser }) => {
+  const p = await as(browser, "victim");
+  await expect(p).toHaveURL(/\/victim$/);
+  await p.goto("/victim?complaint=DSC2");
+  const main = p.getByRole("main");
+  await expect(main).toContainText("DSC1");
+  await expect(main).toContainText("29 Dec 2026");
+  await expect(main.getByText("₹37,500", { exact: true })).toHaveCount(2);
+  await expect(main.locator('[aria-current="step"]')).toContainText("Hold placed");
+  await expect(main).toContainText("The police will review your complaint.");
+  await expect(main).not.toContainText(/DSC2|DSC3|D09001|D09002|balance/i);
+  await p.goto("/portal");
+  await expect(p).toHaveURL(/\/victim$/);
+  expect((await p.request.get("/api/evidence-sample")).status()).toBe(403);
+  await p.goto("/holds");
+  await expect(p).toHaveURL(/\/login\?denied=/);
+  await p.getByTestId("sign-out").click();
+  await p.goto("/victim");
+  await expect(p).toHaveURL(/\/login$/);
+  await p.context().close();
+});
