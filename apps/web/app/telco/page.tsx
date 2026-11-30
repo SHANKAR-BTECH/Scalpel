@@ -4,7 +4,8 @@ import { ChevronRight, Smartphone, Phone } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk, phoneTarget } from "@/lib/server/desk";
 import { model, W } from "@/lib/server/world";
-import { alerts, ACTION_LABEL } from "@/lib/server/telco";
+import { alerts, alertShown, ACTION_LABEL } from "@/lib/server/telco";
+import { returnItems, returnShown, RETURN_LABEL } from "@/lib/server/returns";
 import { checkTrace } from "@/lib/server/tracecheck";
 import { ActForm } from "@/components/ActForm";
 import { simCheckAction, telcoActAction } from "@/app/actions";
@@ -15,7 +16,9 @@ export default async function Telco() {
   await requireUser("telco");
   const d = await desk();
   const m = model();
-  const list = alerts();
+  const list = alerts().filter((a) => alertShown(a, d.telcoByAlert));
+  const back = returnItems().filter((r) => returnShown(r, d.telcoByAlert));
+  const backOpen = back.filter((r) => !d.returnByItem.has(r.id));
   const open = list.filter((a) => !d.telcoByAlert.has(a.id));
   const openAsks = d.asks.filter((a) => !a.done);
   const shown = [...new Set(W.calls.map((c) => c.shownCaller).filter((n) => m.spoofed.has(n)))].slice(0, 4);
@@ -53,6 +56,7 @@ export default async function Telco() {
                   </span>
                   <span>
                     {t ? <span className={`chip ${t.agreed ? "chip-good" : "chip-warn"}`}>{t.agreed ? "Decided with AI" : "AI overruled"}</span>
+                      : a.after ? <span className="chip chip-warn" data-testid="watch-chip">From the watch on {a.after.alert}</span>
                       : <span className="chip chip-phone">New</span>}
                     {t && <span className="mt-1 block text-[12px] muted">{userById(t.by)?.name.split(" ")[0]} · {ago(t.at, d.now)}</span>}
                   </span>
@@ -62,6 +66,28 @@ export default async function Telco() {
             );
           })}
         </Stagger>
+      </section>
+
+      <section className="card board mt-7" data-testid="returns">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line-strong)] px-4 py-3">
+          <h2>Coming back to you {backOpen.length > 0 && <span className="chip chip-blue ml-1 align-middle">{backOpen.length} open</span>}</h2>
+          <p className="text-[13px] muted">Your past decisions, coming back: re-verifications, appeals and customer reports</p>
+        </div>
+        {back.length === 0 && <p className="px-4 py-3 text-[14px] muted">Nothing yet. Lines you put on re-verify, and lines you block, come back here when someone answers.</p>}
+        <ul>
+          {back.map((r) => {
+            const x = d.returnByItem.get(r.id);
+            return (
+              <li key={r.id} className="board-row" data-testid="return-row" data-rid={r.id}>
+                <Link href={`/telco/returns/${r.id}`} className="grid items-center gap-x-5 gap-y-1 px-4 py-3 md:grid-cols-[minmax(240px,1.3fr)_minmax(200px,1fr)_20px]">
+                  <span><span className="block font-semibold">{r.title}</span><span className="block text-[12.5px] muted">{r.from}{r.after ? ` · follows your decision on ${r.after.alert}` : ""}</span></span>
+                  <span className="text-[13px]">{x ? <><span className="label block">Decided</span>{RETURN_LABEL[x.outcome]}</> : <span className="chip chip-phone">New</span>}</span>
+                  <ChevronRight size={16} className="hidden text-[var(--muted)] md:block" aria-hidden />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
       </section>
 
       <section className="mt-7">

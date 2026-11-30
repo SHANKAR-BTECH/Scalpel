@@ -175,11 +175,11 @@ import type { PinRef } from "@/lib/pins";
 
 const pin = (kind: PinRef["kind"], ref: string): PinRef => ({ kind, ref, label: ref });
 /** What an engineer pins on RIG-1 to bar its handset: the handset, its SIMs, its call statistics and its tower. */
-const rigPins = () => { const r = W.rigs[0]!; return [pin("handset", r.imei), pin("sims", r.imei), pin("stats", `${r.imei}||`), pin("tower", r.cell)]; };
+const rigPins = () => { const r = W.rigs[0]!; const sim = T.attach.find((x) => x.imei === r.imei)!.msisdn; return [pin("handset", r.imei), pin("sims", r.imei), pin("stats", `${r.imei}||`), pin("tower", r.cell), pin("police", sim), pin("bulk", sim)]; };
 const bizPins = () => {
   const a = alerts().find((x) => x.id === "BIZ-1")!;
   const sim = T.attach.find((x) => x.imei === a.value)!.msisdn;
-  return [pin("handset", a.value), pin("dlt", sim), pin("stats", `${a.value}||`)];
+  return [pin("handset", a.value), pin("dlt", sim), pin("stats", `${a.value}||`), pin("chakshu", sim)];
 };
 
 describe("Telco-A analyst decides with its AI", () => {
@@ -259,6 +259,7 @@ describe("Telco-A analyst decides with its AI", () => {
         ...imeis.flatMap((i) => [pin("handset", i), pin("sims", i), pin("stats", `${i}||`)]),
         ...["number", "sim", "spoof", "police", "dlt", "chakshu", "swap", "forwarding", "bulk"].map((k) => pin(k as PinRef["kind"], n)),
         pin("stats", `${n}||`),
+        ...T.subscribers.filter((x) => x.msisdn === n).map((x) => pin("doc", x.kycDoc)),
         ...T.routes.filter((r) => r.devices.some((d) => imeis.includes(d))).map((r) => pin("route", r.id)),
         ...(alertById(a.id)!.kind === "IMEI" ? [] : []),
       ];
@@ -534,7 +535,7 @@ describe("Imran commits first: cited pins, answers to the pins against him, and 
   const num = (id: string) => alerts().find((x) => x.id === id)!.value;
   it("a pin that argues against a call can't be cited for it, and must be answered", () => {
     const sim = T.attach.find((x) => x.imei === num("BIZ-1"))!.msisdn;
-    const pins = [pin("handset", num("BIZ-1")), pin("sims", num("BIZ-1")), pin("stats", `${num("BIZ-1")}||`), pin("tower", "TA-KA-0112"), pin("dlt", sim)];
+    const pins = [pin("handset", num("BIZ-1")), pin("sims", num("BIZ-1")), pin("stats", `${num("BIZ-1")}||`), pin("tower", "TA-KA-0112"), pin("dlt", sim), pin("chakshu", sim)];
     // Pinning everything opens both, but a bar can't rest on the sender registration.
     const all = pins.map(pinKey);
     const bar = checkCall("BIZ-1", pins, "BAR_IMEI", all, {});
@@ -562,7 +563,7 @@ describe("Imran commits first: cited pins, answers to the pins against him, and 
   it("ABUSE-1: real papers and a real sender ID, but the reports say bank impersonation; the AI is right", async () => {
     const n = num("ABUSE-1");
     expect(alerts().find((x) => x.id === "ABUSE-1")!.ai.suggest).toBe("DISCONNECT");
-    const pins = [pin("number", n), pin("stats", `${n}||`), pin("chakshu", n), pin("dlt", n), pin("bulk", n)];
+    const pins = [pin("number", n), pin("stats", `${n}||`), pin("chakshu", n), pin("dlt", n), pin("bulk", n), pin("police", n), pin("swap", n)];
     const c = checkTrace("ABUSE-1", pins);
     expect(c.actions.find((x) => x.action === "GENUINE")!.ready).toBe(true); // the tempting rule
     expect(c.actions.find((x) => x.action === "DISCONNECT")!.ready).toBe(true);
@@ -582,7 +583,7 @@ describe("Imran commits first: cited pins, answers to the pins against him, and 
     const sim = T.attach.find((x) => x.imei === imei)!.msisdn;
     const noDlt = [pin("handset", imei), pin("stats", `${imei}||`), pin("dlt", sim)];
     expect(checkTrace("BULK-1", noDlt).actions.find((x) => x.action === "GENUINE")!.ready).toBe(false);
-    const pins = [...noDlt, pin("bulk", sim)];
+    const pins = [...noDlt, pin("bulk", sim), pin("chakshu", sim)];
     const c = checkTrace("BULK-1", pins);
     expect(c.actions.find((x) => x.action === "GENUINE")!.ready).toBe(true);
     expect(c.pins.find((x) => x.kind === "stats")!.for).toContain("GENUINE"); // drivers call back
@@ -728,5 +729,81 @@ describe("Police requests for call records: Imran vets, then releases, narrows o
     const d = (await desk()).leaByReq.get("LEA-5")!;
     expect(d.flags).toEqual([]);
     expect((d.to - d.from) / 86_400_000).toBeLessThan(16);
+  });
+});
+
+import { telcoLink, returnCheckRun, returnDecide, draftSign } from "@/lib/server/desk";
+import { alertShown } from "@/lib/server/telco";
+import { dotDraft } from "@/lib/server/drafts";
+import { returnItems, returnShown } from "@/lib/server/returns";
+
+describe("Slice 3: the rig comes back, past decisions return, the assistant challenges and drafts", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  const barRig1 = async () => {
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    await telcoDecide(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, { ...commit("RIG-1", rigPins(), "BAR_IMEI"), second: "Ritu Sharma, shift lead" });
+  };
+  const subOf = (n: string) => T.subscribers.find((x) => x.msisdn === n)!;
+  it("the watch alerts appear only after RIG-1 is barred", async () => {
+    const back = alerts().find((x) => x.id === "RIG-1B")!;
+    expect(alertShown(back, (await desk()).telcoByAlert)).toBe(false);
+    await expect(saveTrace(imran, "RIG-1B", [pin("handset", back.value)], [], "")).rejects.toThrow(/not on the queue/);
+    await barRig1();
+    expect(alertShown(back, (await desk()).telcoByAlert)).toBe(true);
+  });
+  it("a shop alone links nothing; a shared ID document does", async () => {
+    await barRig1();
+    const n2 = alerts().find((x) => x.id === "NEW-2")!;
+    const n2sim = T.attach.find((x) => x.imei === n2.value)!.msisdn;
+    await saveTrace(imran, "NEW-2", [pin("handset", n2.value), pin("shop", subOf(n2sim).pos)], [], "");
+    expect((await telcoLink(imran, "NEW-2")).message).toMatch(/Not linked. Only the shop/);
+    expect((await desk()).links.at(-1)!.ok).toBe(false);
+    const back = alerts().find((x) => x.id === "RIG-1B")!;
+    const bsim = T.attach.find((x) => x.imei === back.value)!.msisdn;
+    await saveTrace(imran, "RIG-1B", [pin("handset", back.value), pin("doc", subOf(bsim).kycDoc)], [], "");
+    expect((await telcoLink(imran, "RIG-1B")).message).toMatch(/Linked to RIG-1/);
+    await expect(telcoLink(imran, "RIG-1B")).rejects.toThrow(/Already linked/);
+  });
+  it("NEW-2 closes as an ordinary customer only on its own evidence, after the challenge checks", async () => {
+    await barRig1();
+    const n2 = alerts().find((x) => x.id === "NEW-2")!;
+    const sim = T.attach.find((x) => x.imei === n2.value)!.msisdn;
+    const base = [pin("handset", n2.value), pin("stats", `${n2.value}||`), pin("doc", subOf(sim).kycDoc)];
+    expect(checkTrace("NEW-2", base).actions.find((x) => x.action === "CLOSE")!.ready).toBe(true);
+    const c1 = checkCall("NEW-2", base, "CLOSE", commit("NEW-2", base, "CLOSE").cite, {});
+    expect(c1.challenge.filter((x) => !x.done)).toHaveLength(2); // overruling the scorecard: reports and police not checked
+    const pins = [...base, pin("chakshu", sim), pin("police", sim)];
+    await saveTrace(imran, "NEW-2", pins, [], "");
+    await telcoDecide(imran, "NEW-2", "CLOSE", "Would cut off genuine customers", "own IDs, calls both ways", false, commit("NEW-2", pins, "CLOSE"));
+    expect((await desk()).telcoByAlert.get("NEW-2")!.agreed).toBe(false);
+  });
+  it("the DoT draft can't be signed with an unbacked line; tying or deleting it signs", async () => {
+    await barRig1();
+    const d = await desk();
+    const dec = d.telcoByAlert.get("RIG-1")!;
+    const lines = dotDraft("RIG-1", dec, d.traces.get("RIG-1")!.pins);
+    expect(lines.some((l) => l.pin === null)).toBe(true);
+    await expect(draftSign(imran, "RIG-1", {})).rejects.toThrow(/has no pin/);
+    const stats = pinKey(pin("stats", `${W.rigs[0]!.imei}||`));
+    await expect(draftSign(imran, "RIG-1", { U1: stats, U2: stats, U3: "delete" })).rejects.toThrow(/can't rest on that pin/);
+    const r = await draftSign(imran, "RIG-1", { U1: "delete", U2: stats, U3: "delete" });
+    expect(r.message).toMatch(/2 deleted/);
+    expect((await desk()).drafts.get("RIG-1")!.lines.every((l) => l.pin)).toBe(true);
+  });
+  it("Lakshmi's report: check first, never her own line, and lines left live are flagged", async () => {
+    const it7 = returnItems().find((x) => x.id === "RET-7")!;
+    expect(returnShown(it7, (await desk()).telcoByAlert)).toBe(true);
+    await expect(returnDecide(imran, "RET-7", "CUT_OTHERS", [], "Only the reporter's own line is hers", "cut the others she never bought")).rejects.toThrow(/before you decide/);
+    await returnCheckRun(imran, "RET-7");
+    const onDoc = T.subscribers.filter((x) => x.kycDoc === subOf(it7.number).kycDoc).map((x) => x.msisdn);
+    await expect(returnDecide(imran, "RET-7", "CUT_OTHERS", onDoc, "Only the reporter's own line is hers", "cut every SIM on her ID")).rejects.toThrow(/reporter's own line/);
+    const others = onDoc.filter((n) => n !== it7.number);
+    await returnDecide(imran, "RET-7", "CUT_OTHERS", others.slice(1), "Only the reporter's own line is hers", "cut the SIMs she never bought");
+    expect((await desk()).returnByItem.get("RET-7")!.flags.join(" ")).toMatch(/1 SIM on her ID left live/);
+  });
+  it("a re-verify comes back only after he chose re-verify", async () => {
+    const r1 = returnItems().find((x) => x.id === "RET-1")!;
+    expect(returnShown(r1, (await desk()).telcoByAlert)).toBe(false);
+    await expect(returnCheckRun(imran, "RET-1")).rejects.toThrow(/not on your desk/);
   });
 });

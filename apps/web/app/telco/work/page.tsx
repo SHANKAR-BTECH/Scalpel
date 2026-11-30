@@ -3,7 +3,7 @@ import { ChevronLeft } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { W } from "@/lib/server/world";
-import { alerts, alertById } from "@/lib/server/telco";
+import { alerts, alertById, alertShown } from "@/lib/server/telco";
 import { userById } from "@/lib/users";
 import { SimWorkbench } from "@/components/SimWorkbench";
 
@@ -11,10 +11,11 @@ import { SimWorkbench } from "@/components/SimWorkbench";
 export default async function Workbench({ searchParams }: { searchParams: Promise<{ n?: string; alert?: string; tool?: string; q?: string }> }) {
   await requireUser("telco");
   const { n, alert: alertId, tool, q } = await searchParams;
-  const al = alertId ? alertById(alertId) : undefined;
   const d = await desk();
+  const al0 = alertId ? alertById(alertId) : undefined;
+  const al = al0 && alertShown(al0, d.telcoByAlert) ? al0 : undefined;
   const leads = [
-    ...alerts().map((a) => ({ label: `${a.id}: ${a.kind === "IMEI" ? "handset" : "number"} ${a.value}`, value: a.value, tool: (a.kind === "IMEI" ? "imei" : "sub") as "imei" | "sub" })),
+    ...alerts().filter((a) => alertShown(a, d.telcoByAlert)).map((a) => ({ label: `${a.id}: ${a.kind === "IMEI" ? "handset" : "number"} ${a.value}`, value: a.value, tool: (a.kind === "IMEI" ? "imei" : "sub") as "imei" | "sub" })),
     ...d.asks.filter((a) => !a.done && a.kind === "MSISDN").map((a) => ({ label: `Bank asks about ${a.value}`, value: a.value, tool: "sub" as const })),
   ];
   const ts = W.calls.map((c) => c.at);

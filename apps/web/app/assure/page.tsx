@@ -11,6 +11,7 @@ import { holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 import { alertById, ACTION_LABEL } from "@/lib/server/telco";
 import { GROUP_LABEL } from "@/lib/server/desk";
+import { returnById, RETURN_LABEL, RETURN_EXPECTED } from "@/lib/server/returns";
 
 const GROUP: Record<string, string> = { small_shop: "Small shops", salaried: "Salaried", gig_worker: "Gig workers", student: "Students", pensioner: "Pensioners", homemaker: "Homemakers", other: "Others" };
 
@@ -148,6 +149,30 @@ export default async function Assure() {
                   </li>
                 );
               })}
+            </ul>
+          </div>
+        )}
+        {(d.returnByItem.size > 0 || d.links.length > 0 || d.drafts.size > 0) && (
+          <div className="mt-4 border-t border-[var(--line)] pt-3" data-testid="returns-ledger">
+            <p className="label">Past decisions coming back, links and signed reports</p>
+            <ul className="mt-1.5 space-y-1.5 text-[13px]">
+              {[...d.returnByItem.values()].reverse().map((x) => {
+                const right = RETURN_EXPECTED[x.rid] === x.outcome;
+                return (
+                  <li key={x.rid} data-testid="returns-ledger-row" data-right={right ? "yes" : "no"}>
+                    <span className={`chip ${right && !x.flags.length ? "chip-good" : "chip-warn"} mr-1.5`}>{RETURN_LABEL[x.outcome]}</span>
+                    {returnById(x.rid)?.title ?? x.rid} · {userById(x.by)?.name ?? x.by} · {ago(x.at, d.now)}
+                    {!right && <span className="block text-[12.5px] text-[var(--bad)]">Audit sample: not the expected outcome</span>}
+                    {x.flags.map((f) => <span key={f} className="block text-[12.5px] text-[var(--bad)]">{f}</span>)}
+                  </li>
+                );
+              })}
+              {d.links.map((l, i) => (
+                <li key={`l${i}`} data-testid="link-ledger-row"><span className={`chip ${l.ok ? "chip-good" : "chip-warn"} mr-1.5`}>{l.ok ? "Linked" : l.shops.length ? "Near miss: link refused" : "Link refused"}</span>{l.alert} to {l.to} · {l.why}</li>
+              ))}
+              {[...d.drafts.values()].map((x) => (
+                <li key={x.alert} data-testid="draft-ledger-row"><span className="chip chip-good mr-1.5">DoT report signed</span>{x.alert} · {x.lines.length} lines, each on a pin · {x.removed} deleted · <span className="mono">{x.hash}</span></li>
+              ))}
             </ul>
           </div>
         )}

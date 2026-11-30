@@ -57,7 +57,7 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
   const router = useRouter();
   const startTool: Tool = TOOLS.some(([t]) => t === wanted) ? (wanted as Tool) : alert ? (alert.kind === "IMEI" ? "imei" : "sub") : "sub";
   const [tool, setTool] = useState<Tool>(startTool);
-  const [q, setQ] = useState<Record<Tool, string>>({ sub: "", cdr: "", imei: "", shop: "", tower: "", switch: "", route: "", doc: "", group: "", [startTool]: alert?.value ?? start ?? "" });
+  const [q, setQ] = useState<Record<Tool, string>>({ sub: "", cdr: "", imei: "", shop: "", tower: "", switch: "", route: "", doc: "", group: "", [startTool]: start ?? alert?.value ?? "" });
   const [from, setFrom] = useState(dayOf(firstDay));
   const [to, setTo] = useState(dayOf(lastDay));
   const [dir, setDir] = useState<"all" | "out" | "in">("all");

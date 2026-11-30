@@ -17,7 +17,7 @@ import { W, model, type WCall } from "./world";
 import { callRecords } from "./lookup";
 import { T } from "./telcodata";
 
-export type TAction = "BAR_IMEI" | "BLOCK_ROUTE" | "DISCONNECT" | "REVERIFY" | "KEEP_LIVE" | "LABEL_SPAM" | "CLEAR_REPORT" | "GENUINE";
+export type TAction = "BAR_IMEI" | "BLOCK_ROUTE" | "DISCONNECT" | "REVERIFY" | "KEEP_LIVE" | "LABEL_SPAM" | "CLEAR_REPORT" | "GENUINE" | "CLOSE";
 
 export const ACTION_LABEL: Record<TAction, string> = {
   BAR_IMEI: "Block the handset (CEIR) and cut off its SIMs",
@@ -28,6 +28,7 @@ export const ACTION_LABEL: Record<TAction, string> = {
   LABEL_SPAM: "Label the number as spam for callers",
   CLEAR_REPORT: "Clear the spam reports: a genuine sender",
   GENUINE: "Mark as a genuine business, no block",
+  CLOSE: "Close the alert: an ordinary customer, no block",
 };
 
 export const TREASONS = [
@@ -47,6 +48,8 @@ export interface Alert {
   id: string; kind: "IMEI" | "MSISDN"; value: string; title: string; sub: string; rule: string; tone: "fraud" | "lookalike";
   gauges: Gauge[]; ai: { suggest: TAction; confidence: number; drivers: string[] }; options: TAction[];
   facts: string[]; clash: string | null; cases: string[]; sims: TraceSim[]; calls: TraceCall[]; linked: Linked[]; reportable: boolean;
+  /** Shown only once an earlier alert got this decision (the watch Telco-A sets after a bar). */
+  after?: { alert: string; action: TAction };
 }
 
 const DAY = 86_400_000;
@@ -267,6 +270,51 @@ export function alerts(): Alert[] {
       cases: [], sims: [], calls: [], linked: [], reportable: false,
     });
   }
+  // The watch after a bar: once RIG-1's handset is barred, Telco-A watches its tower and its shop. Two hits come in.
+  // RIG-1B is the same gang on a new gateway (same tower, same shop, mostly the same reused ID documents).
+  // NEW-2 is a couple's ordinary phone bought at the same shop. A shop match alone proves nothing.
+  const r1 = W.rigs.find((r) => r.id === "RIG-1");
+  const backImei = "002313099914720", new2Imei = "000587520331846";
+  const backSims = T.attach.filter((x) => x.imei === backImei).map((x) => x.msisdn);
+  if (r1 && backSims.length) {
+    const st = rec(backImei), day = Math.round(st.perDay);
+    const sc = score({ sims: backSims.length, inRatio: st.inRatio, cells: st.towers.length, distinctPerDay: day, avgSec: st.avgSec, reports: 0, swappedDays: null, forwarding: false, route: null });
+    list.push({
+      id: "RIG-1B", kind: "IMEI", value: backImei, tone: "fraud", after: { alert: "RIG-1", action: "BAR_IMEI" },
+      title: `New gateway with ${backSims.length} SIMs`, sub: `IMEI ${backImei} · cell ${st.towers[0] ?? r1.cell}`, rule: "Watch after a bar: new device on a barred rig's tower",
+      gauges: [
+        g("SIMs in this handset", `${backSims.length}`, backSims.length / 50, true),
+        g("Incoming calls", pct(st.inRatio), st.inRatio * 4, st.inRatio < 0.12),
+        g("Different numbers a day", `${day}`, day / 120, day > 40),
+        g("First seen", "2 days ago", 0.9, true),
+      ],
+      ai: { suggest: "BAR_IMEI", confidence: sc.confidence, drivers: [...sc.drivers.slice(0, 2), `same tower as RIG-1 (${r1.cell}), which you barred`] },
+      options: ["BAR_IMEI", "KEEP_LIVE"],
+      facts: [`Appeared on ${r1.cell} two days ago, after RIG-1's handset went dark`, "Its SIMs were activated four days ago", "No bank complaints match its calls yet: it is new"],
+      clash: null, cases: [], sims: backSims.map((n) => ({ msisdn: n, kycName: T.subscribers.find((y) => y.msisdn === n)?.kycName ?? "", activatedAt: T.subscribers.find((y) => y.msisdn === n)?.activatedAt ?? 0, calls: 0 })),
+      calls: [], linked: [], reportable: false,
+    });
+  }
+  const n2Sims = T.attach.filter((x) => x.imei === new2Imei).map((x) => x.msisdn);
+  if (r1 && n2Sims.length) {
+    const st = rec(new2Imei), day = Math.round(st.perDay);
+    list.push({
+      id: "NEW-2", kind: "IMEI", value: new2Imei, tone: "lookalike", after: { alert: "RIG-1", action: "BAR_IMEI" },
+      title: `Handset with ${n2Sims.length} new SIMs from a watched shop`, sub: `IMEI ${new2Imei} · cell ${st.towers[0] ?? "—"}`, rule: "Watch after a bar: new SIMs from a barred rig's shop",
+      gauges: [
+        g("SIMs from the watched shop", `${n2Sims.length}, activated 10 days ago`, 0.6, true),
+        g("SIMs in this handset", `${n2Sims.length}`, n2Sims.length / 50, false),
+        g("Incoming calls", pct(st.inRatio), st.inRatio * 2, st.inRatio < 0.12),
+        g("Different numbers a day", `${day}`, Math.min(1, day / 120), false),
+      ],
+      ai: { suggest: "BAR_IMEI", confidence: 0.62, drivers: ["SIMs sold by the shop behind RIG-1, which you barred", "SIMs activated in the last two weeks"] },
+      options: ["BAR_IMEI", "CLOSE"],
+      facts: ["Both SIMs were activated at Sai Mobile Point, Gaya, the shop that sold RIG-1's SIMs", "The handset sits on a Gaya tower", "No bank complaints match its calls"],
+      clash: "The shop matches, and that is all the scorecard knows. A shop sells to everyone in town: what ties a new device to a gang is the same ID documents, or the same tower and shop together.",
+      cases: [], sims: n2Sims.map((n) => ({ msisdn: n, kycName: T.subscribers.find((y) => y.msisdn === n)?.kycName ?? "", activatedAt: T.subscribers.find((y) => y.msisdn === n)?.activatedAt ?? 0, calls: 0 })),
+      calls: [], linked: [], reportable: false,
+    });
+  }
   cache = list;
   return list;
 }
@@ -274,7 +322,10 @@ export function alerts(): Alert[] {
 export const alertById = (id: string) => alerts().find((a) => a.id === id);
 
 /** The right call on each alert, for the audit sample only (never shown to the analyst before they decide). */
-export const EXPECTED: Record<string, TAction> = { "RIG-1": "BAR_IMEI", "RIG-2": "BAR_IMEI", "RIG-3": "BLOCK_ROUTE", "SIM-1": "DISCONNECT", "SIM-2": "REVERIFY", "FWD-1": "KEEP_LIVE", "BIZ-1": "GENUINE", "SPAM-1": "CLEAR_REPORT", "ABUSE-1": "DISCONNECT", "BULK-1": "GENUINE" };
+export const EXPECTED: Record<string, TAction> = { "RIG-1": "BAR_IMEI", "RIG-2": "BAR_IMEI", "RIG-3": "BLOCK_ROUTE", "SIM-1": "DISCONNECT", "SIM-2": "REVERIFY", "FWD-1": "KEEP_LIVE", "BIZ-1": "GENUINE", "SPAM-1": "CLEAR_REPORT", "ABUSE-1": "DISCONNECT", "BULK-1": "GENUINE", "RIG-1B": "BAR_IMEI", "NEW-2": "CLOSE" };
+
+/** Whether an alert is on the queue yet: the watch alerts appear only after the decision they follow. */
+export const alertShown = (a: Alert, decided: Map<string, { action: TAction }>) => !a.after || decided.get(a.after.alert)?.action === a.after.action;
 
 /** Telco-A colleagues who can be the second person on an action that cuts off genuine lines. */
 export const TELCO_PEERS = ["Ritu Sharma, shift lead", "Arjun Nair, senior analyst"] as const;
@@ -374,6 +425,24 @@ export function traceView(a: Alert): TraceView {
         "180 people called a day; 14 pressed “report spam”",
         "The number shown is the hospital's own registered number",
         "No payments to match: no bank complaints on any called number",
+      ],
+    };
+  }
+  if (a.id === "RIG-1B" || a.id === "NEW-2") {
+    const st = callRecords(a.value, null, null).stats;
+    const sims: TNode[] = a.sims.slice(0, 6).map((x, i) => ({ id: `s:${i}`, label: x.msisdn, sub: `KYC “${x.kycName}”`, tone: "sim" as const }));
+    const people: TNode[] = [0, 1, 2, 3, 4].map((i) => ({ id: `p:${i}`, label: `Person called ${i + 1}`, sub: a.id === "NEW-2" ? (i % 2 ? "called back" : "family or work, a few minutes") : "called once, under 4 minutes", tone: "customer" }));
+    return {
+      device: { label: a.title, sub: `IMEI ${a.value}` }, sims, simsMore: Math.max(0, a.sims.length - sims.length), people, peopleMore: Math.max(0, st.others - 5), bank: [],
+      edges: people.map((p, i) => [sims[i % sims.length]!.id, p.id]), shown: [], cash: [],
+      totals: { calls: st.total, people: st.others, paid: 0, medianMins: null },
+      log: [
+        `Read ${st.total.toLocaleString("en-IN")} call records for IMEI ${a.value}`,
+        `${a.sims.length} SIMs have sat in this handset`,
+        "Matched against the watch Telco-A set after barring RIG-1 (its tower and its shop)",
+        `${st.others.toLocaleString("en-IN")} different numbers; ${Math.round(st.inRatio * 100)}% of calls came in`,
+        "The watch says only what matched. Whether it is the same gang is for you to show",
+        "No payments to match: no bank complaints on these calls yet",
       ],
     };
   }

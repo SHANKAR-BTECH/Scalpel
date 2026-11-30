@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { W } from "@/lib/server/world";
-import { alertById, traceView, ACTION_LABEL, TREASONS, TELCO_PEERS } from "@/lib/server/telco";
+import { alertById, alertShown, traceView, ACTION_LABEL, TREASONS, TELCO_PEERS } from "@/lib/server/telco";
+import { WatchLink, DraftPanel } from "@/components/Slice3Panels";
+import { dotDraft, REPORTED } from "@/lib/server/drafts";
 import { NumberTrace } from "@/components/NumberTrace";
 import { userById } from "@/lib/users";
 import { checkTrace } from "@/lib/server/tracecheck";
@@ -19,6 +21,7 @@ export default async function TelcoAlert({ params }: { params: Promise<{ id: str
   if (!a) notFound();
   const d = await desk();
   const t = d.telcoByAlert.get(a.id);
+  if (!alertShown(a, d.telcoByAlert)) notFound();
   const band = (msisdn: string) => d.fri.get(msisdn)?.band ?? W.phones.find((p) => p.msisdn === msisdn)?.fri ?? "LOW";
   const tr = d.traces.get(a.id);
   const chk = tr ? checkTrace(a.id, tr.pins) : null;
@@ -47,6 +50,14 @@ export default async function TelcoAlert({ params }: { params: Promise<{ id: str
         </div>
         <span className="chip chip-phone" title="The rule that raised this alert">{a.rule}</span>
       </div>
+      {a.after && (() => {
+        const e = d.telcoByAlert.get(a.after.alert);
+        const lk = d.linkOf.get(a.id);
+        return <div className="mt-5"><WatchLink alert={a.id} to={a.after.alert} saved={Boolean(tr)}
+          earlier={e ? { action: ACTION_LABEL[e.action], reason: e.reason, by: userById(e.by)?.name ?? e.by, at: e.at, cited: e.cited.length } : null}
+          tries={d.links.filter((x) => x.alert === a.id).map((x) => ({ ok: x.ok, why: x.why, at: x.at }))}
+          linked={lk ? { why: lk.why, docs: lk.docs.length, towers: lk.towers.length, shops: lk.shops.length } : null} /></div>;
+      })()}
       <div className="mt-5">
         <NumberTrace
           a={a} view={traceView(a)} labels={ACTION_LABEL} reasons={TREASONS} now={d.now} trace={trace} needs={checkTrace(a.id, []).actions} packetAt={d.packets.get(a.id) ?? null}
@@ -55,6 +66,11 @@ export default async function TelcoAlert({ params }: { params: Promise<{ id: str
           done={t ? { action: ACTION_LABEL[t.action], agreed: t.agreed, reason: t.reason, note: t.note, by: userById(t.by)?.name ?? t.by, at: t.at, reported: t.reported } : null}
         />
       </div>
+      {t && tr && chk && REPORTED.includes(t.action) && (() => {
+        const sd = d.drafts.get(a.id);
+        return <div className="mt-5"><DraftPanel alert={a.id} lines={dotDraft(a.id, t, tr.pins)} pins={chk.pins.map((m) => ({ key: m.key, kind: m.kind, label: m.label }))}
+          signed={sd ? { ...sd, by: userById(sd.by)?.name ?? sd.by } : null} /></div>;
+      })()}
     </div>
   );
 }

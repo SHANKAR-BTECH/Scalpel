@@ -112,5 +112,5 @@ export function blast(a: Alert, act: TAction): Blast {
   } else if (act === "KEEP_LIVE") lines.push("No one is cut off. The line stays on and is watched for the police.");
   else lines.push("No one is cut off.");
   // Any action that cuts off lines that look genuine needs a second person, not only a route block.
-  return { lines, genuine, second: genuine > 0 && act !== "KEEP_LIVE" && act !== "GENUINE" && act !== "CLEAR_REPORT" };
+  return { lines, genuine, second: genuine > 0 && act !== "KEEP_LIVE" && act !== "GENUINE" && act !== "CLEAR_REPORT" && act !== "CLOSE" };
 }

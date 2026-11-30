@@ -398,6 +398,54 @@ def build() -> dict:
                 cdr.append({"id": f"TY{k+1:05d}", "at": at, "from": other if inc else n, "to": n if inc else other,
                             "seconds": r4.randrange(20, 600), "imei": imei, "cell": r4.choice(by_district[home["district"]])})
 
+    # ---- the rig comes back, and a lookalike from the same shop (own random stream) ----
+    # RIG-1B: a fresh gateway on RIG-1's tower, its SIMs bought at RIG-1's shop, most on the same reused ID
+    # documents. The website shows it only after RIG-1 is barred. NEW-2: a couple's ordinary dual-SIM phone from
+    # the same shop, on their own IDs, on another Gaya tower, calling both ways. A shop match alone links nothing.
+    r5 = random.Random(SEED + 4)
+    rig1 = next((r for r in w["rigs"] if r["id"] == "RIG-1"), None)
+    if rig1 and "RIG-1" in rig_docs:
+        def fresh5(first: str) -> str:
+            while True:
+                d = first + "".join(str(r5.randrange(10)) for _ in range(9))
+                if d not in used:
+                    used.add(d)
+                    return fmt(d)
+        back_imei = "002313099914720"
+        back_cell = rig1["cell"]
+        back_docs = rig_docs["RIG-1"] + [doc()]
+        back_sims = []
+        for j in range(12):
+            n = fresh5("6")
+            back_sims.append(n)
+            d = back_docs[j % len(rig_docs["RIG-1"])] if j < 9 else back_docs[-1]
+            act = now - 4 * DAY + j * 3_600_000
+            add_sub(n, kycName=person(), kycDoc=d, pos=rogue[0]["pos"], activatedAt=act,
+                    recharges=[{"at": act, "amount": 29900, "pos": rogue[0]["pos"], "payRef": f"UPI-{h('back' + str(j)) % 10**6:06d}"}])
+            attach.append({"msisdn": n, "imei": back_imei, "from": act + DAY // 2, "to": None})
+        for k in range(150):
+            at = now - 2 * DAY - r5.randrange(2 * DAY)
+            inc = r5.random() < 0.015
+            other = fmt(r5.choice("6789") + "".join(str(r5.randrange(10)) for _ in range(9)))
+            sim = back_sims[r5.randrange(12)]
+            cdr.append({"id": f"RB{k+1:05d}", "at": at, "from": other if inc else sim, "to": sim if inc else other,
+                        "seconds": r5.randrange(0, 9) if inc else r5.randrange(10, 260), "imei": back_imei, "cell": back_cell})
+        home_cell = next((t for t in by_district["Gaya"] if t != back_cell), back_cell)
+        new2_imei = "000587520331846"
+        couple = r5.choice(LAST)
+        for j, first in enumerate(["Ramesh", "Sushila"]):
+            n = fresh5("9")
+            act = now - 10 * DAY + j * DAY
+            add_sub(n, kycName=f"{first} {couple}", kycDoc=doc(), pos=rogue[0]["pos"], activatedAt=act,
+                    recharges=[{"at": act, "amount": 19900, "pos": rogue[0]["pos"], "payRef": f"UPI-{h('new2' + str(j)) % 10**6:06d}"}])
+            attach.append({"msisdn": n, "imei": new2_imei, "from": act, "to": None})
+            for k in range(30):
+                at = now - r5.randrange(9) * DAY - r5.randrange(DAY)
+                inc = r5.random() < 0.5
+                other = fmt(r5.choice("6789") + "".join(str(r5.randrange(10)) for _ in range(9)))
+                cdr.append({"id": f"N2{j}{k+1:04d}", "at": at, "from": other if inc else n, "to": n if inc else other,
+                            "seconds": r5.randrange(20, 500), "imei": new2_imei, "cell": home_cell})
+
     tac = {k: {"model": m, "kind": kind} for k, (m, kind) in TAC.items()}
     return {
         "schema": 1, "seed": SEED, "note": "Telco-A's own records (fictional). Built by pipeline/scalpel_sim/telco_world.py around world.json.",

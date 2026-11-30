@@ -3,7 +3,8 @@ import Link from "next/link";
 import { currentUser, holderRef } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { store } from "@/lib/server/store";
-import { alerts } from "@/lib/server/telco";
+import { alerts, alertShown } from "@/lib/server/telco";
+import { returnItems, returnShown } from "@/lib/server/returns";
 import { leaRequests } from "@/lib/server/lea";
 import { logout } from "@/app/actions";
 import { LiveBell } from "./Live";
@@ -27,7 +28,7 @@ export async function Header() {
   const s = await store();
   const badge: Record<string, number> = {};
   if (d && u?.role === "supervisor") badge["/approvals"] = d.proposals.filter((p) => p.status === "pending").length;
-  if (d && u?.role === "telco") badge["/telco"] = d.asks.filter((a) => !a.done).length + alerts().filter((a) => !d.telcoByAlert.has(a.id)).length;
+  if (d && u?.role === "telco") badge["/telco"] = d.asks.filter((a) => !a.done).length + alerts().filter((a) => alertShown(a, d.telcoByAlert) && !d.telcoByAlert.has(a.id)).length + returnItems().filter((r) => returnShown(r, d.telcoByAlert) && !d.returnByItem.has(r.id)).length;
   if (d && u?.role === "telco") badge["/telco/police"] = leaRequests().filter((r) => !d.leaByReq.has(r.id)).length;
   const links = (u ? LINKS[u.role] : LINKS.public).map((l) => ({ ...l, badge: badge[l.href] ?? 0 }));
   return (

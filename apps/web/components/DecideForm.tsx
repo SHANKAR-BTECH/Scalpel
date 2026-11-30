@@ -3,7 +3,7 @@
  *  argues against it with another pin that supports it. The server checks all of this live (and again on save);
  *  nothing is pre-ticked and nothing is chosen for him. A step that cuts off genuine lines needs a second person. */
 import { useEffect, useMemo, useState } from "react";
-import { Lock, Scale } from "lucide-react";
+import { Bot, Check, Lock, Scale } from "lucide-react";
 import type { TAction } from "@/lib/server/telco";
 import type { CallCheck, PinMeaning } from "@/lib/server/tracecheck";
 import { ActForm } from "./ActForm";
@@ -89,7 +89,7 @@ export function DecideForm({ alert, aiPick, options, trace, labels, reasons, bla
 
           {check && (() => {
             // Pins against him are already asked about above; list only what else stands in the way.
-            const rest = check.problems.filter((p) => !check.against.some((x) => p.startsWith(x.label)));
+            const rest = check.problems.filter((p) => !check.against.some((x) => p.startsWith(x.label)) && !p.startsWith("Before you record"));
             const open = check.against.filter((x) => !x.answer).length;
             return rest.length + open > 0 ? (
               <ul className="space-y-1 rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[12.5px] text-[var(--warn)]" data-testid="call-problems">
@@ -98,6 +98,21 @@ export function DecideForm({ alert, aiPick, options, trace, labels, reasons, bla
               </ul>
             ) : null;
           })()}
+          {check && check.challenge.length > 0 && (
+            <div className="rounded-2xl border border-[var(--line)] p-3" data-testid="challenge">
+              <p className="flex items-center gap-1.5 label"><Bot size={13} aria-hidden />Telco-A assistant (rule-based) · before you record</p>
+              <p className="mt-1 text-[12.5px] muted">This step has real impact, so I name the checks you haven&apos;t run that could change it. I don&apos;t know their answers. Pin what you find, found or not, and save your trace.</p>
+              <ul className="mt-2 space-y-1.5 text-[13px]">
+                {check.challenge.map((c) => (
+                  <li key={c.kind} data-testid="challenge-row" data-done={c.done ? "yes" : "no"} className={c.done ? "text-[var(--good)]" : ""}>
+                    {c.done ? <Check size={13} className="mr-1 inline" aria-hidden /> : null}
+                    {c.text.charAt(0).toUpperCase() + c.text.slice(1)}
+                    {!c.done && <a className="link ml-1.5" href={`/telco/work?alert=${alert}&tool=${c.tool}&q=${encodeURIComponent(c.q)}`}>Find it</a>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {check?.ready && <p className="text-[12.5px] text-[var(--good)]" data-testid="call-ok">Your pins support this call, and every pin against it is answered.</p>}
         </div>
       )}

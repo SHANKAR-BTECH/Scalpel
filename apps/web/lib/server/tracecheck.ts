@@ -111,16 +111,22 @@ function meaning(p: PinRef, positive: boolean): PinMeaning {
     case "stats": {
       const [k, f, t] = p.ref.split("|");
       const r = callRecords(k!, f || null, t || null).stats;
-      if (r.total >= 20 && r.inRatio >= 0.2) return m(`${Math.round(r.inRatio * 100)}% of calls come in: two-way traffic`, ["GENUINE"], ["BAR_IMEI", "BLOCK_ROUTE", "LABEL_SPAM", "DISCONNECT"]);
-      if (r.total >= 20 && r.inRatio < 0.05) return m("almost no calls come in", ["BAR_IMEI", "BLOCK_ROUTE", "DISCONNECT"], ["GENUINE", "CLEAR_REPORT"]);
+      if (r.total >= 20 && r.inRatio >= 0.2) return m(`${Math.round(r.inRatio * 100)}% of calls come in: two-way traffic`, ["GENUINE", "CLOSE"], ["BAR_IMEI", "BLOCK_ROUTE", "LABEL_SPAM", "DISCONNECT"]);
+      if (r.total >= 20 && r.inRatio < 0.05) return m("almost no calls come in", ["BAR_IMEI", "BLOCK_ROUTE", "DISCONNECT"], ["GENUINE", "CLEAR_REPORT", "CLOSE"]);
       return m("call statistics");
     }
     case "handset": {
       const h = handset(key);
-      return h.kind === "gateway" && h.sims.length > 5 ? m(`a multi-SIM gateway with ${h.sims.length} SIMs`, ["BAR_IMEI", "BLOCK_ROUTE"], ["GENUINE"]) : m("the handset");
+      if (h.kind === "gateway" && h.sims.length > 5) return m(`a multi-SIM gateway with ${h.sims.length} SIMs`, ["BAR_IMEI", "BLOCK_ROUTE"], ["GENUINE", "CLOSE"]);
+      return h.found && h.kind === "phone" && h.sims.length <= 2 ? m(`an ordinary phone with ${h.sims.length} SIM${h.sims.length === 1 ? "" : "s"}`, ["CLOSE"], ["BAR_IMEI"]) : m("the handset");
     }
-    case "doc": { const r = kycDoc(key); return r.sims.length > DOT_SIM_LIMIT ? m(`${r.sims.length} SIMs on one person's ID`, ["BAR_IMEI", "BLOCK_ROUTE"], ["GENUINE"]) : m("the ID document"); }
-    case "group": { const r = sisters(key); return r.overLimit ? m(`${r.docCount} SIMs on one person's ID`, ["BAR_IMEI", "BLOCK_ROUTE"], ["GENUINE"]) : m("the linked SIMs"); }
+    case "doc": {
+      const r = kycDoc(key);
+      if (r.sims.length > DOT_SIM_LIMIT) return m(`${r.sims.length} SIMs on one person's ID`, ["BAR_IMEI", "BLOCK_ROUTE"], ["GENUINE", "CLOSE"]);
+      if (r.sims.length > 2) return m(`${r.sims.length} SIMs on one person's ID`, ["BAR_IMEI"], ["CLOSE"]);
+      return r.found ? m(`an ID with only ${r.sims.length} SIM${r.sims.length === 1 ? "" : "s"} on it`, ["CLOSE"]) : m("the ID document");
+    }
+    case "group": { const r = sisters(key); return r.overLimit ? m(`${r.docCount} SIMs on one person's ID`, ["BAR_IMEI", "BLOCK_ROUTE"], ["GENUINE", "CLOSE"]) : m("the linked SIMs"); }
     case "shop": { const r = shopLookup(key); return r.found && (!r.verified || r.docsReused.length > 0) ? m("a shop that reused ID documents or is not verified", ["BAR_IMEI", "BLOCK_ROUTE"]) : m("the shop"); }
     case "spoof": return m("calls that carried someone else's caller ID", ["BLOCK_ROUTE", "BAR_IMEI"]);
     default: return m(PIN_TITLE[p.kind].toLowerCase());
@@ -164,6 +170,7 @@ function needs(s: Scope, inPins: PinRef[]): Record<TAction, Need[]> {
     LABEL_SPAM: [[has("number"), "the number", "sub", num], [has("chakshu"), "the citizen reports", "sub", num], [statsAny, "call statistics", "cdr", num]],
     CLEAR_REPORT: [[has("number"), "the number", "sub", num], [has("chakshu"), "the citizen reports", "sub", num], [has("dlt"), "the business sender registration", "sub", num]],
     GENUINE: [[hs.length > 0 || has("number"), "the handset or number", "imei", imei || num], [has("dlt") || has("bulk"), "proof it is a business: the sender registration or the company papers", "sub", num], [statsAny, "call statistics (both directions)", "cdr", imei || num]],
+    CLOSE: [[hs.length > 0 || has("number"), "the handset or number", "imei", imei || num], [statsAny, "call statistics (both directions)", "cdr", imei || num], [has("doc"), "the ID document on a SIM (whose ID it is, and how many SIMs it holds)", "sub", num]],
   };
 }
 
@@ -235,14 +242,15 @@ export function checkTrace(alertId: string, pins: PinRef[]): TraceCheck {
 
 /** His call, checked against his own pins: the pins he cites must give the action what it needs and must not argue
  *  against it, and every pin of his that argues against it needs an answer: another of his pins that supports it. */
+export interface Challenge { kind: PinKind; text: string; done: boolean; tool: Tool; q: string }
 export interface CallCheck {
-  ready: boolean; missing: string[]; badCites: string[]; cited: string[];
+  ready: boolean; missing: string[]; badCites: string[]; cited: string[]; challenge: Challenge[];
   against: { key: string; label: string; says: string; answer: string | null; options: { key: string; label: string; says: string }[] }[];
   problems: string[];
 }
 export function checkCall(alertId: string, pins: PinRef[], action: TAction, cited: string[], answers: Record<string, string>): CallCheck {
   const s = scope(alertId);
-  if (!s) return { ready: false, missing: [], badCites: [], cited: [], against: [], problems: ["Unknown alert."] };
+  if (!s) return { ready: false, missing: [], badCites: [], cited: [], challenge: [], against: [], problems: ["Unknown alert."] };
   const sorted = sortPins(s, pins);
   const byKey = new Map(sorted.meanings.map((m) => [m.key, m]));
   const citedSet = new Set(cited.filter((k) => byKey.has(k)));
@@ -257,12 +265,37 @@ export function checkCall(alertId: string, pins: PinRef[], action: TAction, cite
     return { key: m.key, label: m.label, says: m.says, answer: a && supporters.some((x) => x.key === a) ? a : null, options: supporters.map((x) => ({ key: x.key, label: x.label, says: x.says })) };
   });
   const verb = ACTION_LABEL[action].toLowerCase();
+  const challenge = challengeFor(s, sorted.inScope, action);
   const problems = [
     ...(citedSet.size === 0 ? ["Tick the pins your call rests on."] : missing.length ? [`The pins you ticked don't yet give it: ${missing.join("; ")}.`] : []),
     ...badCites.map((l) => `${l} argues against "${verb}", so it can't support it. Untick it.`),
     ...against.filter((x) => !x.answer).map((x) => x.options.length ? `${x.label} says ${x.says}. Answer it with one of your pins that supports this call.` : `${x.label} says ${x.says}, and none of your pins answers it. Find evidence that does, or choose another action.`),
+    ...challenge.filter((c) => !c.done).map((c) => `Before you record: ${c.text}`),
   ];
-  return { ready: problems.length === 0, missing, badCites, cited: [...citedSet], against, problems };
+  return { ready: problems.length === 0, missing, badCites, cited: [...citedSet], challenge, against, problems };
+}
+
+/** The assistant's "before you record" challenge. Only on steps with real impact (anything that cuts lines, or
+ *  overruling the scorecard), it names the checks he has not run that could change the call. A check counts as run
+ *  once he has pinned its result, "found" or "none on record": it never says what the result will be. */
+function challengeFor(s: Scope, inScope: PinRef[], action: TAction): Challenge[] {
+  const high = BLOCKS.includes(action) || action === "REVERIFY" || action !== s.a.ai.suggest;
+  if (!high) return [];
+  const ran = (k: PinKind) => inScope.some((p) => p.kind === k);
+  const nums = s.a.kind === "MSISDN" ? [s.a.value] : T.attach.filter((x) => x.imei === s.a.value).map((x) => x.msisdn);
+  const q = nums[0] ?? s.a.value;
+  const ask: Record<TAction, [PinKind, string][]> = {
+    BAR_IMEI: [["police", "is any of its SIMs on a police letter asking to keep it live? Check one SIM's police letter and pin what you find."], ["bulk", "are its SIMs on company papers (a business's bulk connection)? Check and pin what you find."]],
+    BLOCK_ROUTE: [["police", "is any SIM on a police letter? Check and pin what you find."]],
+    DISCONNECT: [["police", "is there a police letter asking to keep this line live? Check and pin what you find."], ["swap", "was the SIM swapped from a long-time owner? Check the swap history and pin what you find."]],
+    REVERIFY: [["police", "is there a police letter on this line? Check and pin what you find."]],
+    LABEL_SPAM: [["dlt", "is it a registered business sender? Check and pin what you find."]],
+    GENUINE: [["chakshu", "what did people who reported it say the calls were? Check the citizen reports and pin what you find."]],
+    CLEAR_REPORT: [["chakshu", "what did the reports say the calls were? Pin the citizen reports."]],
+    CLOSE: [["chakshu", "has anyone reported these numbers? Check the citizen reports on a SIM and pin what you find."], ["police", "is either SIM on a police letter? Check and pin what you find."]],
+    KEEP_LIVE: [],
+  };
+  return ask[action].map(([kind, text]) => ({ kind, text, done: ran(kind), tool: "sub" as Tool, q }));
 }
 
 export const traceHash = (pins: PinRef[]) => createHash("sha256").update(JSON.stringify(pins.map((p) => [p.kind, p.ref]))).digest("hex").slice(0, 16);
@@ -278,4 +311,24 @@ export function cleanPins(raw: unknown): PinRef[] {
     out.push({ kind: kind as PinKind, ref, label: typeof label === "string" ? label.slice(0, 160) : ref });
   }
   return out;
+}
+
+/** What his pins on a watch alert share with an earlier alert: the same ID documents, the same tower, the same
+ *  shop. A link needs a shared ID document, or the tower and the shop together. A shop alone links nothing: it
+ *  sells to everyone in town. Worked out only from what he pinned. */
+export interface Overlap { ok: boolean; docs: string[]; towers: string[]; shops: string[]; why: string }
+export function overlap(alertId: string, toId: string, pins: PinRef[]): Overlap {
+  const s = scope(alertId), t = scope(toId);
+  if (!s || !t) return { ok: false, docs: [], towers: [], shops: [], why: "Unknown alert." };
+  const mine = pins.filter((p) => belongs(p, s) && holds(p));
+  const docs = mine.filter((p) => p.kind === "doc" && t.docs.has(p.ref)).map((p) => p.ref);
+  const towers = mine.filter((p) => p.kind === "tower" && t.towers.has(p.ref)).map((p) => p.ref);
+  const shops = mine.filter((p) => p.kind === "shop" && t.shops.has(p.ref)).map((p) => p.ref);
+  const ok = docs.length > 0 || (towers.length > 0 && shops.length > 0);
+  const why = docs.length ? `${docs.length} of your pinned ID document${docs.length === 1 ? "" : "s"} ${docs.length === 1 ? "was" : "were"} also used for ${toId}'s SIMs.`
+    : ok ? `Your pins put it on ${toId}'s tower and its SIMs at ${toId}'s shop.`
+    : shops.length ? `Only the shop matches. A shop sells to everyone in town, so that links nothing. Pin a shared ID document, or the same tower as well.`
+    : towers.length ? "Only the tower matches. Many people use one tower. Pin a shared ID document, or the same shop as well."
+    : `None of your pins on this alert matches ${toId}'s ID documents, tower or shop.`;
+  return { ok, docs, towers, shops, why };
 }

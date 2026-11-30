@@ -169,6 +169,22 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await expect(imran.getByTestId("telco-decide")).toBeDisabled();
   await expect(imran.getByTestId("call-problems")).toContainText("Tick the pins");
   await imran.locator("[data-testid=cite][data-key^='stats::']").check();
+  // The assistant challenges a high-impact step: checks he hasn't run that could change it, without their answers.
+  await expect(imran.getByTestId("challenge-row")).toHaveCount(2);
+  await expect(imran.getByTestId("challenge-row").first()).toHaveAttribute("data-done", "no");
+  await expect(imran.getByTestId("telco-decide")).toBeDisabled();
+  await imran.getByTestId("challenge-row").first().getByText("Find it").click();
+  await imran.waitForURL("**/telco/work?alert=RIG-1&tool=sub**");
+  await imran.getByTestId("tool-run").click();
+  const checks = imran.getByTestId("sub-checks");
+  await checks.getByTestId("pin").filter({ hasText: "police letter" }).click();
+  await checks.getByTestId("pin").filter({ hasText: "company papers" }).click();
+  await imran.getByTestId("save-trace").click();
+  await expect(imran.getByTestId("save-result")).toContainText("version 3");
+  await imran.goto("/telco/RIG-1");
+  await imran.getByTestId("t-option-BAR_IMEI").check();
+  await imran.locator("[data-testid=cite][data-key^='stats::']").check();
+  await expect(imran.getByTestId("challenge-row").first()).toHaveAttribute("data-done", "yes");
   await expect(imran.getByTestId("call-ok")).toBeVisible();
   await imran.getByTestId("t-reason").selectOption("Would cut off genuine customers");
   await imran.getByTestId("t-ceir").check();
@@ -181,6 +197,16 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await expect(imran.getByTestId("trace-done")).toBeVisible({ timeout: 15_000 });
   await imran.getByTestId("police-packet").click();
   await expect(imran.getByTestId("packet-done")).toBeVisible({ timeout: 10_000 });
+  // The assistant's DoT report: an unbacked line blocks signing until he ties it to a pin or deletes it.
+  await expect(imran.getByTestId("draft-line").filter({ has: imran.getByTestId("draft-choice") })).toHaveCount(3);
+  await imran.getByTestId("draft-sign").click();
+  await expect(imran.getByTestId("draft-sign-result")).toContainText("has no pin");
+  for (const sel of await imran.getByTestId("draft-choice").all()) await sel.selectOption("delete");
+  await imran.getByTestId("draft-sign").click();
+  await expect(imran.getByTestId("draft-signed")).toContainText("3 lines deleted", { timeout: 10_000 });
+  // The bar sets a watch on RIG-1's tower and shop: two new alerts come in.
+  await imran.goto("/telco");
+  await expect(imran.getByTestId("watch-chip")).toHaveCount(2);
   await imran.goto("/telco/work?alert=RIG-1");
   await expect(imran.getByTestId("save-locked")).toBeVisible();
   await imran.goto("/telco");
@@ -191,7 +217,7 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await expect(imran.getByTestId("sim-check-result")).toContainText("swapped");
   const meera = await as(browser, "meera");
   await expect(meera.getByTestId("telco-ledger-row")).toHaveCount(1);
-  await expect(meera.getByTestId("telco-evidence")).toContainText("Trace v2");
+  await expect(meera.getByTestId("telco-evidence")).toContainText("Trace v3");
   await expect(meera.getByTestId("telco-evidence")).toContainText("CEIR");
 });
 
@@ -485,6 +511,7 @@ test("ABUSE-1: real papers tempt a clear; Imran cites the reports, answers his o
   await checks.getByTestId("pin").filter({ hasText: "sender registration" }).click();
   await checks.getByTestId("pin").filter({ hasText: "citizen reports" }).click();
   await checks.getByTestId("pin").filter({ hasText: "police letter" }).click();
+  await checks.getByTestId("pin").filter({ hasText: "swap" }).click();
   const num = await imran.getByTestId("tool-input").inputValue();
   await imran.getByTestId("tool-cdr").click();
   await imran.getByTestId("tool-input").fill(num);
@@ -562,4 +589,25 @@ test("police requests: the hacked mailbox is caught by the call back, the typo n
   const meera = await as(browser, "meera");
   await meera.goto("/assure");
   await expect(meera.getByTestId("lea-ledger-row")).toHaveCount(2);
+});
+
+test("Lakshmi's \"Not my number\" report: he looks up her ID, cuts what she never bought and keeps her own line", async ({ browser }) => {
+  const imran = await as(browser, "imran");
+  await imran.goto("/telco");
+  await imran.locator("[data-testid=return-row][data-rid=RET-7] a").click();
+  await expect(imran.getByTestId("return-story")).toContainText("Do not cut my own number");
+  await expect(imran.getByTestId("return-decide")).toHaveCount(0);
+  await imran.getByTestId("return-run").click();
+  await expect(imran.getByTestId("return-check-done")).toContainText("SIMs on ID", { timeout: 10_000 });
+  await imran.getByTestId("ret-CUT_OTHERS").check();
+  for (const b of await imran.getByTestId("ret-sim").all()) await b.check();
+  await imran.getByTestId("ret-reason").selectOption("Only the reporter's own line is hers");
+  await imran.getByTestId("ret-note").fill("Cut the SIMs bought on her stolen ID; her own line stays.");
+  await imran.getByTestId("return-decide").click();
+  await expect(imran.getByTestId("return-decide-result")).toContainText("reporter's own line");
+  await imran.locator("[data-testid=ret-sim][data-n='+91 94311 27608']").uncheck();
+  await imran.getByTestId("return-decide").click();
+  await expect(imran.getByTestId("return-done")).toContainText("Cut the SIMs she never bought", { timeout: 10_000 });
+  const meera = await as(browser, "meera");
+  await expect(meera.getByTestId("returns-ledger-row")).toHaveAttribute("data-right", "yes");
 });

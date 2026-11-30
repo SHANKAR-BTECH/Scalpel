@@ -193,3 +193,18 @@ export async function leaNumberAction(_: Result | null, f: FormData) {
 export async function leaDecideAction(_: Result | null, f: FormData) {
   return run(async () => D.leaDecide(await me(), str(f, "req"), str(f, "outcome"), f.getAll("number").map(String), str(f, "from"), str(f, "to"), str(f, "reason"), str(f, "note")));
 }
+
+export async function telcoLinkAction(_: Result | null, f: FormData) {
+  return run(async () => D.telcoLink(await me(), str(f, "alert")));
+}
+export async function returnCheckAction(_: Result | null, f: FormData) {
+  return run(async () => D.returnCheckRun(await me(), str(f, "rid")));
+}
+export async function returnDecideAction(_: Result | null, f: FormData) {
+  return run(async () => D.returnDecide(await me(), str(f, "rid"), str(f, "outcome"), f.getAll("number").map(String), str(f, "reason"), str(f, "note")));
+}
+export async function draftSignAction(_: Result | null, f: FormData) {
+  const choice: Record<string, string> = {};
+  for (const [k, v] of f.entries()) if (k.startsWith("line:")) choice[k.slice(5)] = String(v);
+  return run(async () => D.draftSign(await me(), str(f, "alert"), choice));
+}
