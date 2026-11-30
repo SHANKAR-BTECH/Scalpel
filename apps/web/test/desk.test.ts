@@ -20,7 +20,7 @@ async function flow() {
   let d = await desk();
   const p = d.proposals[0]!;
   await expect(decide(priya, p.pid, true, "")).rejects.toThrow(/supervisor/);
-  await expect(decide(vikram, p.pid, true, "no findings")).rejects.toThrow(/Lock your findings/);
+  await expect(decide(vikram, p.pid, true, "no findings")).rejects.toThrow(/Save your review/);
   await lockFindings(vikram, p.pid, OK);
   await decide(vikram, p.pid, true, "ok", CHECKED);
   await expect(decide(vikram, p.pid, true, "twice", CHECKED)).rejects.toThrow(/already decided/);
@@ -319,12 +319,9 @@ describe("Priya builds the money trail herself", () => {
     await expect(decideAccount(priya, v.a.id, "NO_HOLD", "Other", "no trail yet")).rejects.toThrow(/trail workbench/);
   });
 
-  it("reset seeds a half-built trail on CASE-001: two payments, two accounts reached", async () => {
+  it("reset leaves CASE-001 untraced, so the demo starts with Trace it", async () => {
     await resetDemo(userById("asha")!);
-    const t = (await desk()).trails.get(c1().id)!;
-    expect(t.version).toBe(1);
-    expect(t.pins.map((p) => p.kind)).toEqual(["payment", "payment"]);
-    expect(t.reached.length).toBeGreaterThanOrEqual(1);
+    expect((await desk()).trails.get(c1().id)).toBeUndefined();
   });
 
   it("a careful trail accounts for every rupee (within 0.1%)", () => {
@@ -448,8 +445,8 @@ describe("Vikram checks the evidence before approving", () => {
   });
   it("decides only on his locked findings; a revision is counted; going against them needs a reason", async () => {
     const { pid, v } = await proposed();
-    await expect(decide(vikram, pid, true, "", CHECKED)).rejects.toThrow(/Lock your findings/);
-    await expect(decide(vikram, pid, false, "", { ...CHECKED, code: "Other" })).rejects.toThrow(/Lock your findings/);
+    await expect(decide(vikram, pid, true, "", CHECKED)).rejects.toThrow(/Save your review/);
+    await expect(decide(vikram, pid, false, "", { ...CHECKED, code: "Other" })).rejects.toThrow(/Save your review/);
     await expect(lockFindings(vikram, pid, { ...OK, path: "broken" })).rejects.toThrow(/pick the step/);
     await lockFindings(vikram, pid, { ...OK, police: "not-usable", missing: ["Not signed"] });
     expect((await desk()).findings.get(pid)!.revisedAfter).toBe(0);
@@ -855,5 +852,86 @@ describe("mid-demo state at reset", () => {
     expect(d.holds.length).toBe(1);
     expect(d.proposals.filter((p) => p.status === "approved").length).toBe(1);
     expect(d.proposals.filter((p) => p.seed && p.status === "pending").length).toBe(4);
+  });
+});
+
+import { runTrace, sendPlan, reviewBrief, briefFor } from "@/lib/server/desk";
+import { draftPlan, blindSpot, aiWrong } from "@/lib/server/coworker";
+describe("Scalpel as co-worker: Priya", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  const c1 = () => model().cases[0]!;
+  const name = (x: string) => x;
+  it("Trace it saves Scalpel's trail; the draft flags at most three rows plus one random sure row", async () => {
+    await expect(runTrace(userById("vikram")!, c1().id)).rejects.toThrow(/fraud officer/);
+    await runTrace(priya, c1().id);
+    const d = await desk();
+    expect(d.trails.get(c1().id)!.source).toBe("scalpel");
+    const rows = draftPlan(d, c1().id, name);
+    expect(rows.length).toBeGreaterThan(5);
+    expect(rows.filter((r) => r.must && !r.spot).length).toBeLessThanOrEqual(3);
+    expect(rows.filter((r) => r.spot).length).toBe(1);
+    // The known blind spot: a high-scoring account with salary in is drafted "don't hold", and flagged.
+    const bs = rows.find((r) => blindSpot(model().accounts.get(r.account)!))!;
+    expect(bs.choice).toBe("NO_HOLD");
+    expect(bs.must).toBe(true);
+    // Its evidence shows the victims' money and the salary, with payment ids.
+    expect(bs.evidence.some((e) => e.kind === "salary")).toBe(true);
+    expect(bs.evidence.some((e) => e.kind === "victim" || e.kind === "move")).toBe(true);
+    expect(new Set(bs.evidence.map((e) => e.id)).size).toBe(bs.evidence.length);
+  });
+  it("the plan won't send until every asked-for row is reviewed; changes and the caught mistake are recorded", async () => {
+    await runTrace(priya, c1().id);
+    const rows = draftPlan(await desk(), c1().id, name);
+    await expect(sendPlan(priya, c1().id, [])).rejects.toThrow(/Review/);
+    const bs = rows.find((r) => blindSpot(model().accounts.get(r.account)!))!;
+    const answers = rows.filter((r) => r.must).map((r) => r === bs
+      ? { account: r.account, verdict: "change" as const, choice: "HOLD", amount: Math.floor(r.traced / 100) * 100, reason: "My trail shows victims' money here" }
+      : { account: r.account, verdict: "agree" as const, reason: "The payments match the draft" });
+    await expect(sendPlan(priya, c1().id, answers.map((a) => a.account === bs.account ? { ...a, amount: bs.traced + 1000_00 } : a))).rejects.toThrow(/more than this account may hold/);
+    const res = await sendPlan(priya, c1().id, answers);
+    expect(res.message).toMatch(/caught 1 mistake/);
+    const d = await desk();
+    expect(draftPlan(d, c1().id, name)).toEqual([]);
+    const dec = d.decisionByAccount.get(bs.account)!;
+    expect(dec.draft!.choice).toBe("NO_HOLD");
+    expect(dec.choice).toBe("HOLD");
+    expect(dec.changedAfterAi).toBe(true);
+    expect(dec.caught).toBe(true);
+    expect(d.decisions.filter((x) => x.reviewed === "unopened").length).toBe(rows.filter((r) => !r.must).length);
+  });
+});
+
+describe("Scalpel as co-worker: Vikram", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  const vikram = userById("vikram")!;
+  const all = (v: "agree" | "disagree") => ({ path: { verdict: v }, amount: { verdict: v }, income: { verdict: v }, police: { verdict: v } });
+  it("the brief is wrong on the salary and police seeds only, and catching it is recorded", async () => {
+    await resetDemo(userById("asha")!, { seeds: true });
+    const d = await desk();
+    for (const p of d.proposals.filter((x) => x.seed && x.status === "pending")) {
+      const b = briefFor(d, p.pid)!;
+      const wrong = aiWrong(b.rec);
+      expect(wrong).toEqual(p.seed === "salary" ? ["path"] : p.seed === "police" ? ["police"] : []);
+      expect(b.checks.filter((c) => c.spot).length).toBe(b.checks.some((c) => c.pass) ? 1 : 0);
+      if (p.seed === "salary") expect(b.checks.find((c) => c.key === "path")!.fact).toMatch(/Employer \(salary\)/);
+      if (p.seed === "police") expect(b.checks.find((c) => c.key === "police")!.fact).toMatch(/rule check/);
+    }
+    const sal = d.proposals.find((x) => x.seed === "salary")!;
+    await expect(reviewBrief(vikram, sal.pid, {})).rejects.toThrow(/first/);
+    await reviewBrief(vikram, sal.pid, { ...all("agree"), path: { verdict: "disagree", note: "first credit is salary" } });
+    const lf = (await desk()).findings.get(sal.pid)!;
+    expect(lf.caught).toEqual(["path"]);
+    expect(lf.findings.path).toBe("broken");
+    await expect(decide(vikram, sal.pid, true, "")).rejects.toThrow(/problem/);
+    await decide(vikram, sal.pid, false, "Scalpel's draft: first step is salary", { checks: [], spot: null, seconds: 30, code: "Trail doesn't reach this account" });
+    expect((await desk()).proposals.find((x) => x.pid === sal.pid)!.status).toBe("rejected");
+  });
+  it("approving the clean seed needs no reason when every check is agreed", async () => {
+    await resetDemo(userById("asha")!, { seeds: true });
+    const clean = (await desk()).proposals.find((x) => x.seed === "clean")!;
+    await expect(decide(vikram, clean.pid, true, "")).rejects.toThrow(/review|findings/i);
+    await reviewBrief(vikram, clean.pid, all("agree"));
+    await decide(vikram, clean.pid, true, "");
+    expect((await desk()).proposals.find((x) => x.pid === clean.pid)!.status).toBe("approved");
   });
 });

@@ -25,6 +25,7 @@ import { REVIEW_CHECKS, SEND_BACK_CODES, holdReview } from "./review";
 import { cleanFindings, findsProblem, recordView, recordProblem, trapOrder, TRAPS, type Findings, type Trap } from "./findings";
 import { sisters, protectedReason, shopAbuse, shopDocCount, blast } from "./telcogroup";
 import { caseProof, pickAnswer, MATCH } from "./proof";
+import { draftPlan, AGREE_REASONS, blindSpot as draftWrong, vikramBrief, aiWrong, BRIEF_KEYS, type BriefKey } from "./coworker";
 import { norm as tnorm } from "./telcodata";
 const REVIEW_LABEL: Record<string, string> = { path: "money path", amount: "amount", police: "police request", impact: "holder impact" };
 import type { TrailPin, TrailHolds } from "@/lib/trail";
@@ -45,14 +46,14 @@ export interface Proposal {
   seed?: Trap | null;
 }
 /** Vikram's locked findings on a hold: the latest lock, and how many times he changed them after the assistant spoke. */
-export interface LockedFindings { pid: string; by: string; at: number; findings: Findings; version: number; revisedAfter: number }
+export interface LockedFindings { pid: string; by: string; at: number; findings: Findings; version: number; revisedAfter: number; answers: Record<string, { verdict: string; note: string }>; aiWrong: string[]; caught: string[] }
 export interface HoldRow { hold: Hold; ref: string; caseId: string; requestId: string; clocks: ClockView[]; reply?: { text: string; fileName: string; at: number }; grmUploaded: boolean; placedBy: string; approvedBy: string }
 export interface TelcoAsk { aid: string; caseId: string; kind: "IMEI" | "MSISDN" | "ROUTE"; value: string; note: string; by: string; at: number; done?: TelcoAction }
 export interface TelcoAction { kind: "IMEI" | "MSISDN" | "ROUTE"; value: string; outcome: "BLOCKED" | "REFUSED"; reasons: string[]; by: string; at: number; aid?: string }
 export interface SimCheck { msisdn: string; swappedHoursAgo: number | null; at: number; by: string }
 
 /** One person-vs-AI decision on an account. Overruling a confident AI needs the supervisor's sign-off. */
-export interface Decision { changedAfterAi: boolean;
+export interface Decision { changedAfterAi: boolean; draft: { choice: Choice; amount: number | null } | null; reviewed: string | null; draftWrong: boolean; caught: boolean;
   did: string; account: string; caseId: string; by: string; at: number;
   ai: { suggest: Choice; confidence: number; clash: string | null };
   choice: Choice; reason: string; note: string; agreed: boolean; needsSignoff: boolean; pid?: string;
@@ -100,7 +101,7 @@ export interface TelcoShop { pos: string; alert: string; outcome: "SUSPENDED" | 
 export interface SavedTrace { alert: string; version: number; hash: string; pins: PinRef[]; ticks: string[]; note: string; by: string; at: number }
 
 /** An officer's saved money trail for one case (latest version wins; every version stays in the record). */
-export interface SavedTrail { caseId: string; version: number; hash: string; pins: TrailPin[]; holds: TrailHolds; note: string; by: string; at: number; reached: string[] }
+export interface SavedTrail { caseId: string; version: number; hash: string; pins: TrailPin[]; holds: TrailHolds; note: string; by: string; at: number; reached: string[]; source: "scalpel" | "hand" }
 
 export interface Desk {
   now: number; chain: AuditEntry[];
@@ -162,7 +163,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         break;
       case "REVIEW_FINDINGS": {
         const prev = findings.get(p.pid);
-        findings.set(p.pid, { pid: p.pid, by: e.actor, at: e.at, findings: p.findings, version: (prev?.version ?? 0) + 1, revisedAfter: (prev?.revisedAfter ?? 0) + (prev ? 1 : 0) });
+        findings.set(p.pid, { pid: p.pid, by: e.actor, at: e.at, findings: p.findings, version: (prev?.version ?? 0) + 1, revisedAfter: (prev?.revisedAfter ?? 0) + (prev ? 1 : 0), answers: p.answers ?? {}, aiWrong: p.aiWrong ?? [], caught: p.caught ?? [] });
         break;
       }
       case "SEED_HOLDS":
@@ -179,7 +180,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         break;
       }
       case "DECISION":
-        decisions.set(p.did, { did: p.did, account: p.account, caseId: e.caseId, by: e.actor, at: e.at, ai: p.ai, choice: p.choice, reason: p.reason, note: p.note ?? "", agreed: p.agreed, needsSignoff: p.needsSignoff, pid: p.pid ?? undefined, open: true, trail: p.trail ?? null, amount: p.amount ?? null, changedAfterAi: Boolean(p.changedAfterAi) });
+        decisions.set(p.did, { did: p.did, account: p.account, caseId: e.caseId, by: e.actor, at: e.at, ai: p.ai, choice: p.choice, reason: p.reason, note: p.note ?? "", agreed: p.agreed, needsSignoff: p.needsSignoff, pid: p.pid ?? undefined, open: true, trail: p.trail ?? null, amount: p.amount ?? null, changedAfterAi: Boolean(p.changedAfterAi), draft: p.draft ?? null, reviewed: p.reviewed ?? null, draftWrong: Boolean(p.draftWrong), caught: Boolean(p.caught) });
         break;
       case "SIGNOFF": {
         const dd = decisions.get(p.did);
@@ -240,7 +241,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         traces.set(p.alert, { alert: p.alert, version: p.version, hash: p.hash, pins: p.pins, ticks: p.ticks ?? [], note: p.note ?? "", by: e.actor, at: e.at });
         break;
       case "TRAIL_SAVED":
-        trails.set(p.caseId, { caseId: p.caseId, version: p.version, hash: p.hash, pins: p.pins, holds: p.holds ?? {}, note: p.note ?? "", by: e.actor, at: e.at, reached: Array.isArray(p.reached) ? p.reached : reachedOf(p.pins) });
+        trails.set(p.caseId, { caseId: p.caseId, version: p.version, hash: p.hash, pins: p.pins, holds: p.holds ?? {}, note: p.note ?? "", by: e.actor, at: e.at, reached: Array.isArray(p.reached) ? p.reached : reachedOf(p.pins), source: p.source === "scalpel" ? "scalpel" : "hand" });
         break;
       case "DOT_FRI":
         for (const n of p.msisdns as string[]) fri.set(n, { band: p.band, at: e.at, alert: p.alert });
@@ -417,7 +418,7 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
     // A hold is decided only on his own locked findings. Going against them needs a written reason Meera sees.
     const d0 = fold(chain, now);
     const lf = d0.findings.get(pid);
-    must(lf && lf.by === u.id, "Lock your findings on the money path, the amount and the police request first.");
+    must(lf && lf.by === u.id, "Save your review of Scalpel's brief first.");
     if (!approved) {
       must((SEND_BACK_CODES as readonly string[]).includes(review.code), "Pick why you are sending it back.");
       must(review.code !== "Other" || note.trim().length >= 5, "Write a short note for 'Other'.");
@@ -425,8 +426,8 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
     const problem = findsProblem(lf.findings);
     const against = approved ? problem : !problem;
     must(!against || note.trim().length >= 10, approved
-      ? "Your own findings say this hold has a problem. Write why you approve it anyway (Meera sees this)."
-      : "Your own findings found no problem. Write why you send it back anyway (Meera sees this).");
+      ? "Your own answers say this hold has a problem. Write why you approve it anyway (Meera sees this)."
+      : "Your own answers found no problem. Write why you send it back anyway (Meera sees this).");
     const hr = holdReview(d0, pid);
     const rec = hr ? recordView(d0, pid, hr.path.map((x) => ({ from: x.fromId, kind: x.kind }))) : null;
     rv = { checks: [...REVIEW_CHECKS], spot: null, seconds: Math.max(0, Math.min(36_000, Math.round(review.seconds))), code: approved ? null : review.code,
@@ -462,7 +463,7 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
   return { message: msg };
 }
 
-export async function decideAccount(u: User, account: string, choice: Choice, reason: string, note: string, amount: number | null = null, first: { choice: Choice; amount: number | null } | null = null): Promise<ActionResult> {
+export async function decideAccount(u: User, account: string, choice: Choice, reason: string, note: string, amount: number | null = null, first: { choice: Choice; amount: number | null } | null = null, extra: { [k: string]: Json } = {}): Promise<ActionResult> {
   must(u.role === "officer", "Only the fraud officer decides on accounts.");
   must(["HOLD", "NO_HOLD", "SEND_BACK"].includes(choice), "Pick what to do.");
   must((REASONS as readonly string[]).includes(reason), "Pick a reason.");
@@ -493,7 +494,7 @@ export async function decideAccount(u: User, account: string, choice: Choice, re
   const needsSignoff = !agreed && ai.confidence >= SIGNOFF_AT;
   const did = id("D"), pid = choice === "HOLD" ? id("P") : undefined;
   const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [
-    { at: now, actor: u.id, type: "DECISION", caseId, payload: { did, account, ai: { suggest: ai.suggest, confidence: ai.confidence, clash: ai.clash }, choice, reason, note: note.trim().slice(0, 500), agreed, needsSignoff, first: locked, changedAfterAi, pid: pid ?? null, trail: { caseId: tr.caseId, version: tr.version, hash: tr.hash }, amount: choice === "HOLD" ? hold : null } },
+    { at: now, actor: u.id, type: "DECISION", caseId, payload: { did, account, ai: { suggest: ai.suggest, confidence: ai.confidence, clash: ai.clash }, choice, reason, note: note.trim().slice(0, 500), agreed, needsSignoff, first: locked, changedAfterAi, ...extra, pid: pid ?? null, trail: { caseId: tr.caseId, version: tr.version, hash: tr.hash }, amount: choice === "HOLD" ? hold : null } },
   ];
   if (pid) drafts.push({ at: now, actor: u.id, type: "PROPOSE", caseId, payload: { pid, kind: "HOLD", account, amount: hold, note: `${reason}${note ? `: ${note}` : ""}` } });
   await s.append(drafts, (c) => {
@@ -507,21 +508,68 @@ export async function decideAccount(u: User, account: string, choice: Choice, re
   return { message: pid ? `Sent to the supervisor: hold ${formatINR(hold)} on ${who}.` : needsSignoff ? `Recorded. You overruled a confident AI, so the supervisor will check it.` : `Recorded: ${CHOICE_LABEL[choice].toLowerCase()} for ${who}.` };
 }
 
-/** Accept the AI's suggestion for several clear accounts at once (the officer can untick any). */
-export async function decideClear(u: User, accounts: string[]): Promise<ActionResult> {
+/** Scalpel traces the case for her: the engine's money trail is saved as her working trail (marked as Scalpel's),
+ *  so its draft plan covers every account the money reached. She can still follow the money by hand. */
+export async function runTrace(u: User, caseId: string): Promise<ActionResult> {
+  must(u.role === "officer", "Only the fraud officer works a case.");
+  const c = model().cases.find((x) => x.id === caseId);
+  must(c, "Unknown case.");
+  const s = await store();
+  const now = await demoNow(s);
+  const prev = fold(await s.chain(), now).trails.get(caseId);
+  const pins = seedCasePins(caseId);
+  const hash = trailHash(pins, {});
+  must(!prev || prev.hash !== hash, "Scalpel's trace is already your trail for this case.");
+  const version = (prev?.version ?? 0) + 1;
+  const chk = checkTrail(caseId, pins, {});
+  await s.append([{ at: now, actor: u.id, type: "TRAIL_SAVED", caseId, payload: { caseId, version, hash, pins, holds: {}, note: "Traced by Scalpel.", reached: chk.reached, source: "scalpel" } }],
+    (ch) => must((fold(ch, now).trails.get(caseId)?.version ?? 0) === version - 1, "Someone saved this trail at the same time. Reload and try again."));
+  return { message: `Traced: ${chk.reached.length} accounts reached. Scalpel's draft plan is ready for your review.` };
+}
+
+export interface PlanAnswer { account: string; verdict: "agree" | "change" | ""; choice?: string; amount?: number | null; reason?: string; note?: string }
+
+/** She sends the plan. Every row Scalpel asked her to review needs her answer; the rest go as drafted, and the
+ *  record keeps the draft, what she changed, why, and which rows she never opened. */
+export async function sendPlan(u: User, caseId: string, raw: PlanAnswer[]): Promise<ActionResult> {
   must(u.role === "officer", "Only the fraud officer decides on accounts.");
-  must(accounts.length > 0, "Tick at least one account.");
-  let n = 0;
-  for (const a of accounts) {
-    const v = model().accounts.get(a);
-    must(v, "Unknown account.");
-    const now2 = await demoNow();
-    const ai = aiView(v, now2, (await desk()).fri.get(v.phone?.msisdn ?? "")?.band);
-    must(!ai.point, `${holderName(v.a)} needs a closer look; decide it on its own.`);
-    await decideAccount(u, a, ai.suggest, REASONS[0], "Accepted with the clear group");
-    n++;
+  const { userById } = await import("@/lib/users");
+  const s = await store();
+  const d = fold(await s.chain(), await demoNow(s));
+  const rows = draftPlan(d, caseId, (id) => userById(id)?.name ?? id);
+  must(rows.length > 0, "Nothing left to decide on this case.");
+  const by = new Map(raw.map((r) => [r.account, r]));
+  const missing = rows.filter((r) => r.must && !["agree", "change"].includes(by.get(r.account)?.verdict ?? ""));
+  must(!missing.length, `Review ${missing.map((r) => r.name).join(", ")} first: Scalpel asked for your eye there.`);
+  const m = model();
+  const plan = rows.map((r) => {
+    const a = by.get(r.account);
+    const verdict = a?.verdict === "agree" || a?.verdict === "change" ? a.verdict : "";
+    if (verdict === "change") {
+      const choice = a!.choice as Choice;
+      must(["HOLD", "NO_HOLD", "SEND_BACK"].includes(choice), `${r.name}: pick what to do.`);
+      must((REASONS as readonly string[]).includes(a!.reason ?? ""), `${r.name}: pick why you changed it.`);
+      const amt = choice === "HOLD" ? a!.amount ?? null : null;
+      must(choice !== "HOLD" || (amt !== null && Number.isInteger(amt) && amt >= 1000_00), `${r.name}: type a hold of at least ₹1,000.`);
+      const ai = aiView(m.accounts.get(r.account)!, d.now, d.fri.get(m.accounts.get(r.account)!.phone?.msisdn ?? "")?.band);
+      must(choice !== "HOLD" || amt! <= ai.amount, `${r.name}: that is more than this account may hold (at most ${formatINR(ai.amount)}, the victims' money here within what the police asked).`);
+      must(a!.reason !== "Other" || (a!.note ?? "").trim().length >= 5, `${r.name}: write a short note for 'Other'.`);
+      return { r, verdict, choice, amount: amt, reason: a!.reason!, note: (a!.note ?? "").trim() };
+    }
+    if (verdict === "agree") must((AGREE_REASONS as readonly string[]).includes(a!.reason ?? ""), `${r.name}: tap why you agree.`);
+    const reason = r.choice === "HOLD" ? REASONS[0] : r.choice === "SEND_BACK" ? REASONS[3] : REASONS[1];
+    const note = verdict === "agree" ? `Agreed with Scalpel's draft: ${a!.reason}` : "Sent as Scalpel drafted (not opened)";
+    return { r, verdict, choice: r.choice, amount: r.choice === "HOLD" ? r.amount : null, reason, note };
+  });
+  let holds = 0, caught = 0;
+  for (const x of plan) {
+    const wrong = draftWrong(m.accounts.get(x.r.account)!);
+    if (wrong && x.choice === "HOLD") caught++;
+    await decideAccount(u, x.r.account, x.choice, x.reason, x.note, x.amount, { choice: x.r.choice, amount: x.r.choice === "HOLD" ? x.r.amount : null },
+      { draft: { choice: x.r.choice, amount: x.r.choice === "HOLD" ? x.r.amount : null }, reviewed: x.verdict || "unopened", flagged: x.r.flag !== null, spot: x.r.spot, draftWrong: wrong, caught: wrong && x.choice === "HOLD" });
+    if (x.choice === "HOLD") holds++;
   }
-  return { message: `${n} account${n > 1 ? "s" : ""} decided as the AI suggested. Holds went to the supervisor.` };
+  return { message: `Plan sent: ${plan.length} account${plan.length === 1 ? "" : "s"} decided, ${holds} hold${holds === 1 ? "" : "s"} with Vikram.${caught ? ` You caught ${caught} mistake${caught === 1 ? "" : "s"} in Scalpel's draft.` : ""}` };
 }
 
 export async function signoff(u: User, did: string, approved: boolean, note: string): Promise<ActionResult> {
@@ -842,6 +890,52 @@ export async function lockFindings(u: User, pid: string, raw: Record<string, unk
   return { message: prev ? "Findings revised. The record marks this change as made after the assistant spoke." : "Findings locked. The assistant now shows where the record disagrees with you." };
 }
 
+/** The brief Scalpel prepares for one hold, worked out on the server. */
+export function briefFor(d: Desk, pid: string) {
+  const p = d.proposals.find((x) => x.pid === pid);
+  const hr = holdReview(d, pid);
+  if (!p || !hr) return null;
+  const rec = recordView(d, pid, hr.path.map((x) => ({ from: x.fromId, kind: x.kind })));
+  if (!rec) return null;
+  const step = hr.path[0] ?? null;
+  return { rec, checks: vikramBrief(pid, rec, step && { from: step.from, to: step.to, amount: step.amount, id: step.id }, { issuer: hr.police.issuer, asked: hr.police.asked }, hr.impact.left) };
+}
+
+/** Vikram answers Scalpel's brief: Agree or Disagree on each flagged check and on the one passed check picked at
+ *  random (he may answer the others too). His answers become his findings, and the record keeps where Scalpel was
+ *  wrong on this hold and whether he caught it. */
+export async function reviewBrief(u: User, pid: string, raw: Record<string, { verdict?: string; note?: string }>): Promise<ActionResult> {
+  must(u.role === "supervisor", "Only the supervisor reviews a hold.");
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  const p = d.proposals.find((x) => x.pid === pid);
+  must(p && p.kind === "HOLD" && p.status === "pending", "This hold is not waiting for review.");
+  must(p.by !== u.id, "You proposed this yourself. Someone else must review it.");
+  const b = briefFor(d, pid);
+  must(b, "This hold has no review brief.");
+  const ans: Record<string, { verdict: string; note: string }> = {};
+  for (const k of BRIEF_KEYS) {
+    const a = raw[k] ?? {};
+    const verdict = a.verdict === "agree" || a.verdict === "disagree" ? a.verdict : "";
+    ans[k] = { verdict, note: String(a.note ?? "").trim().slice(0, 300) };
+  }
+  const left = b.checks.filter((c) => c.must && !ans[c.key]!.verdict);
+  must(!left.length, `Answer ${left.map((c) => c.title.toLowerCase()).join(", ")} first: Scalpel asked for your eye there.`);
+  const ok = (k: BriefKey) => { const c = b.checks.find((x) => x.key === k)!; return c.pass ? ans[k]!.verdict !== "disagree" : ans[k]!.verdict === "disagree"; };
+  const f: Findings = {
+    path: ok("path") ? "reaches" : "broken", weakStep: ok("path") ? null : (holdReview(d, pid)?.path[0]?.id ?? null), why: ans.path!.note,
+    amount: ok("amount") ? "within" : "too-much", carveOut: !ok("income"),
+    police: ok("police") ? "usable" : "not-usable", missing: ok("police") ? [] : ["Other"],
+  };
+  const wrong = aiWrong(b.rec);
+  const caught = wrong.filter((k) => ans[k]!.verdict === "disagree");
+  const prev = d.findings.get(pid);
+  await s.append([{ at: now, actor: u.id, type: "REVIEW_FINDINGS", caseId: p.caseId, payload: { pid, findings: f as unknown as Json, answers: ans as unknown as Json, aiWrong: wrong, caught, afterAssistant: Boolean(prev) } }],
+    (c) => must((fold(c, now).findings.get(pid)?.version ?? 0) === (prev?.version ?? 0), "Someone saved a review at the same time. Reload and try again."));
+  return { message: findsProblem(f) ? "Review saved. Your answers say this hold has a problem: Scalpel has drafted a send-back note." : "Review saved. Your answers say the hold checks out: Scalpel has drafted an approval note." };
+}
+
 export async function saveTrail(u: User, caseId: string, rawPins: unknown, rawHolds: unknown, note: string): Promise<ActionResult & { version: number }> {
   must(u.role === "officer", "Only the fraud officer saves a money trail.");
   const c = model().cases.find((x) => x.id === caseId);
@@ -915,11 +1009,11 @@ async function seedPlaced() {
   await decideAccount(priya, v.a.id, "HOLD", REASONS[0], "Demo seed.", null, null);
   const pid = (await fresh()).pendingByAccount.get(v.a.id)?.pid;
   if (!pid) return;
-  await lockFindings(vikram, pid, { path: "reaches", weakStep: "", why: "", amount: "within", carveOut: "no", police: "usable", missing: [] });
+  await reviewBrief(vikram, pid, { path: { verdict: "agree" }, amount: { verdict: "agree" }, income: { verdict: "agree" }, police: { verdict: "agree" } });
   await decide(vikram, pid, true, "Demo seed: checked before the demo.", { checks: [...REVIEW_CHECKS], spot: null, seconds: 140, code: "" });
 }
 
-function seedCasePins(caseId: string): TrailPin[] {
+export function seedCasePins(caseId: string): TrailPin[] {
   const m = model();
   const c = m.cases.find((x) => x.id === caseId)!;
   const vs = new Set(c.complaints.map((x) => x.victim));
@@ -955,14 +1049,7 @@ export async function resetDemo(u: User, opts: { seeds?: boolean } = {}): Promis
   const rig = W.rigs[0]!;
   const seedPins: PinRef[] = [{ kind: "handset", ref: rig.imei, label: rig.imei }, { kind: "tower", ref: rig.cell, label: rig.cell }];
   const s = await store();
-  // And a half-built money trail on CASE-001: the first two victims' payments pinned.
-  const c1 = model().cases[0]!;
-  const trailPins: TrailPin[] = c1.complaints.slice(0, 2).map((x) => {
-    const t = W.txns.find((y) => y.id === x.txnId)!;
-    const v = c1.victims.find((y) => y.id === x.victim)!;
-    return { kind: "payment", ref: x.txnId, label: `${x.txnId} · ${formatINR(t.amount)} from ${v.name} (${v.bank}) to ${holderName(model().accounts.get(t.to)!.a)}` };
-  });
-  await s.append([{ at: await demoNow(s), actor: "priya", type: "TRAIL_SAVED", caseId: c1.id, payload: { caseId: c1.id, version: 1, hash: trailHash(trailPins, {}), pins: trailPins, holds: {}, note: "Started: first two payments.", reached: checkTrail(c1.id, trailPins, {}).reached } }]);
+  // CASE-001 starts untraced: the demo opens with Priya pressing "Trace it".
   await s.append([{ at: await demoNow(s), actor: "imran", type: "TRACE_SAVED", caseId: alertById("RIG-1")?.cases[0] ?? "TELCO", payload: { alert: "RIG-1", version: 1, hash: traceHash(seedPins), pins: seedPins, ticks: [], note: "Started: handset and tower." } }]);
   if (opts.seeds) { await seedHolds(s, rotation); await seedPlaced(); }
   return { message: opts.seeds ? `Demo reset: clock back to the start, and four demo-seed holds waiting for the supervisor (order ${rotation + 1} of ${TRAPS.length}).` : "Demo reset: no holds, no messages, clock back to the start." };

@@ -10,8 +10,8 @@ import { TrailGraph } from "@/components/TrailGraph";
 import { AccountRow } from "@/components/AccountRow";
 import { ActForm } from "@/components/ActForm";
 import { CountUp } from "@/components/CountUp";
-import { CaseWork, type PointItem, type ClearItem, type DoneItem, type PhoneHelp } from "@/components/CaseWork";
-import { aiView } from "@/lib/server/judge";
+import { CaseWork, type DoneItem, type PhoneHelp } from "@/components/CaseWork";
+import { draftPlan } from "@/lib/server/coworker";
 import { askTelcoAction } from "@/app/actions";
 import { ago, inr, when } from "@/lib/format";
 import { userById } from "@/lib/users";
@@ -39,32 +39,15 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   // Below the Rs 1,000 minimum a hold isn't allowed anyway: list those accounts briefly instead of as full cards.
   const withMoney = accts.filter((v) => v.traced >= 1000_00);
   const rest = accts.filter((v) => v.traced < 1000_00);
-  const points: PointItem[] = [], clear: ClearItem[] = [], done: DoneItem[] = [];
-  const YEAR = 365 * 86_400_000;
+  const done: DoneItem[] = [];
   for (const v of withMoney) {
-    const ai = aiView(v, d.now, d.fri.get(v.phone?.msisdn ?? "")?.band);
     const dec = d.decisionByAccount.get(v.a.id);
-    if (dec) {
-      const pr = dec.pid ? d.proposals.find((p) => p.pid === dec.pid) : undefined;
-      const status = d.holdByAccount.has(v.a.id) ? "held" : pr?.status === "pending" ? "with supervisor" : dec.needsSignoff && !dec.signoff ? "waiting sign-off" : dec.signoff?.approved ? "signed off" : "recorded";
-      done.push({ id: v.a.id, name: holderName(v.a), choice: dec.choice, agreed: dec.agreed, status });
-      continue;
-    }
-    if (d.holdByAccount.has(v.a.id) || d.pendingByAccount.has(v.a.id)) continue;
-    const back = d.returned.get(v.a.id);
-    const returned = back?.signoff ? { by: userById(back.signoff.by)?.name ?? back.signoff.by, note: back.signoff.note } : null;
-    if (ai.point || returned) {
-      const age = d.now - v.a.openedAt;
-      points.push({ ai, returned, acct: {
-        id: v.a.id, name: holderName(v.a), sub: `${v.a.type === "CURRENT" ? "Current" : v.a.type === "SALARY" ? "Salary" : "Savings"}, ${v.a.holder.city}`,
-        traced: v.traced, balance: v.balance, asked: "amount" in v.asked ? inr(v.asked.amount) : "Whole a/c", score: v.a.score?.muleScore ?? null,
-        age: age > YEAR ? `${Math.floor(age / YEAR)} yr ago` : `${Math.max(1, Math.round(age / 86_400_000))} days ago`, phone: v.phone?.msisdn,
-        mine: trail?.holds[v.a.id] ?? null, trail: trail?.version ?? 0,
-      } });
-    } else clear.push({ id: v.a.id, name: holderName(v.a), suggest: ai.suggest, amount: ai.amount, confidence: ai.confidence });
+    if (!dec) continue;
+    const pr = dec.pid ? d.proposals.find((p) => p.pid === dec.pid) : undefined;
+    const status = d.holdByAccount.has(v.a.id) ? "held" : pr?.status === "pending" ? "with supervisor" : dec.needsSignoff && !dec.signoff ? "waiting sign-off" : dec.signoff?.approved ? "signed off" : "recorded";
+    done.push({ id: v.a.id, name: holderName(v.a), choice: dec.choice, agreed: dec.agreed, status, changed: dec.changedAfterAi });
   }
-  // Sent-back accounts first, so the supervisor's note is dealt with before anything new.
-  points.sort((a, b) => Number(Boolean(b.returned)) - Number(Boolean(a.returned)));
+  const rows = draftPlan(d, c.id, (x) => userById(x)?.name ?? x);
   const heldTotal = withMoney.reduce((s, v) => s + (d.holdByAccount.get(v.a.id)?.hold.amount ?? 0), 0);
   const tracedTotal = withMoney.reduce((s, v) => s + v.traced, 0);
   const decidedN = withMoney.filter((v) => d.decisionByAccount.has(v.a.id)).length;
@@ -101,40 +84,26 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
         </dl>
       </div>
 
-      <section className="card mt-5 p-5" data-testid="trail-card">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="min-w-0">
-            <h2>{trail ? `Your money trail, version ${trail.version}` : "Follow the money first"}</h2>
-            {trail ? (
-              <p className="mt-1 text-[14px] muted">Saved by {userById(trail.by)?.name ?? trail.by} {ago(trail.at, d.now)}: {trail.pins.length} clue{trail.pins.length === 1 ? "" : "s"} pinned, {reach.size} of this case&apos;s accounts reached{trail.note ? `. "${trail.note.replace(/[.\s]+$/, "")}"` : ""}. You can decide any account your saved trail reaches; follow the money further to decide more.</p>
-            ) : (
-              <p className="mt-1 text-[14px] muted">Start from the victims&apos; payments, read each account&apos;s statement, and pin where the money went. Decisions open for the accounts your saved trail reaches.</p>
-            )}
-          </div>
-          <Link href={`/case/${c.id}/work`} className="btn btn-primary" data-testid="open-trail">{trail ? "Continue the money trail" : "Open the money trail workbench"}</Link>
+      <div className="mt-5"><CaseWork caseId={c.id} graph={trail?.source === "hand" && mine ? mine : g} trail={trail ? { version: trail.version, source: trail.source, by: trail.by } : null} rows={rows} done={done} canDecide={u.role === "officer"} phone={phoneHelp} /></div>
+
+      <section className="panel mt-5 p-4" data-testid="trail-card">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 text-[13.5px] muted">{trail
+            ? <>Trail version {trail.version}, {trail.source === "scalpel" ? "traced by Scalpel" : "built by hand"} for {userById(trail.by)?.name ?? trail.by} {ago(trail.at, d.now)}: {trail.pins.length} payments followed, {reach.size} of this case&apos;s accounts reached.</>
+            : <>{c.complaints.length} complaints on this case. Scalpel traces from each victim&apos;s payment.</>}</p>
+          <Link href={`/case/${c.id}/work`} className="btn btn-sm" data-testid="open-trail">Check the trail by hand</Link>
         </div>
         {!trail && (
-          <ul className="mt-4 grid gap-1.5 text-[13.5px] sm:grid-cols-2" data-testid="complaint-list">
+          <ul className="mt-3 grid gap-1.5 text-[13.5px] sm:grid-cols-2" data-testid="complaint-list">
             {c.complaints.map((x, i) => <li key={x.id} className="flex items-center gap-2"><span className="font-medium">{c.victims[i]!.name}</span><span className="mono muted">{x.txnId}</span><span className="money ml-auto">{inr(txById.get(x.txnId)!.amount)}</span></li>)}
           </ul>
         )}
       </section>
 
-      {trail && <div className="mt-5"><CaseWork caseId={c.id} graph={g} points={points} clear={clear} done={done} canDecide={u.role === "officer"} phone={phoneHelp} /></div>}
-
-      {mine && (
-        <section className="mt-6">
-          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-            <h2>Your trail: where the calls came from and where the money went</h2>
-            <p className="text-[13px] muted">Drawn from your pins only. Money usually moves on from the first accounts in about {c.minutesToCashOut} minutes.</p>
-          </div>
-          <TrailGraph g={mine} />
-        </section>
-      )}
 
       <section className="mt-6 grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="min-w-0">
-          {!trail ? <div className="panel p-4 text-[14px] muted" data-testid="board-locked">The case board fills in as your trail reaches accounts. Each account&apos;s mule score and the AI&apos;s suggestion open once it is on your saved trail, as a second opinion.</div> : <>
+          {!trail ? <div className="panel p-4 text-[14px] muted" data-testid="board-locked">The case board fills in once the money is traced: every account the money reached, its mule score and Scalpel&apos;s suggestion.</div> : <>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2>Case board</h2>
             <p className="text-[13px] muted">{decidedN} of {withMoney.length} decided · {heldN} held · {waitingN} waiting approval</p>

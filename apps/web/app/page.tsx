@@ -68,10 +68,10 @@ export default function Home() {
 }
 
 const STORY: { who: string; user: string | null; href: string; mins: number; what: string }[] = [
-  { who: "Priya, fraud officer", user: "priya", href: "/case/CASE-001", mins: 2, what: "Finish the money trail on CASE-001, make her own call on an account, then see Scalpel's view next to it." },
-  { who: "Vikram, supervisor", user: "vikram", href: "/approvals", mins: 1.5, what: "Four holds wait. He writes and locks his findings; only then does the assistant say where the record disagrees." },
+  { who: "Priya, fraud officer", user: "priya", href: "/case/CASE-001", mins: 2, what: "Press Trace it on CASE-001: the money network draws itself, Scalpel drafts a call for each account, and she checks the rows it flags (one is wrong) before sending." },
+  { who: "Vikram, supervisor", user: "vikram", href: "/approvals", mins: 1.5, what: "Four holds wait, each with Scalpel's brief. He answers the flagged checks and a random one, and catches the brief that is wrong." },
   { who: "The account holder", user: null, href: "/portal", mins: 0.5, what: "Look up the live hold with its reference and explain the money online." },
   { who: "Imran, Telco-A analyst", user: "imran", href: "/telco/RIG-1", mins: 1.5, what: "Trace the SIM box behind CASE-001 and decide on the handset, never the spoofed number." },
-  { who: "Meera, compliance", user: "meera", href: "/assure", mins: 1, what: "See both desks in one record, the supervisor's scorecard, and download the evidence file." },
+  { who: "Meera, compliance", user: "meera", href: "/assure", mins: 1, what: "See Scalpel's drafts against people's calls (how many of its mistakes they caught), both desks in one record, and the evidence file." },
   { who: "Anyone: verify", user: null, href: "/verify", mins: 0.5, what: "Check an evidence file in the browser, then try a tampered one and watch it fail." },
 ];

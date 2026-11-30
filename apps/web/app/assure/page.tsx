@@ -82,7 +82,7 @@ export default async function Assure() {
                       <td>{x.signoff ? (x.signoff.approved ? <span className="text-[var(--good)]">agreed</span> : <span className="text-[var(--bad)]">sent back: {x.signoff.note}</span>) : x.needsSignoff || x.pid ? <span className="muted">waiting</span> : <span className="muted">not needed</span>}{(() => {
                         const rv = x.pid ? d.proposals.find((q) => q.pid === x.pid)?.review : undefined;
                         if (!rv) return null;
-                        const fl = rv.findings ? `findings locked${rv.revisedAfter ? `, revised ${rv.revisedAfter}× after the assistant` : ""}${rv.against ? ", AGAINST his findings" : ""}` : `${rv.checks.length}/4 checks`;
+                        const fl = rv.findings ? `reviewed${rv.revisedAfter ? `, answers changed ${rv.revisedAfter}×` : ""}${rv.against ? ", AGAINST his own answers" : ""}` : `${rv.checks.length}/4 checks`;
                         return <span className={`block text-[12px] ${rv.seconds < 20 || rv.against ? "text-[var(--warn)]" : "muted"}`} data-testid="review-trace">{fl} · {rv.seconds < 60 ? `${rv.seconds} s` : `${Math.round(rv.seconds / 60)} min`}{rv.seconds < 20 ? " (very fast)" : ""}</span>;
                       })()}</td>
                     </tr>
@@ -93,6 +93,32 @@ export default async function Assure() {
           </>
         )}
       </section>
+
+      {(() => {
+        // Scalpel as co-worker: its drafts and briefs next to what people did with them, and the mistakes they caught.
+        const decs = d.decisions.filter((x) => x.draft);
+        const changed = decs.filter((x) => x.changedAfterAi).length;
+        const unopened = decs.filter((x) => x.reviewed === "unopened").length;
+        const pWrong = decs.filter((x) => x.draftWrong), pCaught = pWrong.filter((x) => x.caught);
+        const reviews = [...d.findings.values()].filter((f) => d.proposals.find((p) => p.pid === f.pid)?.status !== "pending");
+        const vWrong = reviews.reduce((n, f) => n + f.aiWrong.length, 0), vCaught = reviews.reduce((n, f) => n + f.caught.length, 0);
+        const wrong = pWrong.length + vWrong, caught = pCaught.length + vCaught;
+        return (
+          <section className="mt-6 card p-4" data-testid="coworker-card">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2>Scalpel&apos;s drafts against people&apos;s calls</h2>
+              <p className="text-[18px] font-semibold" data-testid="caught-line">{wrong ? `People caught ${caught} of ${wrong} Scalpel mistake${wrong === 1 ? "" : "s"}` : "No Scalpel mistakes reached a decision yet"}</p>
+            </div>
+            <dl className="mt-3 grid gap-3 text-[14px] sm:grid-cols-4">
+              <div><dt className="label">Officer: drafts changed</dt><dd className="money text-[20px]" data-testid="cw-changed">{changed} of {decs.length}</dd></div>
+              <div><dt className="label">Officer: sent unopened</dt><dd className="money text-[20px]" data-testid="cw-unopened">{unopened}</dd></div>
+              <div><dt className="label">Officer: draft mistakes caught</dt><dd className={`money text-[20px] ${pWrong.length > pCaught.length ? "text-[var(--bad)]" : ""}`} data-testid="cw-p-caught">{pCaught.length} of {pWrong.length}</dd></div>
+              <div><dt className="label">Supervisor: brief mistakes caught</dt><dd className={`money text-[20px] ${vWrong > vCaught ? "text-[var(--bad)]" : ""}`} data-testid="cw-v-caught">{vCaught} of {vWrong}</dd></div>
+            </dl>
+            <p className="mt-2 text-[12px] muted">Scalpel has two known blind spots, listed on the admin page: it reads salary credits as a sign of an innocent account or an ordinary transfer, and it checks a police request&apos;s signature, not the state&apos;s court rule. A mistake counts as caught when the person changed the draft (officer) or disagreed with that check (supervisor).</p>
+          </section>
+        );
+      })()}
 
       {(() => {
         // The supervisor as a reviewer: decided holds with his locked findings, against what the record shows.
@@ -106,16 +132,16 @@ export default async function Assure() {
           <section className="mt-6 card p-4" data-testid="scorecard">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2>Supervisor as reviewer</h2>
-              <p className="text-[13px] muted">{rv.length} holds decided on locked findings{seeds.length ? ` · ${seeds.filter((p) => p.status !== "pending").length} of ${seeds.length} demo-seed holds done` : ""}</p>
+              <p className="text-[13px] muted">{rv.length} holds decided on his review{seeds.length ? ` · ${seeds.filter((p) => p.status !== "pending").length} of ${seeds.length} demo-seed holds done` : ""}</p>
             </div>
             <dl className="mt-3 grid gap-3 text-[14px] sm:grid-cols-4">
               <div><dt className="label">Holds with a problem, approved</dt><dd className={`money text-[20px] ${flawedApproved ? "text-[var(--bad)]" : ""}`} data-testid="sc-flawed">{flawedApproved}</dd></div>
               <div><dt className="label">Clean holds sent back</dt><dd className={`money text-[20px] ${cleanBack ? "text-[var(--warn)]" : ""}`} data-testid="sc-clean-back">{cleanBack}</dd></div>
-              <div><dt className="label">Decided against his own findings</dt><dd className="money text-[20px]" data-testid="sc-against">{against}</dd></div>
-              <div><dt className="label">Findings revised after the assistant</dt><dd className="money text-[20px]" data-testid="sc-revised">{revised}</dd></div>
+              <div><dt className="label">Decided against his own answers</dt><dd className="money text-[20px]" data-testid="sc-against">{against}</dd></div>
+              <div><dt className="label">Answers changed after saving</dt><dd className="money text-[20px]" data-testid="sc-revised">{revised}</dd></div>
             </dl>
             {rv.filter((p) => p.review!.against).map((p) => (
-              <p key={p.pid} className="mt-2 text-[13px]" data-testid="sc-against-row"><span className="mono">{p.pid}</span> · {holderName(m.accounts.get(p.account)!.a)}: {p.status === "approved" ? "approved" : "sent back"} against his findings. His reason: &ldquo;{p.decisionNote}&rdquo;</p>
+              <p key={p.pid} className="mt-2 text-[13px]" data-testid="sc-against-row"><span className="mono">{p.pid}</span> · {holderName(m.accounts.get(p.account)!.a)}: {p.status === "approved" ? "approved" : "sent back"} against his own answers. His reason: &ldquo;{p.decisionNote}&rdquo;</p>
             ))}
             <p className="mt-2 text-[12px] muted">&ldquo;Problem&rdquo; is what the record shows on the money path, the amount, the carve-out and the police request, worked out by the rules engine after the decision. Demo-seed holds are marked in the record.</p>
           </section>

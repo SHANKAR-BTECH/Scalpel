@@ -1,137 +1,259 @@
 "use client";
-/** Deciding the accounts on the officer's saved money trail, with the AI as a second opinion. Accounts where the
- *  evidence clashes come one at a time; clear ones can be accepted together. After her first decision she can
- *  replay the rules engine's full trace (it runs now) to compare with her own. */
-import { useEffect, useRef, useState } from "react";
+/** Working a case with Scalpel as a co-worker. She presses "Trace it": the engine traces the money live and the
+ *  network graph draws itself, layer by layer. Scalpel then drafts a call for every account, with the payments
+ *  behind it, and asks for her eye on a few rows (plus one it was sure of, at random). She reviews those, changes
+ *  anything she disagrees with, and sends the plan. The decision is hers; the record keeps the draft and her edits. */
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Graph } from "@/lib/server/graph";
-import type { AiView, Choice } from "@/lib/server/judge";
+import type { Choice } from "@/lib/server/judge";
+import type { DraftRow } from "@/lib/server/coworker";
 import { TrailGraph } from "./TrailGraph";
-import { DecisionCard, type CardAccount } from "./DecisionCard";
 import { ActForm } from "./ActForm";
-import { decideClearAction } from "@/app/actions";
-import { inr, inrShort } from "@/lib/format";
-import { PhoneCall } from "lucide-react";
+import { runTraceAction, sendPlanAction } from "@/app/actions";
+import { inr, inrShort, when } from "@/lib/format";
+import { Bot, ChevronDown, Eye, Shuffle } from "lucide-react";
+import Link from "next/link";
 
-export interface PointItem { acct: CardAccount; ai: AiView; returned: { by: string; note: string } | null }
-export interface ClearItem { id: string; name: string; suggest: Choice; amount: number; confidence: number }
-export interface DoneItem { id: string; name: string; choice: Choice; agreed: boolean; status: string }
+export interface DoneItem { id: string; name: string; choice: Choice; agreed: boolean; status: string; changed: boolean }
+export interface PhoneHelp { device: string; victims: number; calls: number; band: string }
 interface TraceInfo { ms: number; txnsRead: number; flows: number; hops: { hop: number; accounts: number; money: number }[]; movedOut: number; catchable: number }
 
-const PACE = 1400;
-const CHOICE: Record<Choice, string> = { HOLD: "Hold", NO_HOLD: "No hold, watch", SEND_BACK: "Sent back to police" };
+const PACE = 1200;
+const CHOICE: Record<Choice, string> = { HOLD: "Hold", NO_HOLD: "Don't hold, watch", SEND_BACK: "Send back to police" };
+const AGREE = ["The payments match the draft", "Score and history fit the draft", "Police request checks out"];
+const CHANGE = ["My trail shows victims' money here", "Long-standing account with normal history", "Looks like account takeover (SIM swap), not a mule", "Police request can't be used as it is", "Score unclear: hold now, check more", "Phone risk rating disagrees", "Other"];
+const KIND: Record<string, string> = { victim: "victim's payment", move: "passed on", salary: "salary", pension: "pension" };
 
-export interface PhoneHelp { device: string; victims: number; calls: number; band: string }
+interface Answer { verdict: "agree" | "change" | ""; reason: string; choice: Choice; amount: string; note: string }
 
-export function CaseWork({ caseId, graph, points, clear, done, canDecide, phone }: { caseId: string; graph: Graph; points: PointItem[]; clear: ClearItem[]; done: DoneItem[]; canDecide: boolean; phone: PhoneHelp | null }) {
-  const total = points.length + clear.length + done.length;
-  const [phase, setPhase] = useState<"tracing" | "work">("work");
+export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone }: {
+  caseId: string; graph: Graph; trail: { version: number; source: string; by: string } | null; rows: DraftRow[]; done: DoneItem[]; canDecide: boolean; phone: PhoneHelp | null;
+}) {
   const [info, setInfo] = useState<TraceInfo | null>(null);
-  const [reveal, setReveal] = useState(0);
-  const [err, setErr] = useState("");
-  const [unticked, setUnticked] = useState<Set<string>>(new Set());
+  const [reveal, setReveal] = useState<number | undefined>(undefined);
+  const [playing, setPlaying] = useState(false);
   const top = useRef<HTMLElement>(null);
+  const key = trail ? `scalpel-traced:${caseId}:${trail.version}` : "";
 
-  const start = async () => {
-    setErr(""); setPhase("tracing"); setReveal(0); setInfo(null);
-    top.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const play = async () => {
+    setPlaying(true); setReveal(0); setInfo(null);
     try {
       const r = await fetch(`/api/trace/${caseId}`, { cache: "no-store" });
-      if (!r.ok) throw new Error((await r.json()).error ?? "Trace failed");
-      setInfo(await r.json());
-    } catch (e) { setErr(String((e as Error).message)); setPhase("work"); }
+      if (r.ok) setInfo(await r.json());
+      else setPlaying(false);
+    } catch { setPlaying(false); setReveal(undefined); }
   };
+  // The first time she sees Scalpel's trace, it plays; after that the graph is drawn in full (Replay plays it again).
   useEffect(() => {
-    if (phase !== "tracing" || !info) return;
-    if (reveal >= graph.cols.length - 1) { const t = setTimeout(() => setPhase("work"), PACE * 1.6); return () => clearTimeout(t); }
-    const t = setTimeout(() => setReveal((x) => x + 1), PACE);
+    if (!trail || trail.source !== "scalpel") return;
+    let seen = false;
+    try { seen = sessionStorage.getItem(key) === "1"; sessionStorage.setItem(key, "1"); } catch { /* private mode: just play */ }
+    if (!seen) void play();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => {
+    if (!playing || !info || reveal === undefined) return;
+    if (reveal >= graph.cols.length - 1) { const t = setTimeout(() => setPlaying(false), PACE); return () => clearTimeout(t); }
+    const t = setTimeout(() => setReveal((x) => (x ?? 0) + 1), PACE);
     return () => clearTimeout(t);
-  }, [phase, info, reveal, graph.cols.length]);
+  }, [playing, info, reveal, graph.cols.length]);
 
-  if (phase === "tracing") {
-    const hopsShown = info ? info.hops.filter((h) => h.hop + 1 <= reveal) : [];
+  if (!trail) {
     return (
-      <section ref={top} className="card p-5 scroll-mt-24" data-testid="casework">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="flex items-center gap-2">{info ? <span className="live-dot" /> : <span className="spinner" />} The engine&apos;s full trace, for comparison</h2>
-          <p className="text-[13px] muted">{graph.cols[Math.min(reveal, graph.cols.length - 1)]}</p>
+      <section className="card p-5" data-testid="casework">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="max-w-[640px]">
+            <h2>Trace the money with Scalpel</h2>
+            <p className="mt-1 text-[14px] muted">Scalpel follows every victim&apos;s payment through the accounts, draws the network, and drafts a call for each account with the payments behind it. You review the rows it flags, change what you disagree with, and send the plan.</p>
+          </div>
+          {canDecide ? (
+            <ActForm action={runTraceAction} hidden={{ case: caseId }} label="Trace it" testid="trace-it" pendingLabel="Tracing…" />
+          ) : <span className="chip chip-grey">The fraud officer works this case</span>}
         </div>
-        <div className="mt-3 grid gap-4 xl:grid-cols-[1fr_300px]">
-          <TrailGraph g={graph} reveal={info ? reveal : 0} showChain={false} legend={false} />
-          <ol className="panel space-y-2 p-4 text-[13px]" data-testid="trace-log">
-            {!info && <li className="muted">Asking the rules engine…</li>}
-            {info && <li className="pop-in">Read {info.txnsRead.toLocaleString("en-IN")} payments and followed {info.flows} money movements in <b>{info.ms} ms</b>. Shown slowly so you can follow.</li>}
-            {info && reveal >= 1 && <li className="pop-in">{phone ? <>Telco-A&apos;s AI: one {phone.device} called {phone.victims} victims ({phone.calls} calls). Rating shared: <b className="text-[var(--phone)]">{phone.band}</b>.</> : <>{graph.nodes.filter((n) => n.col === 1).length} victims called.</>}</li>}
-            {hopsShown.map((h) => <li key={h.hop} className="pop-in">{h.hop === 4 ? "Layer 4+" : h.hop === 1 ? "First accounts" : `Layer ${h.hop}`}: {h.accounts} accounts, <b className="money">{inrShort(h.money)}</b> of victims&apos; money still there.</li>)}
-            {info && reveal >= graph.cols.length - 1 && <li className="pop-in">{inrShort(info.movedOut)} already left the bank. Compare with your own trail below.</li>}
-          </ol>
-        </div>
+        <p className="mt-3 text-[13px] muted">Prefer to check by hand first? <Link className="link" href={`/case/${caseId}/work`}>Follow the money yourself</Link>; Scalpel then drafts only for the accounts your trail reaches.</p>
       </section>
     );
   }
 
-  const decided = done.length;
-  const next = points[0];
-  const clearShown = clear.filter((c) => !unticked.has(c.id));
+  const shown = reveal !== undefined ? info ? reveal : 0 : undefined;
+  const hopsShown = info && reveal !== undefined ? info.hops.filter((h) => h.hop + 1 <= reveal) : [];
   return (
-    <section ref={top} className="card p-5 scroll-mt-24" data-testid="casework">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-5">
+      <section ref={top} className="card p-5 scroll-mt-24" data-testid="trace-graph">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="flex items-center gap-2">{playing && (info ? <span className="live-dot" /> : <span className="spinner" />)} Where the calls came from and where the money went</h2>
+          <div className="flex items-center gap-3">
+            <p className="text-[13px] muted">{trail.source === "scalpel" ? "Scalpel's trace" : "Your hand-built trail"} · version {trail.version}</p>
+            {!playing && <button type="button" className="btn btn-sm" onClick={play} data-testid="replay-trace">Replay the trace</button>}
+          </div>
+        </div>
+        <div className="mt-3 grid gap-4 xl:grid-cols-[1fr_300px]">
+          <TrailGraph g={graph} reveal={shown} />
+          <ol className="panel space-y-2 p-4 text-[13px]" data-testid="trace-log">
+            {playing && !info && <li className="muted">Asking the rules engine…</li>}
+            {!playing && <li>The engine follows each victim&apos;s payment, share by share, through every account it passed. Press <b>Replay</b> to watch it again.</li>}
+            {info && <li className="pop-in">Read {info.txnsRead.toLocaleString("en-IN")} payments and followed {info.flows} money movements in <b>{info.ms} ms</b>.</li>}
+            {info && (reveal ?? 99) >= 1 && <li className="pop-in">{phone ? <>Telco-A: one {phone.device} called {phone.victims} victims ({phone.calls} calls). Rating shared: <b className="text-[var(--phone)]">{phone.band}</b>.</> : <>{graph.nodes.filter((n) => n.col === 1).length} victims called.</>}</li>}
+            {hopsShown.map((h) => <li key={h.hop} className="pop-in">{h.hop === 4 ? "Layer 4+" : h.hop === 1 ? "First accounts" : `Layer ${h.hop}`}: {h.accounts} accounts, <b className="money">{inrShort(h.money)}</b> of victims&apos; money still there.</li>)}
+            {info && !playing && <li className="pop-in">{inrShort(info.movedOut)} already left the bank. {inrShort(info.catchable)} can still be held.</li>}
+          </ol>
+        </div>
+      </section>
+
+      {rows.length > 0 && canDecide && <Plan caseId={caseId} rows={rows} />}
+      {rows.length > 0 && !canDecide && <p className="panel p-4 text-[14px] muted">The fraud officer is reviewing Scalpel&apos;s draft for {rows.length} account{rows.length === 1 ? "" : "s"}.</p>}
+
+      {rows.length === 0 && done.length > 0 && (
+        <div className="panel p-4" data-testid="case-done">
+          <p className="font-semibold">Every account on this trail is decided.</p>
+          <p className="mt-1 text-[13.5px] muted">Holds are with the supervisor. Compliance sees Scalpel&apos;s draft next to every final call.</p>
+        </div>
+      )}
+      {rows.length === 0 && done.length === 0 && <p className="panel p-4 text-[14px] muted">This trail doesn&apos;t reach an account with ₹1,000 or more of victims&apos; money yet.</p>}
+
+      {done.length > 0 && (
+        <details className="panel p-3" open={rows.length === 0}>
+          <summary className="text-[14px] font-medium">Decided so far ({done.length})</summary>
+          <ul className="mt-2 grid gap-1 text-[13px] md:grid-cols-2">
+            {done.map((x) => (
+              <li key={x.id} className="flex items-center gap-2">
+                <span className="font-medium">{x.name}</span>
+                <span className="muted">{CHOICE[x.choice]}</span>
+                <span className={`chip ${x.changed ? "chip-warn" : "chip-good"} ml-auto`}>{x.changed ? "changed Scalpel's draft" : "as drafted"}</span>
+                <span className="chip chip-grey">{x.status}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [ans, setAns] = useState<Record<string, Answer>>({});
+  const [seen, setSeen] = useState<Set<string>>(new Set());
+  const get = (r: DraftRow): Answer => ans[r.account] ?? { verdict: "", reason: "", choice: r.choice, amount: r.choice === "HOLD" ? String(Math.round(r.amount / 100)) : "", note: "" };
+  const set = (r: DraftRow, x: Partial<Answer>) => setAns((a) => ({ ...a, [r.account]: { ...get(r), ...x } }));
+  const ok = (r: DraftRow) => {
+    const a = get(r);
+    if (a.verdict === "agree") return a.reason !== "";
+    if (a.verdict === "change") return a.reason !== "" && (a.choice !== "HOLD" || a.amount.trim() !== "") && (a.reason !== "Other" || a.note.trim().length >= 5);
+    return false;
+  };
+  const must = rows.filter((r) => r.must);
+  const left = must.filter((r) => !ok(r));
+  const plan = useMemo(() => JSON.stringify(rows.map((r) => {
+    const a = ans[r.account];
+    if (!a || !a.verdict || !ok(r)) return { account: r.account, verdict: "" };
+    return { account: r.account, verdict: a.verdict, reason: a.reason, note: a.note, choice: a.verdict === "change" ? a.choice : r.choice,
+      amount: a.verdict === "change" && a.choice === "HOLD" ? Math.round(Number(a.amount.replace(/[₹,\s]/g, "")) * 100) : null };
+  })), [ans, rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const holds = rows.reduce((s, r) => { const a = ans[r.account]; const c = a?.verdict === "change" ? a.choice : r.choice; return s + (c === "HOLD" ? (a?.verdict === "change" ? Math.round(Number(a.amount.replace(/[₹,\s]/g, "")) * 100) || 0 : r.amount) : 0); }, 0);
+
+  return (
+    <section className="card p-5" data-testid="plan">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2>{decided} of {total} accounts on your trail decided</h2>
-          {total === 0 && <p className="mt-1 text-[13.5px] muted">Your saved trail doesn&apos;t reach an account with ₹1,000 or more of victims&apos; money yet. Follow the money further.</p>}
-          {err && <p className="mt-1 text-[13px] text-[var(--bad)]">{err}</p>}
+          <p className="flex items-center gap-1.5 label"><Bot size={13} aria-hidden />Scalpel&apos;s draft · for your review</p>
+          <h2 className="mt-0.5">A call for {rows.length} account{rows.length === 1 ? "" : "s"}: holds of {inr(holds)} in all</h2>
+          <p className="mt-1 max-w-[720px] text-[13.5px] muted">Scalpel asks for your eye on {must.length} row{must.length === 1 ? "" : "s"}: the ones it is least sure of, and one it was sure of, picked at random. Open each, read the payments, then agree or change it. You can open and change any other row too.</p>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="thread w-48"><span className="thread-fill" style={{ width: `${total ? (decided / total) * 100 : 0}%` }} /></span>
-          {decided > 0 && <button type="button" className="btn btn-sm" onClick={start} data-testid="replay-engine">Compare with the engine&apos;s full trace</button>}
-        </div>
+        <p className="chip chip-blue" data-testid="reviews-left">{must.length - left.length} of {must.length} reviews done</p>
       </div>
 
-      <div className="mt-4 space-y-4">
-        {next && canDecide && <DecisionCard key={next.acct.id} acct={next.acct} ai={next.ai} returned={next.returned} step={`Needs your judgement · ${points.length} left`} />}
+      <ul className="mt-4 space-y-2">
+        {rows.map((r) => {
+          const a = get(r), isOpen = open === r.account, answered = ok(r);
+          return (
+            <li key={r.account} className={`rounded-xl border ${r.must && !answered ? "border-[var(--accent)]" : "border-[var(--line)]"}`} data-testid="plan-row" data-account={r.account} data-must={r.must ? "yes" : "no"} data-draft={r.choice}>
+              <button type="button" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-left" aria-expanded={isOpen} data-testid="open-row"
+                onClick={() => { setOpen(isOpen ? null : r.account); setSeen((s) => new Set(s).add(r.account)); }}>
+                <span className="min-w-[180px] flex-1"><span className="font-semibold">{r.name}</span><span className="block text-[12px] muted"><span className="mono">{r.account}</span> · layer {r.hop ?? "?"} · {r.sub}</span></span>
+                <span className="chip chip-grey" data-testid="draft-chip">Draft: {r.choice === "HOLD" ? `hold ${inr(r.amount)}` : CHOICE[r.choice].toLowerCase()}</span>
+                <span className={`chip ${r.strong ? "chip-good" : "chip-warn"}`}>Evidence {r.strong ? "strong" : "thin"}</span>
+                {r.must && !r.spot && <span className="chip chip-warn inline-flex items-center gap-1" data-testid="flag-chip"><Eye size={12} aria-hidden />Needs your eye</span>}
+                {r.spot && <span className="chip chip-blue inline-flex items-center gap-1" data-testid="spot-chip"><Shuffle size={12} aria-hidden />Random check</span>}
+                {a.verdict && answered && <span className={`chip ${a.verdict === "agree" ? "chip-good" : "chip-warn"}`} data-testid="row-status">{a.verdict === "agree" ? "Agreed" : `Changed: ${a.choice === "HOLD" ? `hold ₹${Number(a.amount).toLocaleString("en-IN")}` : CHOICE[a.choice].toLowerCase()}`}</span>}
+                <ChevronDown size={16} className={`transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
+              </button>
+              {isOpen && (
+                <div className="grid gap-4 border-t border-[var(--line)] px-3 py-3 text-[13.5px] lg:grid-cols-[1fr_340px]" data-testid="row-detail">
+                  <div className="space-y-2">
+                    <p className="font-semibold">{r.headline}</p>
+                    {r.flag && <p className="rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[var(--warn)]" data-testid="flag-text">{r.flag}</p>}
+                    {r.spot && <p className="rounded-xl bg-[var(--accent-tint,#eef4ff)] px-3 py-2" data-testid="spot-text">Scalpel was sure of this one. It was picked at random so a sure row gets checked too.</p>}
+                    <table className="table w-full text-[12.5px]" data-testid="evidence">
+                      <thead><tr><th>Payment</th><th>From</th><th>What</th><th className="text-right">Amount</th></tr></thead>
+                      <tbody>{r.evidence.map((e) => (
+                        <tr key={e.id} data-kind={e.kind}><td className="mono whitespace-nowrap">{e.id}<span className="block muted">{when(e.at)}</span></td><td>{e.from}</td>
+                          <td><span className={`chip ${e.kind === "salary" || e.kind === "pension" ? "chip-blue" : "chip-grey"}`}>{KIND[e.kind]}</span></td><td className="money text-right">{inr(e.amount)}</td></tr>
+                      ))}</tbody>
+                    </table>
+                    <dl className="grid grid-cols-3 gap-2">
+                      <div><dt className="label">Victims&apos; money here</dt><dd className="money">{inr(r.traced)}</dd></div>
+                      <div><dt className="label">Balance</dt><dd className="money">{inr(r.balance)}</dd></div>
+                      <div><dt className="label">Police asked</dt><dd>{r.asked}</dd></div>
+                    </dl>
+                    {r.score !== null && <p className="muted">Mule score {Math.round(r.score * 100)}/100{r.why.length ? `: ${r.why.join(" · ")}` : ""}</p>}
+                    {r.clash && <p className="text-[var(--warn)]"><b>Evidence clashes:</b> {r.clash}</p>}
+                    {r.rules.length > 0 && <ul className="list-disc pl-5 text-[var(--warn)]">{r.rules.map((x) => <li key={x}>{x}</li>)}</ul>}
+                    <Ask answers={r.answers} />
+                  </div>
+                  <div className="space-y-3 rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3" data-testid="row-review">
+                    <p className="label">Your review</p>
+                    {!seen.has(r.account) ? null : (
+                      <>
+                        <div className="flex gap-2">
+                          <button type="button" className={`btn btn-sm ${a.verdict === "agree" ? "btn-primary" : ""}`} onClick={() => set(r, { verdict: "agree", reason: "" })} data-testid="agree">Agree</button>
+                          <button type="button" className={`btn btn-sm ${a.verdict === "change" ? "btn-primary" : ""}`} onClick={() => set(r, { verdict: "change", reason: "" })} data-testid="change">Change</button>
+                        </div>
+                        {a.verdict === "agree" && (
+                          <div className="flex flex-wrap gap-1.5" data-testid="agree-reasons">
+                            {AGREE.map((x) => <button key={x} type="button" className={`chip ${a.reason === x ? "chip-blue" : "chip-grey"}`} onClick={() => set(r, { reason: x })} data-testid="agree-reason">{x}</button>)}
+                          </div>
+                        )}
+                        {a.verdict === "change" && (
+                          <div className="space-y-2" data-testid="change-form">
+                            {(["HOLD", "NO_HOLD", "SEND_BACK"] as Choice[]).map((c) => (
+                              <label key={c} className="flex items-center gap-2"><input type="radio" checked={a.choice === c} onChange={() => set(r, { choice: c, amount: c === "HOLD" && !a.amount ? String(Math.round(r.traced / 100)) : a.amount })} data-testid={`change-${c}`} />{CHOICE[c]}</label>
+                            ))}
+                            {a.choice === "HOLD" && <label className="block">Hold amount (₹)<input className="input mono mt-1" inputMode="decimal" value={a.amount} onChange={(e) => set(r, { amount: e.target.value })} data-testid="change-amount" /></label>}
+                            <select className="input" value={a.reason} onChange={(e) => set(r, { reason: e.target.value })} data-testid="change-reason">
+                              <option value="" disabled>Why?</option>
+                              {CHANGE.map((x) => <option key={x}>{x}</option>)}
+                            </select>
+                            <input className="input" placeholder="Note (needed for Other)" value={a.note} onChange={(e) => set(r, { note: e.target.value })} data-testid="change-note" />
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
 
-        {!next && clear.length > 0 && canDecide && (
-          <div className="card p-5" data-testid="clear-group">
-                        <h3 className="text-[19px]">Accept the AI&apos;s suggestion for {clearShown.length} account{clearShown.length === 1 ? "" : "s"}</h3>
-            <p className="mt-1 text-[13.5px] muted">No clash in the evidence. Untick any you want to look at yourself; it will come back as its own card.</p>
-            <ActForm action={decideClearAction} label={`Accept ${clearShown.length}`} testid="accept-clear" className="mt-3 space-y-3">
-              <ul className="grid gap-1.5 md:grid-cols-2">
-                {clear.map((c) => (
-                  <li key={c.id}>
-                    <label className="flex items-center gap-2.5 rounded-xl border border-white/70 bg-white/50 px-3 py-2 text-[13.5px]">
-                      <input type="checkbox" name="account" value={c.id} checked={!unticked.has(c.id)} onChange={(e) => setUnticked((u) => { const n = new Set(u); if (e.target.checked) n.delete(c.id); else n.add(c.id); return n; })} />
-                      <span className="font-medium">{c.name}</span>
-                      <span className="ml-auto muted">{c.suggest === "HOLD" ? `Hold ${inr(c.amount)}` : CHOICE[c.suggest]} · {Math.round(c.confidence * 100)}%</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </ActForm>
-          </div>
-        )}
-
-        {!next && clear.length === 0 && total > 0 && (
-          <div className="panel p-4" data-testid="case-done">
-            <p className="font-semibold">Every account on your trail is decided.</p>
-            <p className="mt-1 text-[13.5px] muted">Holds and any overrules of a confident AI are with the supervisor now. Compliance sees every decision and its reason.</p>
-          </div>
-        )}
-
-        {done.length > 0 && (
-          <details className="panel p-3" open={!next && clear.length === 0}>
-            <summary className="text-[14px] font-medium">Decided so far ({done.length})</summary>
-            <ul className="mt-2 grid gap-1 text-[13px] md:grid-cols-2">
-              {done.map((x) => (
-                <li key={x.id} className="flex items-center gap-2">
-                  <span className="font-medium">{x.name}</span>
-                  <span className="muted">{CHOICE[x.choice]}</span>
-                  <span className={`chip ${x.agreed ? "chip-good" : "chip-warn"} ml-auto`}>{x.agreed ? "agreed with AI" : "overruled AI"}</span>
-                  <span className="chip chip-grey">{x.status}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
+      <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[var(--line)] pt-4">
+        <ActForm action={sendPlanAction} hidden={{ case: caseId, plan }} label="Send the plan to Vikram" testid="send-plan" disabled={left.length > 0} pendingLabel="Sending…" />
+        <p className="text-[13px] muted">{left.length ? `Review ${left.map((r) => r.name).join(", ")} first.` : "Rows you didn't open go as Scalpel drafted them; the record says so."}</p>
       </div>
     </section>
+  );
+}
+
+function Ask({ answers }: { answers: { q: string; a: string }[] }) {
+  const [q, setQ] = useState<number | null>(null);
+  return (
+    <div className="rounded-xl border border-[var(--line)] p-2.5" data-testid="ask">
+      <p className="flex items-center gap-1.5 label"><Bot size={12} aria-hidden />Ask Scalpel (rule-based explainer)</p>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {answers.map((x, i) => <button key={x.q} type="button" className={`chip ${q === i ? "chip-blue" : "chip-grey"}`} onClick={() => setQ(q === i ? null : i)} data-testid="ask-q">{x.q}</button>)}
+      </div>
+      {q !== null && <p className="mt-2" data-testid="ask-a">{answers[q]!.a}</p>}
+    </div>
   );
 }

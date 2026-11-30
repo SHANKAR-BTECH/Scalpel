@@ -1,0 +1,189 @@
+/**
+ * Scalpel as Priya's co-worker. After the trace, it drafts a call for every account her trail reaches (hold and how
+ * much, no hold, or send back), shows the payments behind each draft, and marks the few rows it is least sure of.
+ * She reviews those, plus one row picked at random that it was sure of, then sends the plan.
+ *
+ * It has one known blind spot, written down on Asha's admin page: it reads regular salary credits as a sign of an
+ * innocent account. On a high-scoring account with salary coming in, it drafts "don't hold" although the trace puts
+ * victims' money there. The evidence it shows makes that visible, so a careful officer catches it.
+ */
+import { createHash } from "node:crypto";
+import { model, holderName, W, type AccountView } from "./world";
+import { aiView, type Choice } from "./judge";
+import { party } from "./bank";
+import { inr } from "@/lib/format";
+import type { Desk } from "./desk";
+
+export const AGREE_REASONS = ["The payments match the draft", "Score and history fit the draft", "Police request checks out"] as const;
+
+export interface Evidence { id: string; at: number; from: string; amount: number; kind: "victim" | "move" | "salary" | "pension" }
+export interface DraftRow {
+  account: string; name: string; sub: string; hop: number | null;
+  choice: Choice; amount: number; strong: boolean; headline: string;
+  why: string[]; clash: string | null; rules: string[];
+  /** Why Scalpel wants her eye on this row; null if it is sure. */
+  flag: string | null;
+  /** She must review it before sending: flagged, sent back, or the random sure row. */
+  must: boolean; spot: boolean;
+  traced: number; balance: number; asked: string; score: number | null;
+  evidence: Evidence[]; answers: { q: string; a: string }[];
+  returned: { by: string; note: string } | null;
+}
+
+const txById = new Map(W.txns.map((t) => [t.id, t]));
+const salaryIn = (a: string) => W.txns.filter((t) => t.to === a && t.from === "EXT-EMPLOYER");
+const pensionIn = (a: string) => W.txns.filter((t) => t.to === a && t.from === "EXT-PENSION");
+
+/** The known blind spot: regular salary in, high mule score, and it still says "don't hold". Server only. */
+export function blindSpot(v: AccountView): boolean {
+  const s = v.a.score?.muleScore ?? 0;
+  return s >= 0.8 && v.suggested > 0 && salaryIn(v.a.id).length > 0 && v.gate.decision !== "ROUTE" && v.gate.decision !== "DENY";
+}
+
+/** What Scalpel drafts for one account. */
+export function draftOf(v: AccountView, now: number, band?: string) {
+  const ai = aiView(v, now, band);
+  if (blindSpot(v)) {
+    return { ai, choice: "NO_HOLD" as Choice, amount: 0, headline: "Regular salary comes in here, so this reads like a working person's account. Draft: don't hold, keep watching.", wrong: true };
+  }
+  return { ai, choice: ai.suggest, amount: ai.suggest === "HOLD" ? ai.amount : 0, headline: ai.headline, wrong: false };
+}
+
+function shareOf(caseId: string) {
+  const c = model().cases.find((x) => x.id === caseId)!;
+  const vs = new Set(c.complaints.map((x) => x.victim));
+  return (taint: Record<string, number>) => Object.entries(taint).reduce((s, [k, p]) => s + (vs.has(k) ? p : 0), 0);
+}
+
+function evidenceFor(v: AccountView, caseId: string): Evidence[] {
+  const m = model();
+  const c = m.cases.find((x) => x.id === caseId)!;
+  const share = shareOf(caseId);
+  const fromVictims: Evidence[] = c.complaints.map((x) => txById.get(x.txnId)).filter((t) => t && t.to === v.a.id)
+    .map((t) => ({ id: t!.id, at: t!.at, from: party(t!.from).name, amount: t!.amount, kind: "victim" as const }));
+  const moves: Evidence[] = m.trace.flows.filter((f) => f.to === v.a.id && share(f.taint) >= 100_00).map((f) => {
+    const t = txById.get(f.txnId)!;
+    return { id: t.id, at: t.at, from: party(t.from).name, amount: t.amount, kind: "move" as const };
+  });
+  const own: Evidence[] = [
+    ...salaryIn(v.a.id).map((t) => ({ id: t.id, at: t.at, from: "Employer (salary)", amount: t.amount, kind: "salary" as const })),
+    ...pensionIn(v.a.id).map((t) => ({ id: t.id, at: t.at, from: "State pension office", amount: t.amount, kind: "pension" as const })),
+  ];
+  const seen = new Set<string>();
+  const money = [...fromVictims, ...moves].filter((e) => !seen.has(e.id) && seen.add(e.id));
+  return [...money.sort((a, b) => b.amount - a.amount).slice(0, 4), ...own.sort((a, b) => b.at - a.at).slice(0, 3)];
+}
+
+function answersFor(v: AccountView, d: { choice: Choice; amount: number }, ev: Evidence[], asked: string): { q: string; a: string }[] {
+  const money = ev.filter((e) => e.kind === "victim" || e.kind === "move");
+  const own = ev.filter((e) => e.kind === "salary" || e.kind === "pension");
+  const ids = money.map((e) => e.id).join(", ") || "none found";
+  const failed = v.gate.checks.filter((c) => !c.ok).map((c) => c.note);
+  const r = v.request;
+  return [
+    { q: "Why this draft?", a: d.choice === "HOLD"
+      ? `The trace puts ${inr(v.traced)} of victims' money here, arriving in ${ids}. The draft holds the smaller of that and what the police asked (${asked}), so ${inr(d.amount)}.`
+      : d.choice === "SEND_BACK"
+        ? `The police request fails the rule checks: ${failed.join(" ") || "see the request"}. Nothing can be held on it as it stands.`
+        : `I drafted no hold because of ${own.length ? `the regular salary credits (${own.map((e) => e.id).join(", ")})` : "the account's history"}. The trace still shows ${inr(v.traced)} of victims' money arriving in ${ids}.` },
+    { q: "Could this be salary or pension?", a: own.length
+      ? `Yes, some of it: ${own.map((e) => `${e.from} ${inr(e.amount)} (${e.id})`).join(", ")}. That money is the holder's own. The victims' money is the payments in ${ids}.`
+      : "No salary or pension credits come into this account in the statement." },
+    { q: "Is the police request usable?", a: failed.length
+      ? `Not as it stands: ${failed.join(" ")}`
+      : `Yes. Signed: ${r.signed ? "yes" : "no"}. Magistrate told: ${r.magistrateIntimatedAt ? "yes" : "not yet"}. It asks for ${asked}.` },
+  ];
+}
+
+const YEAR = 365 * 86_400_000;
+const TYPE: Record<string, string> = { CURRENT: "Current", SALARY: "Salary", SAVINGS: "Savings" };
+
+/** Scalpel's draft plan for one case: every undecided account her saved trail reaches with ₹1,000 or more. */
+export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => string): DraftRow[] {
+  const m = model();
+  const c = m.cases.find((x) => x.id === caseId);
+  const tr = d.trails.get(caseId);
+  if (!c || !tr) return [];
+  const reach = new Set(tr.reached);
+  const accts = c.accounts.filter((a) => reach.has(a)).map((a) => m.accounts.get(a)!)
+    .filter((v) => v.traced >= 1000_00 && !d.decisionByAccount.has(v.a.id) && !d.holdByAccount.has(v.a.id) && !d.pendingByAccount.has(v.a.id))
+    .sort((a, b) => (a.hop ?? 9) - (b.hop ?? 9) || b.traced - a.traced);
+  const rows: DraftRow[] = accts.map((v) => {
+    const band = d.fri.get(v.phone?.msisdn ?? "")?.band;
+    const dr = draftOf(v, d.now, band);
+    const ai = dr.ai;
+    const score = v.a.score?.muleScore ?? null;
+    const asked = "amount" in v.asked ? inr(v.asked.amount) : "the whole account";
+    const ev = evidenceFor(v, caseId);
+    const back = d.returned.get(v.a.id);
+    const swap = ai.clash?.includes("SIM was swapped") ?? false;
+    const flag = back?.signoff ? `Sent back by ${returnedBy(back.signoff.by)}: "${back.signoff.note}"`
+      : dr.wrong ? "I leaned on the salary credits here. Check whether victims' money came in too."
+      : score !== null && score >= 0.2 && score < 0.8 ? `The mule-score model is unsure (${Math.round(score * 100)}/100). Check the payments.`
+      : swap ? "The SIM was swapped just before the money arrived. The real owner may have lost control of this account."
+      : null;
+    const age = d.now - v.a.openedAt;
+    return {
+      account: v.a.id, name: holderName(v.a), hop: v.hop,
+      sub: `${TYPE[v.a.type] ?? v.a.type}, ${v.a.holder.city}, opened ${age > YEAR ? `${Math.floor(age / YEAR)} yr ago` : `${Math.max(1, Math.round(age / 86_400_000))} days ago`}`,
+      choice: dr.choice, amount: dr.amount, strong: flag === null && (score === null || score >= 0.8 || score < 0.2),
+      headline: dr.headline, why: v.a.score?.reasons ?? [], clash: ai.clash, rules: ai.rules,
+      flag, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
+      evidence: ev, answers: answersFor(v, dr, ev, asked),
+      returned: back?.signoff ? { by: returnedBy(back.signoff.by), note: back.signoff.note } : null,
+    };
+  });
+  // At most three flagged rows (sent back first, then the blind spot, then the rest), plus one sure row at random.
+  const order = (r: DraftRow) => (r.returned ? 0 : r.flag?.startsWith("I leaned") ? 1 : 2);
+  rows.filter((r) => r.flag).sort((a, b) => order(a) - order(b)).forEach((r, i) => { if (i < 3 || r.returned) r.must = true; else r.flag = null; });
+  const sure = rows.filter((r) => !r.must).sort((a, b) => a.account.localeCompare(b.account));
+  if (sure.length) {
+    const k = parseInt(createHash("sha256").update(`${caseId}:${tr.version}:${tr.hash}`).digest("hex").slice(0, 8), 16) % sure.length;
+    sure[k]!.must = true; sure[k]!.spot = true;
+  }
+  return rows;
+}
+
+// ---- Vikram's brief ----
+
+export type BriefKey = "path" | "amount" | "income" | "police";
+export const BRIEF_KEYS: BriefKey[] = ["path", "amount", "income", "police"];
+export const BRIEF_TITLE: Record<BriefKey, string> = { path: "Money path", amount: "Amount", income: "Holder's own income", police: "Police request" };
+export interface BriefCheck { key: BriefKey; title: string; pass: boolean; says: string; fact: string; must: boolean; spot: boolean }
+
+/** The record's view, as recordView() works it out (passed in to keep this file free of desk imports). */
+export interface BriefRecord { pathOk: boolean; firstFrom: string; within: boolean; traced: number; hold: number; carve: boolean; income: string | null; usable: boolean; failed: string[]; signed: boolean; magistrate: boolean }
+
+/** What Scalpel passes or flags. Its two known blind spots (written on Asha's page): it reads a salary credit as an
+ *  ordinary transfer, and on a police request it checks the signature, not the state's court rule. Server only. */
+function aiPass(k: BriefKey, r: BriefRecord): boolean {
+  if (k === "path") return r.pathOk || r.firstFrom === "EXT-EMPLOYER";
+  if (k === "amount") return r.within;
+  if (k === "income") return !r.carve;
+  return r.usable || r.signed;
+}
+const truth = (k: BriefKey, r: BriefRecord) => (k === "path" ? r.pathOk : k === "amount" ? r.within : k === "income" ? !r.carve : r.usable);
+/** Checks where Scalpel's pass/flag is wrong on this hold. Server only: never sent to the page. */
+export const aiWrong = (r: BriefRecord): BriefKey[] => BRIEF_KEYS.filter((k) => aiPass(k, r) !== truth(k, r));
+
+export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; to: string; amount: number; id: string } | null, police: { issuer: string; asked: string }, left: number): BriefCheck[] {
+  const fact: Record<BriefKey, string> = {
+    path: step ? `First step: ${step.from} → ${step.to}, ${inr(step.amount)} (${step.id})` : "No pinned payment leads into this account.",
+    amount: `Hold ${inr(r.hold)} · victims' money traced here ${inr(r.traced)}`,
+    income: `${r.income ?? "No regular salary or pension comes into this account."} Left to use after the hold: ${inr(left)}.`,
+    police: `${police.issuer} · signed: ${r.signed ? "yes" : "no"} · magistrate told: ${r.magistrate ? "yes" : "not yet"} · asks for ${police.asked}${r.failed.length && !r.usable ? ` · rule check: ${r.failed[0]}` : ""}`,
+  };
+  const says: Record<BriefKey, [string, string]> = {
+    path: ["The trail reaches a victim's payment, step by step.", "The trail doesn't reach a victim's payment."],
+    amount: ["The hold stays within the victims' money traced here.", "The hold is more than the victims' money traced here."],
+    income: ["The hold doesn't catch the holder's own income.", "The hold catches the holder's own income: a carve-out is needed."],
+    police: ["The request is signed and usable.", "The request can't be used as it stands."],
+  };
+  const checks = BRIEF_KEYS.map((k) => { const pass = aiPass(k, r); return { key: k, title: BRIEF_TITLE[k], pass, says: says[k][pass ? 0 : 1], fact: fact[k], must: !pass, spot: false }; });
+  const passed = checks.filter((c) => c.pass);
+  if (passed.length) {
+    const k = parseInt(createHash("sha256").update(`brief:${pid}`).digest("hex").slice(0, 8), 16) % passed.length;
+    passed[k]!.must = true; passed[k]!.spot = true;
+  }
+  return checks;
+}

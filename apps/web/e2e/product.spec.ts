@@ -9,59 +9,59 @@ async function as(browser: Browser, who: string): Promise<Page> {
   return p;
 }
 
-/** Priya's card, commit first: she locks her own call, Scalpel's view opens, and (here) she goes with it. Returns the AI's pick. */
-async function lockThenAgree(card: import("@playwright/test").Locator): Promise<string> {
-  const id = (await card.getAttribute("data-account"))!;
-  await card.getByTestId("pick-NO_HOLD").check();
-  await card.getByTestId(`lock-${id}`).click();
-  const view = card.getByTestId("ai-view");
-  await expect(view).toBeVisible();
-  const pick = (await view.getAttribute("data-ai-pick"))!;
-  await card.getByTestId(`pick-${pick}`).check();
-  if (pick === "HOLD") await card.getByTestId("hold-amount").fill((await view.getAttribute("data-ai-amount"))!);
-  await card.getByTestId("reason").selectOption({ index: 1 });
-  await card.getByTestId(`decide-${id}`).click();
-  return pick;
-}
-
-/** Priya builds her money trail on CASE-001 the way she would by hand: pin each victim's payment, open the account
- *  that received it, select the payments out after the victim's credit, pin them, and save. */
-async function buildTrail(p: Page, upto = 6) {
-  await p.goto("/case/CASE-001/work");
-  const utrs = await p.getByTestId("utr").allInnerTexts();
-  for (const utr of utrs.slice(0, upto)) {
-    await p.getByTestId("utr").filter({ hasText: utr }).click();
-    await expect(p.getByTestId("result-pay")).toContainText(utr);
-    const pin = p.getByTestId("pin-payment");
-    if (await pin.isEnabled()) await pin.click();
-    await p.getByTestId("open-statement").click();
-    await p.getByTestId("tool-run").click();
-    const row = p.locator(`[data-testid=st-row][data-id=${utr}]`);
-    await expect(row).toBeVisible();
-    await row.getByTestId("tick-after").click();
-    const n = Number((await p.getByTestId("pin-selected").innerText()).match(/\((\d+)\)/)![1]);
-    if (n > 0) await p.getByTestId("pin-selected").click();
+/** Priya with Scalpel: Trace it, review every row it asks for (catching its salary blind spot unless told not to), send. */
+async function traceAndSend(p: Page, caseId = "CASE-001", catchIt = true) {
+  await p.goto(`/case/${caseId}`);
+  await p.getByTestId("trace-it").click();
+  await expect(p.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
+  const must = p.locator("[data-testid=plan-row][data-must=yes]");
+  const n = await must.count();
+  for (let i = 0; i < n; i++) {
+    const r = must.nth(i);
+    await r.getByTestId("open-row").click();
+    await expect(r.getByTestId("row-detail")).toBeVisible();
+    const leaned = (await r.getByTestId("flag-text").count()) > 0 && (await r.getByTestId("flag-text").innerText()).startsWith("I leaned");
+    if (leaned && catchIt) {
+      await r.getByTestId("change").click();
+      await r.getByTestId("change-HOLD").check();
+      await r.getByTestId("change-reason").selectOption("My trail shows victims' money here");
+    } else {
+      await r.getByTestId("agree").click();
+      await r.getByTestId("agree-reason").first().click();
+    }
   }
-  await p.getByTestId("save-trail").click();
-  await expect(p.getByTestId("save-result")).toContainText("Trail saved");
-  await p.goto("/case/CASE-001");
+  await p.getByTestId("send-plan").click();
+  await expect(p.getByTestId("flash")).toContainText("Plan sent", { timeout: 30_000 });
 }
 
-/** The supervisor's findings: he locks "no problem" on all three, then approves. */
-async function lockOk(p: Page) {
-  await p.getByTestId("f-path-reaches").check();
-  await p.getByTestId("f-amount-within").check();
-  await p.getByTestId("f-carve-no").check();
-  await p.getByTestId("f-police-usable").check();
-  await p.getByTestId("lock-findings").click();
-  await expect(p.getByTestId("assistant")).toBeVisible({ timeout: 10_000 });
+/** Finish a plan already on screen, agreeing with every asked-for row. */
+async function traceAndSendRest(p: Page) {
+  const must = p.locator("[data-testid=plan-row][data-must=yes]");
+  for (let i = 0; i < await must.count(); i++) {
+    const r = must.nth(i);
+    if (!(await r.getByTestId("row-detail").count())) await r.getByTestId("open-row").click();
+    await r.getByTestId("agree").click();
+    await r.getByTestId("agree-reason").first().click();
+  }
+  await p.getByTestId("send-plan").click();
+  await expect(p.getByTestId("flash")).toContainText("Plan sent", { timeout: 30_000 });
+}
+
+/** The supervisor answers Scalpel's brief: every check it asks for, opened and answered. */
+async function answerBrief(p: Page, verdict: (k: string) => "agree" | "disagree" = () => "agree") {
+  const d = p.getByTestId("detail");
+  for (const k of ["path", "amount", "income", "police"]) {
+    const c = d.getByTestId(`brief-${k}`);
+    if ((await c.getAttribute("data-must")) === "yes") { await c.getByTestId(`open-${k}`).click(); await c.getByTestId(`${verdict(k)}-${k}`).check(); }
+  }
+  await d.getByTestId("save-review").click();
+  await expect(d.getByTestId("draft-decision")).toBeVisible({ timeout: 10_000 });
 }
 async function reviewAndApprove(p: Page) {
   await expect(p.getByTestId("approve")).toBeDisabled();
-  await lockOk(p);
+  await answerBrief(p);
   await expect(p.getByTestId("approve")).toBeEnabled();
-  const against = await p.getByText("approving it needs a written reason").count();
-  if (against) await p.getByTestId("approve-note").fill("Checked again: approving as proposed.");
+  if ((await p.getByTestId("draft-decision").innerText()).includes("Send back")) await p.getByTestId("approve-note").fill("Checked again: approving as proposed.");
   await p.getByTestId("approve").click();
 }
 
@@ -78,27 +78,14 @@ test("officer proposes, supervisor is notified live and approves, holder explain
   const vikram = await as(browser, "vikram");
   await expect(vikram.getByRole("heading", { name: "Nothing waiting" })).toBeVisible();
 
-  await buildTrail(priya);
-  await expect(priya.getByTestId("trail-graph").first()).toBeVisible();
-  // Priya works the decision cards with the AI until one suggests a hold, and agrees with it.
-  let acct: string | null = null;
-  for (let i = 0; i < 10 && !acct; i++) {
-    const card = priya.getByTestId("decision-card");
-    await expect(card).toBeVisible({ timeout: 30_000 });
-    const id = (await card.getAttribute("data-account"))!;
-    const hold = (await lockThenAgree(card)) === "HOLD";
-    await expect(priya.getByTestId("flash")).toBeVisible();
-    await expect(priya.locator(`[data-testid=decision-card][data-account=${id}]`)).toHaveCount(0, { timeout: 10_000 });
-    if (hold) acct = id;
-  }
-  expect(acct).not.toBeNull();
-  await expect(priya.locator(`[data-account=${acct}]`).getByTestId("pending-chip")).toBeVisible();
+  await traceAndSend(priya);
+  await expect(priya.getByTestId("trace-graph")).toBeVisible();
 
-  // Vikram's page updates by itself: bell count and the waiting item.
-  await expect(vikram.getByTestId("bell-count")).toHaveText("1", { timeout: 12_000 });
-  await expect(vikram.getByTestId("pending-item")).toHaveCount(1, { timeout: 12_000 });
-  // Vikram can't approve from the summary: he opens each check, ticks it, and redoes the spot-check share.
-  await expect(vikram.getByTestId("approve")).toBeDisabled();
+  // Vikram's page updates by itself: bell count and the waiting holds.
+  await expect(vikram.getByTestId("bell-count")).toBeVisible({ timeout: 12_000 });
+  await expect(vikram.getByTestId("pending-item").first()).toBeVisible({ timeout: 12_000 });
+  const acct = (await vikram.getByTestId("pending-item").first().getAttribute("data-account"))!;
+  // Vikram can't approve until he has answered Scalpel's brief.
   await reviewAndApprove(vikram);
   await expect(vikram.getByTestId("flash")).toContainText("Hold H-");
 
@@ -128,7 +115,8 @@ test("officer proposes, supervisor is notified live and approves, holder explain
   await priya.getByTestId("propose-release").click();
   await expect(priya.getByTestId("flash")).toContainText("supervisor");
   await vikram.goto("/approvals");
-  await vikram.getByTestId("approve").click();
+  await vikram.getByTestId("pending-item").filter({ hasText: "Release" }).click();
+  await vikram.getByTestId("detail").getByTestId("approve").click();
   await expect(vikram.getByTestId("flash")).toContainText("released");
 });
 
@@ -241,10 +229,7 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
 
 test("evidence file downloads and verifies; a changed file is caught", async ({ browser }) => {
   const priya = await as(browser, "priya");
-  await priya.goto("/case/CASE-001");
-  const card = priya.getByTestId("decision-card");
-  await expect(card).toBeVisible({ timeout: 30_000 });
-  await lockThenAgree(card);
+  await traceAndSend(priya);
   await expect(priya.locator("[data-testid=decided-chip],[data-testid=pending-chip]").first()).toBeVisible({ timeout: 10_000 });
   const meera = await as(browser, "meera");
   const dl = meera.waitForEvent("download");
@@ -289,31 +274,21 @@ test("pages fit a phone screen", async ({ browser }) => {
   await fits();
 });
 
-test("officer and AI decide together; an overrule goes to the supervisor, who sends it back; compliance sees it", async ({ browser }) => {
+test("Scalpel drafts, the officer reviews; a missed draft mistake goes to the supervisor, who sends it back; compliance sees it", async ({ browser }) => {
   test.setTimeout(90_000);
   const priya = await as(browser, "priya");
-  await buildTrail(priya);
-  const card = priya.getByTestId("decision-card").first();
-  await expect(card).toBeVisible({ timeout: 30_000 });
-  // Scalpel's view stays shut until she locks her own call.
-  await expect(card.getByTestId("ai-view")).toHaveCount(0);
-  // Unsure cards (grey-zone score) come first and need no sign-off; overruling a confident AI does.
-  let acct = "";
-  for (let i = 0; i < 6; i++) {
-    acct = (await card.getAttribute("data-account"))!;
-    await card.getByTestId("pick-NO_HOLD").check();
-    await card.getByTestId(`lock-${acct}`).click();
-    if (i === 0) { await card.getByTestId("why-toggle").click(); await expect(card.getByTestId("why").locator("li")).toHaveCount(6); }
-    if (await card.getByTestId("needs-signoff").count()) break;
-    await card.locator("select[name=reason]").selectOption({ index: 2 });
-    await card.getByTestId(`decide-${acct}`).click();
-    await expect(card).not.toHaveAttribute("data-account", acct, { timeout: 10_000 });
-  }
-  await expect(card.getByTestId("needs-signoff")).toBeVisible();
-  await card.locator("select[name=reason]").selectOption("Other");
-  await card.locator("input[name=note]").fill("Checked the branch: long-time customer");
-  await card.getByTestId(`decide-${acct}`).click();
-  await expect(priya.getByTestId("flash")).toContainText("supervisor will check");
+  await priya.goto("/case/CASE-001");
+  await expect(priya.getByTestId("trace-it")).toBeVisible();
+  await priya.getByTestId("trace-it").click();
+  await expect(priya.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
+  // Send stays shut until every row Scalpel asked about is reviewed; review needs the row opened first.
+  await expect(priya.getByTestId("send-plan")).toBeDisabled();
+  const row = priya.locator("[data-testid=plan-row][data-must=yes]").first();
+  await row.getByTestId("open-row").click();
+  await row.getByTestId("ask-q").first().click();
+  await expect(row.getByTestId("ask-a")).toContainText("TP");
+  // She agrees with everything, including the salary row: Scalpel's mistake slips past her.
+  await traceAndSendRest(priya);
 
   const vikram = await as(browser, "vikram");
   await vikram.getByTestId("overrule-item").first().click();
@@ -324,10 +299,12 @@ test("officer and AI decide together; an overrule goes to the supervisor, who se
   await expect(vikram.getByTestId("flash")).toContainText("Sent back");
 
   await priya.reload();
-  await expect(priya.getByTestId("returned-note")).toContainText("Money left within minutes", { timeout: 10_000 });
+  await expect(priya.locator("[data-testid=plan-row][data-must=yes]").getByTestId("open-row").first()).toBeVisible({ timeout: 10_000 });
+  await priya.locator("[data-testid=plan-row][data-must=yes]").first().getByTestId("open-row").click();
+  await expect(priya.getByTestId("flag-text").first()).toContainText("Money left within minutes");
 
   const meera = await as(browser, "meera");
-  await expect(meera.getByTestId("ledger-row").first()).toContainText("sent back");
+  await expect(meera.getByTestId("ledger-row").filter({ hasText: "sent back" }).first()).toBeVisible();
   await meera.getByTestId("tamper-test").click();
   await expect(meera.getByTestId("flash")).toContainText("caught it");
 });
@@ -361,16 +338,12 @@ test("an alert with no trace keeps the decision locked; the free workbench only 
   await expect(imran.getByTestId("ready-REVERIFY")).toContainText("swap");
 });
 
-test("Priya follows the money herself; decisions open only for accounts her saved trail reaches", async ({ browser }) => {
+test("Priya can still follow the money by hand; Scalpel then drafts for the accounts her trail reaches", async ({ browser }) => {
   test.setTimeout(90_000);
   const priya = await as(browser, "priya");
-  // Reset seeded a half-built trail: two payments pinned, so a few cards are open and the rest are not.
-  await priya.goto("/case/CASE-002");
-  await expect(priya.getByTestId("trail-card")).toContainText("Follow the money first");
-  await expect(priya.getByTestId("board-locked")).toBeVisible();
-  await expect(priya.getByTestId("decision-card")).toHaveCount(0);
   await priya.goto("/case/CASE-001");
-  await expect(priya.getByTestId("trail-card")).toContainText("version 1");
+  await expect(priya.getByTestId("trace-it")).toBeVisible();
+  await expect(priya.getByTestId("board-locked")).toBeVisible();
 
   await priya.getByTestId("open-trail").click();
   await priya.waitForURL("**/case/CASE-001/work");
@@ -398,13 +371,12 @@ test("Priya follows the money herself; decisions open only for accounts her save
   await expect(priya.getByTestId("kyc-card")).toContainText("Police request");
   await priya.getByTestId("pin-kyc").click();
   await priya.getByTestId("save-trail").click();
-  await expect(priya.getByTestId("save-result")).toContainText("version 2");
+  await expect(priya.getByTestId("save-result")).toContainText("version 1");
 
   await priya.goto("/case/CASE-001");
-  await expect(priya.getByTestId("trail-card")).toContainText("version 2");
-  const card = priya.getByTestId("decision-card").first();
-  await expect(card).toBeVisible();
-  await expect(priya.getByTestId("case-log")).toContainText("saved the money trail, version 2");
+  await expect(priya.getByTestId("trail-card")).toContainText("built by hand");
+  await expect(priya.getByTestId("trace-graph")).toBeVisible();
+  await expect(priya.getByTestId("case-log")).toContainText("saved the money trail, version 1");
 });
 
 test("Imran hunts the linked SIMs, spares the real owner of a stolen ID, and suspends the shop", async ({ browser }) => {
@@ -455,20 +427,11 @@ test("Imran hunts the linked SIMs, spares the real owner of a stolen ID, and sus
 
 test("Meera's proof: freeze-as-asked against the team, a sampled line re-checked, then signed", async ({ browser }) => {
   const priya = await as(browser, "priya");
-  await buildTrail(priya);
-  let acct: string | null = null;
-  for (let i = 0; i < 10 && !acct; i++) {
-    const card = priya.getByTestId("decision-card");
-    await expect(card).toBeVisible({ timeout: 30_000 });
-    const id = (await card.getAttribute("data-account"))!;
-    const hold = (await lockThenAgree(card)) === "HOLD";
-    await expect(priya.locator(`[data-testid=decision-card][data-account=${id}]`)).toHaveCount(0, { timeout: 10_000 });
-    if (hold) acct = id;
-  }
+  await traceAndSend(priya);
   const vikram = await as(browser, "vikram");
   await vikram.goto("/approvals");
   await reviewAndApprove(vikram);
-  await expect(vikram.getByTestId("approve")).toHaveCount(0, { timeout: 10_000 });
+  await expect(vikram.getByTestId("flash")).toContainText("Hold H-", { timeout: 10_000 });
 
   const meera = await as(browser, "meera");
   await meera.goto("/assure");
@@ -630,41 +593,39 @@ test("Lakshmi's \"Not my number\" report: he looks up her ID, cuts what she neve
   await expect(meera.getByTestId("returns-ledger-row")).toHaveAttribute("data-right", "yes");
 });
 
-test("Vikram checks four demo-seed holds on his own findings; the assistant speaks only after he locks them", async ({ browser }) => {
+test("Vikram works Scalpel's brief on the four demo seeds and catches the one that is wrong about salary", async ({ browser }) => {
   const admin = await as(browser, "asha");
   await admin.getByTestId("reset").click();
   await expect(admin.getByTestId("reset-result")).toContainText("four demo-seed holds");
+  await admin.reload();
+  await expect(admin.getByTestId("key-vikram")).toHaveCount(4);
+  await expect(admin.getByTestId("key-priya").first()).toContainText("Change");
   const vikram = await as(browser, "vikram");
   await vikram.goto("/approvals");
   await expect(vikram.locator("[data-testid=pending-item][data-seed=yes]")).toHaveCount(4);
-  // The salary trap: the officer's trail starts at an employer's salary credit.
+  // The page never says which trap a seed is.
+  expect(await vikram.content()).not.toMatch(/"seed":"(clean|pension|salary|police)"/);
   for (const item of await vikram.locator("[data-testid=pending-item][data-seed=yes]").all()) {
     await item.click();
-    await expect(vikram.getByTestId("detail")).toHaveCount(1);
     await expect(vikram.getByTestId("detail")).toContainText((await item.getAttribute("data-account"))!);
-    await expect(vikram.getByTestId("review-path")).toBeVisible();
-    if ((await vikram.getByTestId("review-path").innerText()).includes("Employer (salary)")) break;
+    if ((await vikram.getByTestId("brief-path").getByTestId("brief-fact").innerText()).includes("Employer (salary)")) break;
   }
+  const path = vikram.getByTestId("brief-path");
+  await expect(path.getByTestId("brief-fact")).toContainText("Employer (salary)");
+  // Scalpel passes the path (its blind spot); the key fact shows the truth. He opens it and disagrees.
+  await expect(path).toHaveAttribute("data-pass", "yes");
+  await expect(vikram.getByTestId("approve")).toBeDisabled();
+  await path.getByTestId("open-path").click();
   await expect(vikram.getByTestId("review-path")).toContainText("Employer (salary)");
-  await expect(vikram.getByTestId("assistant")).toHaveCount(0);
-  await expect(vikram.getByTestId("review-ai")).toHaveCount(0);
-  // He misses it at first: the assistant names the disagreement on the money path.
-  await lockOk(vikram);
-  await expect(vikram.getByTestId("assistant-disagree")).toContainText("Money path");
-  await expect(vikram.getByTestId("review-ai")).toBeVisible();
-  // He revises (recorded as after the assistant) and sends it back.
-  await vikram.getByTestId("revise").click();
-  await vikram.getByTestId("f-path-broken").check();
-  await vikram.getByTestId("f-weak").selectOption({ index: 1 });
-  await vikram.getByTestId("f-why").fill("This credit is his salary, not a victim's payment.");
-  await vikram.getByTestId("lock-findings").click();
-  await expect(vikram.getByTestId("revised-chip")).toBeVisible({ timeout: 10_000 });
-  await vikram.getByTestId("back-code").selectOption("Trail doesn't reach this account");
+  await path.getByTestId("disagree-path").check();
+  await answerBrief(vikram, (k) => (k === "path" ? "disagree" : "agree"));
+  await expect(vikram.getByTestId("draft-decision")).toContainText("Send back");
+  await expect(vikram.getByTestId("back-code")).toHaveValue("Trail doesn't reach this account");
   await vikram.getByTestId("reject").click();
   await expect(vikram.locator("[data-testid=pending-item][data-seed=yes]")).toHaveCount(3, { timeout: 10_000 });
   const meera = await as(browser, "meera");
   await meera.goto("/assure");
-  await expect(meera.getByTestId("sc-revised")).toHaveText("1");
+  await expect(meera.getByTestId("caught-line")).toContainText("People caught 1 of 1");
   await expect(meera.getByTestId("sc-flawed")).toHaveText("0");
 });
 

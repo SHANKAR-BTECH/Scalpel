@@ -1,132 +1,119 @@
 "use client";
 /**
- * The supervisor's check of one hold. He reads the neutral evidence (the officer's path, the full statement window,
- * the police request, what the hold leaves), writes his own findings and locks them on the server. Only then does
- * the rule-based assistant say where the record disagrees with him, and the AI's view opens. He may revise; the
- * record counts each revision as made after the assistant. Going against his own findings needs a written reason.
+ * The supervisor's review of one hold, with Scalpel as co-worker. Scalpel's brief comes first: four checks, each
+ * passed or flagged, each with its key fact on one line and the evidence one click away. He answers Agree or
+ * Disagree on every flagged check and on one passed check picked at random (he can answer any other). Scalpel then
+ * drafts the decision note from his answers; he edits it and decides. Going against his own answers needs a reason.
  */
 import { useEffect, useRef, useState } from "react";
-import { Bot, ChevronDown, Lock } from "lucide-react";
+import { Bot, Check, ChevronDown, Shuffle, TriangleAlert } from "lucide-react";
 import { ActForm } from "./ActForm";
-import { decideAction, lockFindingsAction } from "@/app/actions";
+import { decideAction, reviewBriefAction } from "@/app/actions";
 import type { HoldReview as Review } from "@/lib/server/review";
+import type { BriefCheck, BriefKey } from "@/lib/server/coworker";
 import type { Findings } from "@/lib/server/findings";
 import { inr, when, day } from "@/lib/format";
 
 const CODES = ["Trail doesn't reach this account", "Amount doesn't match the trail", "Police request not usable yet", "Holder needs a carve-out (pension or salary)", "Looks innocent: don't hold", "Other"];
-const MISSING = ["Not signed", "Magistrate not told", "Asks for the whole account", "Other"];
-const VIEWS: { key: "path" | "amount" | "police" | "impact"; title: string; ask: string }[] = [
-  { key: "path", title: "Money path", ask: "The steps the officer's trail says lead to this account." },
-  { key: "amount", title: "Statement", ask: "Every row in the window the trail covers. Her pins are marked." },
-  { key: "police", title: "Police request", ask: "The request as it reached the bank." },
-  { key: "impact", title: "Holder impact", ask: "What the hold leaves the holder." },
-];
+const CODE_OF: Record<BriefKey, string> = { path: CODES[0]!, amount: CODES[1]!, police: CODES[2]!, income: CODES[3]! };
+const VIEW: Record<BriefKey, "path" | "amount" | "police" | "impact"> = { path: "path", amount: "amount", income: "impact", police: "police" };
 
-export interface LockedView { findings: Findings; revisedAfter: number; problem: boolean; disagree: { area: string; text: string }[] }
+export interface SavedReview { answers: Record<string, { verdict: string; note: string }>; problem: boolean; findings: Findings; revised: number }
+export interface PriyaWork { by: string; draft: string | null; final: string; changed: boolean; reviewed: string | null; reason: string; note: string | null }
 
-export function HoldReview({ pid, r, ai, locked }: { pid: string; r: Review; ai?: { text: string | null; score: string | null; clash: string | null }; locked: LockedView | null }) {
-  const [open, setOpen] = useState<string | null>("path");
-  const [editing, setEditing] = useState(!locked);
-  const [code, setCode] = useState("");
+export function HoldReview({ pid, r, brief, saved, priya }: { pid: string; r: Review; brief: BriefCheck[]; saved: SavedReview | null; priya: PriyaWork | null }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [seen, setSeen] = useState<Set<string>>(new Set());
+  const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(brief.map((c) => [c.key, saved?.answers[c.key]?.verdict ?? ""])));
+  const [editing, setEditing] = useState(!saved);
   const t0 = useRef(Date.now());
   const [secs, setSecs] = useState(0);
   useEffect(() => { const t = setInterval(() => setSecs(Math.round((Date.now() - t0.current) / 1000)), 1000); return () => clearInterval(t); }, []);
-  useEffect(() => { if (locked) setEditing(false); }, [locked]);
+  useEffect(() => { if (saved) setEditing(false); }, [saved]);
+  const left = brief.filter((c) => c.must && !v[c.key]);
+  // His answers, read against Scalpel's pass/flag: a problem is a flag he agrees with, or a pass he disagrees with.
+  const problems = saved ? brief.filter((c) => (c.pass ? saved.answers[c.key]?.verdict === "disagree" : saved.answers[c.key]?.verdict !== "disagree")) : [];
+  const draftCode = problems[0] ? CODE_OF[problems[0].key] : "";
+  const draftNote = problems.length ? `Scalpel's draft: ${problems.map((c) => c.fact).join(" ")}` : "Checked with Scalpel's brief: path, amount, income and police request hold.";
+  const [code, setCode] = useState(draftCode);
+  useEffect(() => setCode(draftCode), [draftCode]);
 
   return (
     <div className="mt-4 space-y-3" data-testid="hold-review">
       {r.seed && <p className="chip chip-grey" data-testid="seed-chip">Demo seed</p>}
-      {VIEWS.map((c) => (
-        <div key={c.key} className="rounded-xl border border-[var(--line)]" data-testid={`check-${c.key}`}>
-          <button type="button" onClick={() => setOpen((o) => (o === c.key ? null : c.key))} aria-expanded={open === c.key} className="flex w-full items-center gap-3 px-3 py-2.5 text-left" data-testid={`open-${c.key}`}>
-            <span className="flex-1"><span className="font-semibold">{c.title}</span><span className="block text-[12.5px] muted">{c.ask}</span></span>
-            <ChevronDown size={16} className={`transition-transform ${open === c.key ? "rotate-180" : ""}`} aria-hidden />
-          </button>
-          {open === c.key && (
-            <div className="border-t border-[var(--line)] px-3 py-3 text-[13.5px]">
-              {c.key === "path" && <PathView r={r} />}
-              {c.key === "amount" && <StatementView r={r} />}
-              {c.key === "police" && <PoliceView r={r} />}
-              {c.key === "impact" && <ImpactView r={r} />}
-            </div>
-          )}
-        </div>
-      ))}
-
-      {editing ? (
-        <ActForm action={lockFindingsAction} hidden={{ pid }} label={locked ? "Lock revised findings" : "Lock my findings"} variant="primary" testid="lock-findings" className="space-y-3 rounded-2xl border border-[var(--line)] p-3">
-          <p className="flex items-center gap-1.5 font-semibold"><Lock size={14} aria-hidden />Your findings</p>
-          <fieldset className="space-y-1 text-[13.5px]">
-            <legend className="label">Money path</legend>
-            <label className="flex items-center gap-2"><input type="radio" name="path" value="reaches" defaultChecked={locked?.findings.path === "reaches"} required data-testid="f-path-reaches" />Every step holds, back to a victim&apos;s payment</label>
-            <label className="flex items-center gap-2"><input type="radio" name="path" value="broken" defaultChecked={locked?.findings.path === "broken"} data-testid="f-path-broken" />A step doesn&apos;t hold</label>
-            <select name="weakStep" className="input mt-1" defaultValue={locked?.findings.weakStep ?? ""} data-testid="f-weak">
-              <option value="">If a step doesn&apos;t hold: which one?</option>
-              {r.path.map((s, i) => <option key={s.id} value={s.id}>{i + 1}. {s.from} → {s.to}, {inr(s.amount)}</option>)}
-            </select>
-            <input name="why" className="input" placeholder="Why that step doesn't hold" defaultValue={locked?.findings.why ?? ""} data-testid="f-why" />
-          </fieldset>
-          <fieldset className="space-y-1 text-[13.5px]">
-            <legend className="label">Amount</legend>
-            <label className="flex items-center gap-2"><input type="radio" name="amount" value="within" defaultChecked={locked?.findings.amount === "within"} required data-testid="f-amount-within" />The hold stays within the victims&apos; money I can see</label>
-            <label className="flex items-center gap-2"><input type="radio" name="amount" value="too-much" defaultChecked={locked?.findings.amount === "too-much"} data-testid="f-amount-over" />The hold is more than that</label>
-            <span className="mt-1 block">Does the holder need a carve-out (pension or salary)?</span>
-            <label className="mr-4 inline-flex items-center gap-2"><input type="radio" name="carveOut" value="yes" defaultChecked={locked?.findings.carveOut === true} required data-testid="f-carve-yes" />Yes</label>
-            <label className="inline-flex items-center gap-2"><input type="radio" name="carveOut" value="no" defaultChecked={locked?.findings.carveOut === false} data-testid="f-carve-no" />No</label>
-          </fieldset>
-          <fieldset className="space-y-1 text-[13.5px]">
-            <legend className="label">Police request</legend>
-            <label className="flex items-center gap-2"><input type="radio" name="police" value="usable" defaultChecked={locked?.findings.police === "usable"} required data-testid="f-police-usable" />Usable as it stands</label>
-            <label className="flex items-center gap-2"><input type="radio" name="police" value="not-usable" defaultChecked={locked?.findings.police === "not-usable"} data-testid="f-police-not" />Not usable. Missing:</label>
-            <span className="flex flex-wrap gap-x-4 gap-y-1 pl-6">
-              {MISSING.map((m) => <label key={m} className="inline-flex items-center gap-1.5"><input type="checkbox" name="missing" value={m} defaultChecked={locked?.findings.missing.includes(m)} data-testid="f-missing" />{m}</label>)}
-            </span>
-          </fieldset>
-          <p className="text-[12.5px] muted">Locked findings go into the record. The assistant compares them with the record only after you lock them.</p>
-        </ActForm>
-      ) : locked && (
-        <div className="space-y-3">
-          <div className="rounded-2xl border border-[var(--line)] p-3 text-[13.5px]" data-testid="my-findings">
-            <p className="flex items-center gap-1.5 font-semibold"><Lock size={14} aria-hidden />Your locked findings{locked.revisedAfter > 0 && <span className="chip chip-warn ml-1.5" data-testid="revised-chip">revised {locked.revisedAfter}× after the assistant</span>}</p>
-            <ul className="mt-1 space-y-0.5">
-              <li>Money path: {locked.findings.path === "reaches" ? "every step holds" : `step ${r.path.findIndex((s) => s.id === locked.findings.weakStep) + 1} doesn't hold (${locked.findings.why})`}</li>
-              <li>Amount: {locked.findings.amount === "within" ? "within the victims' money" : "more than the victims' money"}; carve-out {locked.findings.carveOut ? "needed" : "not needed"}</li>
-              <li>Police request: {locked.findings.police === "usable" ? "usable" : `not usable (${locked.findings.missing.join(", ")})`}</li>
-            </ul>
-            <button type="button" className="link mt-1 text-[12.5px]" onClick={() => setEditing(true)} data-testid="revise">Revise my findings</button>
-          </div>
-          <div className="rounded-2xl bg-[var(--phone-tint)] p-3 text-[13.5px]" data-testid="assistant">
-            <p className="flex items-center gap-1.5 label"><Bot size={13} aria-hidden />Assistant (rule-based) · where the record disagrees with you</p>
-            {locked.disagree.length === 0 ? <p className="mt-1" data-testid="assistant-agrees">The record agrees with your findings on all three.</p> : (
-              <ul className="mt-1 space-y-1.5" data-testid="assistant-disagree">
-                {locked.disagree.map((x) => <li key={x.area + x.text}><b>{x.area}:</b> {x.text}</li>)}
-              </ul>
-            )}
-            <p className="mt-2 text-[12px] muted">I compare, I don&apos;t decide. The call is yours.</p>
-          </div>
-          <div className="space-y-1 text-[13.5px]" data-testid="review-ai">
-            {ai?.text && <p><span className="label block">Officer&apos;s AI suggested</span>{ai.text}</p>}
-            {ai?.score && <p><span className="label block">Mule score</span>{ai.score}</p>}
-            {ai?.clash && <p className="rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[var(--warn)]"><b>Evidence clashes:</b> {ai.clash}</p>}
-          </div>
+      {priya && (
+        <div className={`rounded-xl px-3 py-2.5 text-[13.5px] ${priya.changed ? "bg-[var(--warn-tint)]" : "bg-[var(--surface-2,#f7f8fa)]"}`} data-testid="priya-strip">
+          <p className="label">{priya.by}&apos;s work</p>
+          {priya.draft ? (
+            <p className="mt-0.5">{priya.changed ? <>Scalpel drafted <b>{priya.draft}</b>; {priya.by} changed it to <b>{priya.final}</b>. Why: {priya.reason}{priya.note ? ` (“${priya.note}”)` : ""}.</>
+              : <>Scalpel drafted <b>{priya.draft}</b>; {priya.by} {priya.reviewed === "agree" ? "reviewed it and agreed" : priya.reviewed === "unopened" ? "sent it as drafted without opening it" : "kept it"}.{priya.note ? ` “${priya.note}”` : ""}</>}</p>
+          ) : <p className="mt-0.5">{priya.by} proposed <b>{priya.final}</b>. {priya.reason}{priya.note ? ` (“${priya.note}”)` : ""}</p>}
         </div>
       )}
 
-      <div className="flex flex-wrap items-start gap-3 border-t border-[var(--line)] pt-4">
-        {!locked && <p className="w-full text-[13px] muted" data-testid="decide-locked">Approve and send back open once your findings are locked.</p>}
-        {locked && <p className="w-full text-[12.5px] muted">Your findings {locked.problem ? "say this hold has a problem: approving it needs a written reason" : "found no problem: sending it back needs a written reason"}. Meera sees it.</p>}
-        <ActForm action={decideAction} hidden={{ pid, approve: "yes", seconds: secs }} label="Approve" testid="approve" disabled={!locked || editing} className="flex flex-wrap items-center gap-2">
-          <input name="note" placeholder="Note (why, if against your findings)" className="input w-64 py-2" data-testid="approve-note" />
+      <div className="rounded-2xl border border-[var(--line)]">
+        <p className="flex items-center gap-1.5 border-b border-[var(--line)] px-3 py-2 label"><Bot size={13} aria-hidden />Scalpel&apos;s review brief · {brief.filter((c) => !c.pass).length} flagged · answer {brief.filter((c) => c.must).length}</p>
+        <ActForm action={reviewBriefAction} hidden={{ pid }} label={saved ? "Save my changed answers" : "Save my review"} testid="save-review" disabled={!editing || left.length > 0} className="space-y-0">
+          {brief.map((c) => {
+            const isOpen = open === c.key;
+            return (
+              <div key={c.key} className="border-b border-[var(--line)] px-3 py-2.5" data-testid={`brief-${c.key}`} data-pass={c.pass ? "yes" : "no"} data-must={c.must ? "yes" : "no"}>
+                <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                  <span className={`mt-0.5 ${c.pass ? "text-[var(--good)]" : "text-[var(--warn)]"}`}>{c.pass ? <Check size={16} aria-hidden /> : <TriangleAlert size={16} aria-hidden />}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="font-semibold">{c.title}</span>
+                    {c.must && !c.spot && <span className="chip chip-warn ml-2">Needs your answer</span>}
+                    {c.spot && <span className="chip chip-blue ml-2 inline-flex items-center gap-1" data-testid="brief-spot"><Shuffle size={11} aria-hidden />Random check</span>}
+                    <span className="block text-[13.5px]">{c.says}</span>
+                    <span className="block text-[12.5px] muted" data-testid="brief-fact">{c.fact}</span>
+                  </span>
+                  <button type="button" className="btn btn-sm" onClick={() => { setOpen(isOpen ? null : c.key); setSeen((s) => new Set(s).add(c.key)); }} aria-expanded={isOpen} data-testid={`open-${c.key}`}>
+                    {isOpen ? "Hide evidence" : "Open evidence"} <ChevronDown size={14} className={`inline transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
+                  </button>
+                </div>
+                {isOpen && (
+                  <div className="mt-2 rounded-xl border border-[var(--line)] px-3 py-3 text-[13.5px]">
+                    {VIEW[c.key] === "path" && <PathView r={r} />}
+                    {VIEW[c.key] === "amount" && <StatementView r={r} />}
+                    {VIEW[c.key] === "police" && <PoliceView r={r} />}
+                    {VIEW[c.key] === "impact" && <ImpactView r={r} />}
+                  </div>
+                )}
+                <div className="mt-2 flex flex-wrap items-center gap-3 pl-7 text-[13px]">
+                  <label className="inline-flex items-center gap-1.5"><input type="radio" name={`v_${c.key}`} value="agree" checked={v[c.key] === "agree"} disabled={!editing || (!seen.has(c.key) && !v[c.key])} onChange={() => setV((x) => ({ ...x, [c.key]: "agree" }))} data-testid={`agree-${c.key}`} />Agree</label>
+                  <label className="inline-flex items-center gap-1.5"><input type="radio" name={`v_${c.key}`} value="disagree" checked={v[c.key] === "disagree"} disabled={!editing || (!seen.has(c.key) && !v[c.key])} onChange={() => setV((x) => ({ ...x, [c.key]: "disagree" }))} data-testid={`disagree-${c.key}`} />Disagree</label>
+                  {v[c.key] === "disagree" && <input name={`n_${c.key}`} className="input flex-1 py-1.5" placeholder="What did you see? (optional)" defaultValue={saved?.answers[c.key]?.note ?? ""} disabled={!editing} data-testid={`note-${c.key}`} />}
+                  {!seen.has(c.key) && !v[c.key] && editing && <span className="muted">Open the evidence to answer.</span>}
+                </div>
+              </div>
+            );
+          })}
+          <div className="px-3 pt-3">{editing && left.length > 0 && <p className="text-[12.5px] muted" data-testid="answers-left">Answer {left.map((c) => c.title.toLowerCase()).join(", ")} to save.</p>}</div>
         </ActForm>
-        <ActForm action={decideAction} hidden={{ pid, approve: "no", seconds: secs, code }} label="Send back" variant="danger" testid="reject" disabled={!locked || editing} className="flex min-w-[320px] flex-1 flex-wrap items-center gap-2">
-          <select className="input min-w-[230px] flex-1 py-2" value={code} onChange={(e) => setCode(e.target.value)} data-testid="back-code" aria-label="Why send it back">
-            <option value="">Why send it back?</option>
-            {CODES.map((x) => <option key={x}>{x}</option>)}
-          </select>
-          <input name="note" placeholder="Note to the officer" className="input flex-1 py-2" data-testid="back-note" />
-        </ActForm>
+        {saved && !editing && <p className="px-3 pb-3 text-[12.5px]"><button type="button" className="link" onClick={() => setEditing(true)} data-testid="revise">Change my answers</button>{saved.revised > 0 && <span className="chip chip-warn ml-2" data-testid="revised-chip">changed {saved.revised}×</span>}</p>}
       </div>
-      <p className="text-[12px] muted">Time on this hold: {secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`}. Compliance sees your findings, any revisions, and how long you spent.</p>
+
+      <div className="space-y-3 border-t border-[var(--line)] pt-4" data-testid="decide-area">
+        {!saved ? <p className="text-[13px] muted" data-testid="decide-locked">Approve and send back open once your review is saved.</p> : (
+          <p className="rounded-xl bg-[var(--phone-tint)] px-3 py-2 text-[13.5px]" data-testid="draft-decision">
+            <span className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />Scalpel&apos;s draft decision, from your answers</span>
+            {problems.length ? <>Send back: {problems.map((c) => c.title.toLowerCase()).join(", ")}. Approving it anyway needs your written reason (Meera sees it).</> : <>Approve: every check holds on your answers.</>}
+          </p>
+        )}
+        <div className="flex flex-wrap items-start gap-3">
+          <ActForm action={decideAction} hidden={{ pid, approve: "yes", seconds: secs }} label="Approve" testid="approve" disabled={!saved || editing} className="flex flex-wrap items-center gap-2">
+            <input key={`a-${saved?.revised}-${problems.length}`} name="note" defaultValue={saved && !problems.length ? draftNote : ""} placeholder={problems.length ? "Why approve anyway? (needed)" : "Note"} className="input w-72 py-2" data-testid="approve-note" />
+          </ActForm>
+          <ActForm action={decideAction} hidden={{ pid, approve: "no", seconds: secs, code }} label="Send back" variant="danger" testid="reject" disabled={!saved || editing} className="flex min-w-[320px] flex-1 flex-wrap items-center gap-2">
+            <select className="input min-w-[230px] flex-1 py-2" value={code} onChange={(e) => setCode(e.target.value)} data-testid="back-code" aria-label="Why send it back">
+              <option value="">Why send it back?</option>
+              {CODES.map((x) => <option key={x}>{x}</option>)}
+            </select>
+            <input key={`b-${saved?.revised}-${problems.length}`} name="note" defaultValue={problems.length ? draftNote : ""} placeholder="Note to the officer" className="input flex-1 py-2" data-testid="back-note" />
+          </ActForm>
+        </div>
+      </div>
+      <p className="text-[12px] muted">Time on this hold: {secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`}. Compliance sees Scalpel&apos;s brief, your answers and any changes.</p>
     </div>
   );
 }

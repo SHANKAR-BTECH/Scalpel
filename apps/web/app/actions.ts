@@ -52,6 +52,11 @@ export async function lockFindingsAction(_: Result | null, f: FormData) {
     police: str(f, "police"), missing: f.getAll("missing").map(String),
   }));
 }
+export async function reviewBriefAction(_: Result | null, f: FormData) {
+  const raw: Record<string, { verdict: string; note: string }> = {};
+  for (const k of ["path", "amount", "income", "police"]) raw[k] = { verdict: str(f, `v_${k}`), note: str(f, `n_${k}`) };
+  return run(async () => D.reviewBrief(await me(), str(f, "pid"), raw));
+}
 export async function decideAction(_: Result | null, f: FormData) {
   const spot = str(f, "spot").trim();
   return run(async () => D.decide(await me(), str(f, "pid"), str(f, "approve") === "yes", str(f, "note"), {
@@ -132,8 +137,13 @@ export async function decideAccountAction(_: Result | null, f: FormData) {
   const first = { choice: str(f, "firstChoice") as "HOLD", amount: firstAmt ? rupeesToPaise(firstAmt) : null };
   return run(async () => D.decideAccount(await me(), str(f, "account"), str(f, "choice") as "HOLD", str(f, "reason"), str(f, "note"), amt ? rupeesToPaise(amt) : null, first));
 }
-export async function decideClearAction(_: Result | null, f: FormData) {
-  return run(async () => D.decideClear(await me(), f.getAll("account").map(String)));
+export async function runTraceAction(_: Result | null, f: FormData) {
+  return run(async () => D.runTrace(await me(), str(f, "case")));
+}
+export async function sendPlanAction(_: Result | null, f: FormData) {
+  let rows: D.PlanAnswer[] = [];
+  try { rows = JSON.parse(str(f, "plan") || "[]"); } catch { rows = []; }
+  return run(async () => D.sendPlan(await me(), str(f, "case"), Array.isArray(rows) ? rows : []));
 }
 export async function signoffAction(_: Result | null, f: FormData) {
   return run(async () => D.signoff(await me(), str(f, "did"), str(f, "approve") === "yes", str(f, "note")));

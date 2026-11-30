@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/server/auth";
-import { desk } from "@/lib/server/desk";
+import { desk, briefFor } from "@/lib/server/desk";
 import { model, holderName } from "@/lib/server/world";
 import { ApprovalBoard, type ApprovalItem } from "@/components/ApprovalBoard";
 import { suggestion } from "@/components/AccountRow";
@@ -8,8 +8,9 @@ import { CHOICE_LABEL } from "@/lib/server/judge";
 import { ago, inr } from "@/lib/format";
 import { userById } from "@/lib/users";
 import { holdReview } from "@/lib/server/review";
-import { disagreements, findsProblem, recordView } from "@/lib/server/findings";
-import type { LockedView } from "@/components/HoldReview";
+import { findsProblem } from "@/lib/server/findings";
+import type { SavedReview, PriyaWork } from "@/components/HoldReview";
+import type { BriefCheck } from "@/lib/server/coworker";
 
 export default async function Approvals() {
   const u = await requireUser("supervisor");
@@ -18,12 +19,19 @@ export default async function Approvals() {
   const pending = d.proposals.filter((p) => p.status === "pending").sort((a, b) => a.at - b.at);
   const overrules = d.decisions.filter((x) => x.open && x.needsSignoff && !x.signoff && !x.pid).sort((a, b) => a.at - b.at);
   const decOf = (pid: string) => d.decisions.find((x) => x.pid === pid);
-  // His locked findings, and only then the record's view of the same three questions.
-  const lockedOf = (pid: string, path: { fromId: string; kind: string }[]): LockedView | null => {
+  // Scalpel's brief for a hold, and his saved answers on it. What Scalpel got wrong stays on the server.
+  const briefOf = (pid: string): BriefCheck[] | null => briefFor(d, pid)?.checks ?? null;
+  const savedOf = (pid: string): SavedReview | null => {
     const lf = d.findings.get(pid);
     if (!lf || lf.by !== u.id) return null;
-    const rec = recordView(d, pid, path.map((x) => ({ from: x.fromId, kind: x.kind })));
-    return { findings: lf.findings, revisedAfter: lf.revisedAfter, problem: findsProblem(lf.findings), disagree: rec ? disagreements(lf.findings, rec, inr) : [] };
+    return { answers: lf.answers, problem: findsProblem(lf.findings), findings: lf.findings, revised: lf.revisedAfter };
+  };
+  const priyaOf = (pid: string): PriyaWork | null => {
+    const x = decOf(pid);
+    if (!x) return null;
+    const say = (c: string, a: number | null) => c === "HOLD" ? `hold ${a === null ? "" : inr(a)}`.trim() : CHOICE_LABEL[c as "HOLD"].toLowerCase();
+    return { by: userById(x.by)?.name ?? x.by, draft: x.draft ? say(x.draft.choice, x.draft.amount) : null, final: say(x.choice, x.amount), changed: x.changedAfterAi,
+      reviewed: x.reviewed, reason: x.reason, note: x.note || null };
   };
   const done = d.proposals.filter((p) => p.status !== "pending").sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0)).slice(0, 8);
   const items: ApprovalItem[] = [
@@ -47,15 +55,15 @@ export default async function Approvals() {
         traced: inr(v.traced), withinTraced: p.amount <= v.traced, rules: p.kind === "HOLD" ? suggestion(v).text : null,
         score: v.a.score ? `${Math.round(v.a.score.muleScore * 100)}/100: ${v.a.score.reasons.join(" · ")}` : null,
         officerChoice: null, reason: x?.reason ?? null, note: (x ? x.note : p.note) || null,
-        review: p.kind === "HOLD" ? holdReview(d, p.pid) : null, seed: Boolean(p.seed),
-        locked: p.kind === "HOLD" ? lockedOf(p.pid, holdReview(d, p.pid)?.path ?? []) : null,
+        review: p.kind === "HOLD" ? hideTrap(holdReview(d, p.pid)) : null, seed: Boolean(p.seed),
+        brief: p.kind === "HOLD" ? briefOf(p.pid) : null, saved: p.kind === "HOLD" ? savedOf(p.pid) : null, priya: p.kind === "HOLD" ? priyaOf(p.pid) : null,
       };
     }),
   ];
   return (
     <div>
       <h1>{items.length ? `${items.length} waiting for you` : "Nothing waiting"}</h1>
-      <p className="mt-1 max-w-[760px] muted">Nothing is held or released until you approve it, and you can never approve your own proposal. Before you approve a hold, check its money path, amount, police request and what it leaves the holder, and redo one share yourself.</p>
+      <p className="mt-1 max-w-[760px] muted">Nothing is held or released until you approve it, and you can never approve your own proposal. Scalpel prepares a brief on each hold: four checks, each with its key fact. Answer the ones it flags and the one it picked at random, then decide.</p>
       <div className="mt-5" data-testid="pending-list">{items.length > 0 ? <ApprovalBoard items={items} /> : <p className="sheet p-4 text-[14px] muted">When the officer proposes a hold or overrules the AI, it lands here.</p>}</div>
       {done.length > 0 && (
         <section className="mt-10 max-w-[760px]">
@@ -72,4 +80,9 @@ export default async function Approvals() {
       )}
     </div>
   );
+}
+
+/** The page never learns which trap a demo seed is: only that it is one. */
+function hideTrap<T extends { seed: string | null }>(r: T | null): T | null {
+  return r ? { ...r, seed: r.seed ? "demo" : null } : null;
 }

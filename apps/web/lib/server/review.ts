@@ -70,11 +70,16 @@ export function holdReview(d: Desk, pid: string): HoldReview | null {
   // The whole statement window the trail covers (a day either side), every row, her pins marked as pins.
   const st = statement(p.account, null, null);
   const pathIds = new Set(path.map((x) => x.id));
-  const mine = st.found ? st.rows.filter((r) => pins.has(r.id) || pathIds.has(r.id)) : [];
+  // A row counts as pinned only when it is on the path or is a pinned payment that carries this case's victims'
+  // money (at least ₹100), so the shop and salary rows around them stay plain.
+  const share = caseShare(p.caseId);
+  const carries = new Set([...m.trace.flows, ...m.trace.exits].filter((f) => (f.from === p.account || f.to === p.account) && share(f.taint) >= 100_00).map((f) => f.txnId));
+  const isPin = (id: string) => pathIds.has(id) || (pins.has(id) && (carries.has(id) || txById.get(id)?.from === "EXT-EMPLOYER"));
+  const mine = st.found ? st.rows.filter((r) => isPin(r.id)) : [];
   const lo = mine.length ? Math.min(...mine.map((r) => r.at)) - 86_400_000 : -Infinity;
   const hi = mine.length ? Math.max(...mine.map((r) => r.at)) + 86_400_000 : Infinity;
   const rows: ReviewRow[] = st.found ? st.rows.filter((r) => r.at >= lo && r.at <= hi).slice(0, 80).map((r) => ({
-    id: r.id, at: r.at, dir: r.dir, amount: r.amount, balance: r.balance, other: r.otherName, narration: r.narration, pinned: pins.has(r.id) || pathIds.has(r.id),
+    id: r.id, at: r.at, dir: r.dir, amount: r.amount, balance: r.balance, other: r.otherName, narration: r.narration, pinned: isPin(r.id),
   })) : [];
   const r = v.request;
   const before = (v.a as typeof v.a & { before?: { text: string; monthly?: number } }).before ?? null;

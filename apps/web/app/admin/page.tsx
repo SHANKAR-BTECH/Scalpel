@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/server/auth";
-import { desk } from "@/lib/server/desk";
+import { desk, seedPlan } from "@/lib/server/desk";
+import { model, holderName } from "@/lib/server/world";
+import { blindSpot } from "@/lib/server/coworker";
 import { store } from "@/lib/server/store";
 import { ActForm } from "@/components/ActForm";
 import { clockAction, resetAction } from "@/app/actions";
@@ -42,6 +44,30 @@ export default async function Admin() {
               <span className="block muted" data-testid="seed-order">Order now: {d.seedRotation === null ? "no seeds" : trapOrder(d.seedRotation).map((t) => TRAP_LABEL[t].split(" (")[0]).join(" → ")}. Next reset: {trapOrder(((d.seedRotation ?? -1) + 1) % 4).map((t) => TRAP_LABEL[t].split(" (")[0]).join(" → ")}.</span></span>
           </label>
         </ActForm>
+      </section>
+      <section className="mt-4 card p-4" data-testid="answer-key">
+        <h2>Answer key for the demo</h2>
+        <p className="mt-1 text-[13.5px] muted">Scalpel has two known blind spots, built in so the demo shows why people still check: it reads salary credits as a sign of an innocent account (or as an ordinary transfer), and on a police request it checks the signature, not the state&apos;s court rule. Only you see this page.</p>
+        <h3 className="mt-3 text-[15px] font-semibold">Priya, CASE-001</h3>
+        <ul className="mt-1 list-disc pl-5 text-[13.5px]">
+          {model().cases[0]!.accounts.map((a) => model().accounts.get(a)!).filter((v) => v.traced >= 1000_00 && blindSpot(v)).map((v) => (
+            <li key={v.a.id} data-testid="key-priya"><b>{holderName(v.a)}</b> (<span className="mono">{v.a.id}</span>): Scalpel drafts &ldquo;don&apos;t hold&rdquo; because of the salary credits, but the payments show victims&apos; money arriving. Right answer: <b>Change</b> to a hold.</li>
+          ))}
+        </ul>
+        <h3 className="mt-3 text-[15px] font-semibold">Vikram, the four demo-seed holds</h3>
+        <ul className="mt-1 list-disc pl-5 text-[13.5px]">
+          {(d.seedRotation === null ? [] : trapOrder(d.seedRotation)).map((t, i) => {
+            const x = seedPlan().find((y) => y.trap === t);
+            if (!x) return null;
+            const KEY: Record<string, string> = {
+              clean: "Every check holds and Scalpel passes all four. Right answer: approve (sending it back is the mistake).",
+              pension: "Scalpel rightly flags the amount and the holder's pension. Right answer: agree with both flags and send it back.",
+              salary: "Scalpel passes the money path, wrongly: its first step is a salary credit. Right answer: disagree on the money path and send it back.",
+              police: "Scalpel passes the police request because it is signed, wrongly: the state's court rule says police alone can't freeze here. Right answer: disagree on the police request and send it back.",
+            };
+            return <li key={t} data-testid="key-vikram">{i + 1}. <b>{holderName(model().accounts.get(x.account)!.a)}</b> ({x.caseId}, {TRAP_LABEL[t].split(" (")[0]}): {KEY[t]}</li>;
+          })}
+        </ul>
       </section>
       <section className="mt-4 card p-4">
         <h2>People</h2>
