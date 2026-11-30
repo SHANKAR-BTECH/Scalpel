@@ -8,7 +8,7 @@ export function NavLinks({ links }: { links: { href: string; label: string; badg
   const path = usePathname();
   const isOn = (href: string) => path === href || path.startsWith(href + "/") || (href === "/inbox" && path.startsWith("/case/"));
   return (
-    <nav className="tabbar order-last w-full overflow-x-auto sm:order-none sm:w-auto" aria-label="Main">
+    <nav className="tabbar no-scrollbar order-last w-full overflow-x-auto sm:order-none sm:w-auto sm:overflow-visible" aria-label="Main">
       {links.map((l) => {
         const on = isOn(l.href);
         return (

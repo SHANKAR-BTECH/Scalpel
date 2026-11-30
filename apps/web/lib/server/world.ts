@@ -69,6 +69,7 @@ export interface CaseView {
   reported: number; firstAt: number; lastReportAt: number;
   accounts: string[];             // our accounts on the trail
   catchable: number;              // victim money still in our accounts
+  shareOf: Record<string, number>; // this case's victims' money in each of those accounts (sums to catchable)
   movedOut: number;               // victim money already gone (cash, crypto, gold, other banks)
   minutesToCashOut: number;       // how fast the first accounts usually pass money on
   priority: number;
@@ -185,7 +186,8 @@ export function model(): Model {
     }
     const edges = [...agg.values()];
     const accts = [...new Set(edges.flatMap((e) => [e.from, e.to]).filter((n) => accounts.has(n)))];
-    const catchable = accts.reduce((s, a) => s + share(accounts.get(a)!.victimShares), 0);
+    const shareOf = Object.fromEntries(accts.map((a) => [a, share(accounts.get(a)!.victimShares)]));
+    const catchable = accts.reduce((s, a) => s + (shareOf[a] ?? 0), 0);
     // Golden hour: median minutes the first accounts held money before passing it on.
     const dwell: number[] = [];
     for (const c of complaints) {
@@ -207,7 +209,7 @@ export function model(): Model {
     cases.push({
       id, title: `${scamType} · ${complaints.length} ${complaints.length === 1 ? "victim" : "victims"}`, scamType, complaints,
       victims: complaints.map((c) => victimById.get(c.victim)!), reported: cp.reported, firstAt: cp.firstAt,
-      lastReportAt: Math.max(...complaints.map((c) => c.reportedAt)), accounts: accts, catchable, movedOut, minutesToCashOut,
+      lastReportAt: Math.max(...complaints.map((c) => c.reportedAt)), accounts: accts, catchable, shareOf, movedOut, minutesToCashOut,
       priority: priority(catchable, complaints.length, minutesToCashOut), edges, rigs, calls,
       shownCallers: [...shown.entries()].map(([msisdn, n]) => ({
         msisdn, calls: n, spoofed: spoofed.has(msisdn), protected: isProtectedNumber(msisdn),
@@ -217,6 +219,14 @@ export function model(): Model {
   });
   cached = { trace: tr, accounts, cases, caseOfAccount, victimById, complaintByVictim, phoneByNumber, rigByImei, rigOfSim, soloByNumber, casesOfRig, spoofed };
   return cached;
+}
+
+/** The one source for every headline figure (landing, inbox, Meera's page). `held` maps account to amount held. */
+export function headline(held: Map<string, number> = new Map()) {
+  const cs = model().cases;
+  const catchable = cs.reduce((s, c) => s + c.catchable, 0);
+  const heldOfIt = cs.reduce((s, c) => s + Object.entries(c.shareOf).reduce((t, [a, v]) => t + Math.min(v, held.get(a) ?? 0), 0), 0);
+  return { complaints: W.complaints.length, cases: cs.length, reported: cs.reduce((s, c) => s + c.reported, 0), catchable, held: Math.min(heldOfIt, catchable), unheld: Math.max(0, catchable - heldOfIt) };
 }
 
 export const caseById = (id: string) => model().cases.find((c) => c.id === id);

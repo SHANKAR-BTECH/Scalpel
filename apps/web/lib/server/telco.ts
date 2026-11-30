@@ -49,7 +49,7 @@ export interface Alert {
   gauges: Gauge[]; ai: { suggest: TAction; confidence: number; drivers: string[] }; options: TAction[];
   facts: string[]; clash: string | null; cases: string[]; sims: TraceSim[]; calls: TraceCall[]; linked: Linked[]; reportable: boolean;
   /** Shown only once an earlier alert got this decision (the watch Telco-A sets after a bar). */
-  after?: { alert: string; action: TAction };
+  after?: { alert: string; actions: TAction[] };
 }
 
 const DAY = 86_400_000;
@@ -280,7 +280,7 @@ export function alerts(): Alert[] {
     const st = rec(backImei), day = Math.round(st.perDay);
     const sc = score({ sims: backSims.length, inRatio: st.inRatio, cells: st.towers.length, distinctPerDay: day, avgSec: st.avgSec, reports: 0, swappedDays: null, forwarding: false, route: null });
     list.push({
-      id: "RIG-1B", kind: "IMEI", value: backImei, tone: "fraud", after: { alert: "RIG-1", action: "BAR_IMEI" },
+      id: "RIG-1B", kind: "IMEI", value: backImei, tone: "fraud", after: { alert: "RIG-1", actions: ["BAR_IMEI", "BLOCK_ROUTE"] },
       title: `New gateway with ${backSims.length} SIMs`, sub: `IMEI ${backImei} · cell ${st.towers[0] ?? r1.cell}`, rule: "Watch after a bar: new device on a barred rig's tower",
       gauges: [
         g("SIMs in this handset", `${backSims.length}`, backSims.length / 50, true),
@@ -288,9 +288,9 @@ export function alerts(): Alert[] {
         g("Different numbers a day", `${day}`, day / 120, day > 40),
         g("First seen", "2 days ago", 0.9, true),
       ],
-      ai: { suggest: "BAR_IMEI", confidence: sc.confidence, drivers: [...sc.drivers.slice(0, 2), `same tower as RIG-1 (${r1.cell}), which you barred`] },
+      ai: { suggest: "BAR_IMEI", confidence: sc.confidence, drivers: sc.drivers },
       options: ["BAR_IMEI", "KEEP_LIVE"],
-      facts: [`Appeared on ${r1.cell} two days ago, after RIG-1's handset went dark`, "Its SIMs were activated four days ago", "No bank complaints match its calls yet: it is new"],
+      facts: [`Appeared on tower ${r1.cell} two days ago`, "Its SIMs were activated four days ago", "No bank complaints match its calls yet: it is new"],
       clash: null, cases: [], sims: backSims.map((n) => ({ msisdn: n, kycName: T.subscribers.find((y) => y.msisdn === n)?.kycName ?? "", activatedAt: T.subscribers.find((y) => y.msisdn === n)?.activatedAt ?? 0, calls: 0 })),
       calls: [], linked: [], reportable: false,
     });
@@ -299,7 +299,7 @@ export function alerts(): Alert[] {
   if (r1 && n2Sims.length) {
     const st = rec(new2Imei), day = Math.round(st.perDay);
     list.push({
-      id: "NEW-2", kind: "IMEI", value: new2Imei, tone: "lookalike", after: { alert: "RIG-1", action: "BAR_IMEI" },
+      id: "NEW-2", kind: "IMEI", value: new2Imei, tone: "lookalike", after: { alert: "RIG-1", actions: ["BAR_IMEI", "BLOCK_ROUTE"] },
       title: `Handset with ${n2Sims.length} new SIMs from a watched shop`, sub: `IMEI ${new2Imei} · cell ${st.towers[0] ?? "—"}`, rule: "Watch after a bar: new SIMs from a barred rig's shop",
       gauges: [
         g("SIMs from the watched shop", `${n2Sims.length}, activated 10 days ago`, 0.6, true),
@@ -307,7 +307,7 @@ export function alerts(): Alert[] {
         g("Incoming calls", pct(st.inRatio), st.inRatio * 2, st.inRatio < 0.12),
         g("Different numbers a day", `${day}`, Math.min(1, day / 120), false),
       ],
-      ai: { suggest: "BAR_IMEI", confidence: 0.62, drivers: ["SIMs sold by the shop behind RIG-1, which you barred", "SIMs activated in the last two weeks"] },
+      ai: { suggest: "BAR_IMEI", confidence: 0.62, drivers: ["SIMs sold by a shop on Telco-A's watch list", "SIMs activated in the last two weeks"] },
       options: ["BAR_IMEI", "CLOSE"],
       facts: ["Both SIMs were activated at Sai Mobile Point, Gaya, the shop that sold RIG-1's SIMs", "The handset sits on a Gaya tower", "No bank complaints match its calls"],
       clash: "The shop matches, and that is all the scorecard knows. A shop sells to everyone in town: what ties a new device to a gang is the same ID documents, or the same tower and shop together.",
@@ -325,7 +325,7 @@ export const alertById = (id: string) => alerts().find((a) => a.id === id);
 export const EXPECTED: Record<string, TAction> = { "RIG-1": "BAR_IMEI", "RIG-2": "BAR_IMEI", "RIG-3": "BLOCK_ROUTE", "SIM-1": "DISCONNECT", "SIM-2": "REVERIFY", "FWD-1": "KEEP_LIVE", "BIZ-1": "GENUINE", "SPAM-1": "CLEAR_REPORT", "ABUSE-1": "DISCONNECT", "BULK-1": "GENUINE", "RIG-1B": "BAR_IMEI", "NEW-2": "CLOSE" };
 
 /** Whether an alert is on the queue yet: the watch alerts appear only after the decision they follow. */
-export const alertShown = (a: Alert, decided: Map<string, { action: TAction }>) => !a.after || decided.get(a.after.alert)?.action === a.after.action;
+export const alertShown = (a: Alert, decided: Map<string, { action: TAction }>) => !a.after || a.after.actions.includes(decided.get(a.after.alert)?.action as TAction);
 
 /** Telco-A colleagues who can be the second person on an action that cuts off genuine lines. */
 export const TELCO_PEERS = ["Ritu Sharma, shift lead", "Arjun Nair, senior analyst"] as const;

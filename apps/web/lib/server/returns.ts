@@ -16,6 +16,9 @@ export const RETURN_LABEL: Record<ReturnOutcome, string> = {
   DISCONNECT: "Disconnect it and add it to the revoked list",
   CUT_OTHERS: "Cut the SIMs she never bought, keep her own line",
 };
+/** The words for an outcome on one item: on a customer's report nothing is blocked yet, so "keep" means leave it. */
+export const outcomeLabel = (rid: string, o: ReturnOutcome) => (o === "KEEP" && rid === "RET-7" ? "Leave every line as it is" : RETURN_LABEL[o]);
+
 /** The one check each kind needs before a decision: the record Telco-A holds, looked up again now. */
 export type ReturnCheckKind = "kyc" | "evidence" | "doc";
 export const CHECK_LABEL: Record<ReturnCheckKind, string> = {

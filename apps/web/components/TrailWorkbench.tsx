@@ -271,7 +271,7 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
                   <p className="label">{TRAIL_TITLE[kind]} ({list.length})</p>
                   <ul className="mt-1 space-y-1">
                     {list.slice(-8).map((p) => (
-                      <li key={p.ref} className="flex items-center justify-between gap-2"><span className="truncate">{p.label}</span>
+                      <li key={p.ref} className="flex items-center justify-between gap-2"><span className="min-w-0 break-words" title={p.label}>{p.label}</span>
                         <button type="button" aria-label="Unpin" className="text-[var(--muted)] hover:text-[#0d0d0d]" onClick={() => drop(p)}><X size={13} /></button>
                       </li>
                     ))}

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ChevronLeft, Inbox, History } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk, RETURN_REASONS } from "@/lib/server/desk";
-import { returnById, returnShown, returnCheck, RETURN_LABEL, CHECK_LABEL } from "@/lib/server/returns";
+import { returnById, returnShown, returnCheck, outcomeLabel, CHECK_LABEL } from "@/lib/server/returns";
 import { ACTION_LABEL } from "@/lib/server/telco";
 import { checkTrace } from "@/lib/server/tracecheck";
 import { ActForm } from "@/components/ActForm";
@@ -54,7 +54,19 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
             <h2>{CHECK_LABEL[r.check]}</h2>
             <p className="mt-0.5 text-[13.5px] muted">{r.check === "kyc" ? "The record Telco-A holds, next to what was shown at the shop. You make the comparison." : r.check === "doc" ? "Every SIM Telco-A holds on her ID document, with the shop that sold it." : "Telco-A's records on this line as they stand now, not as the letter says."}</p>
             {checked ? (
-              <ul className="mt-3 space-y-1 text-[14px]" data-testid="return-check-done">{checked.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+              <div data-testid="return-check-done">
+                <ul className="mt-3 space-y-1 text-[14px]">{checked.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+                {sims.length > 0 && (
+                  <div className="mt-3 overflow-x-auto">
+                    <table className="table w-full min-w-[520px] text-[13px]" data-testid="return-sims">
+                      <thead><tr><th>Number</th><th>Name on the KYC</th><th>Shop</th><th>Since</th></tr></thead>
+                      <tbody>{sims.map((x) => (
+                        <tr key={x.msisdn}><td className="mono">{x.msisdn}{x.msisdn === r.number && <span className="ml-1.5 chip chip-phone">the number she gave</span>}</td><td>{x.kycName}</td><td className="mono">{x.pos}</td><td>{new Date(x.at).getFullYear()}</td></tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
             ) : !done && <ActForm action={returnCheckAction} hidden={{ rid: r.id }} label={CHECK_LABEL[r.check]} variant="ghost" size="sm" testid="return-run" className="mt-3" />}
           </section>
         </div>
@@ -63,7 +75,7 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
           <h2>Your decision</h2>
           {done ? (
             <div className="mt-2 text-[14px]" data-testid="return-done">
-              <p className="font-semibold">{RETURN_LABEL[done.outcome]}</p>
+              <p className="font-semibold">{outcomeLabel(r.id, done.outcome)}</p>
               {done.numbers.length > 0 && <p className="mt-1 mono text-[12.5px]">{done.numbers.join(" · ")}</p>}
               <p className="mt-1 muted">{done.reason}. {done.note}</p>
               {done.flags.map((f) => <p key={f} className="mt-2 chip chip-warn" data-testid="return-flag">{f}</p>)}
@@ -76,7 +88,7 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
               <fieldset className="space-y-1.5">
                 {r.options.map((o) => (
                   <label key={o} className="flex items-start gap-2.5 rounded-xl px-2.5 py-2 text-[14px] hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]">
-                    <input type="radio" name="outcome" value={o} className="mt-1 accent-[var(--phone)]" data-testid={`ret-${o}`} />{RETURN_LABEL[o]}
+                    <input type="radio" name="outcome" value={o} className="mt-1 accent-[var(--phone)]" data-testid={`ret-${o}`} />{outcomeLabel(r.id, o)}
                   </label>
                 ))}
               </fieldset>

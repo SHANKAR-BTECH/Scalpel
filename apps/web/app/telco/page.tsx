@@ -5,7 +5,7 @@ import { requireUser } from "@/lib/server/auth";
 import { desk, phoneTarget } from "@/lib/server/desk";
 import { model, W } from "@/lib/server/world";
 import { alerts, alertShown, ACTION_LABEL } from "@/lib/server/telco";
-import { returnItems, returnShown, RETURN_LABEL } from "@/lib/server/returns";
+import { returnItems, returnShown, outcomeLabel } from "@/lib/server/returns";
 import { checkTrace } from "@/lib/server/tracecheck";
 import { ActForm } from "@/components/ActForm";
 import { simCheckAction, telcoActAction } from "@/app/actions";
@@ -51,7 +51,7 @@ export default async function Telco() {
                   </span>
                   <span className="text-[13px]" data-testid="trace-state">
                     {t ? <><span className="label block">Decided</span><span className="block">{ACTION_LABEL[t.action]}</span></>
-                      : tr ? <><span className="label block">Your trace · version {tr.version}</span><span className="block">{tr.pins.length} pin{tr.pins.length === 1 ? "" : "s"} · {ready} action{ready === 1 ? "" : "s"} with evidence</span></>
+                      : tr ? <><span className="label block">Your trace · version {tr.version}</span><span className="block">{tr.pins.length} clue{tr.pins.length === 1 ? "" : "s"} pinned · {ready} action{ready === 1 ? "" : "s"} with evidence</span></>
                       : <><span className="label block">Your trace</span><span className="block muted">Not started</span></>}
                   </span>
                   <span>
@@ -81,7 +81,7 @@ export default async function Telco() {
               <li key={r.id} className="board-row" data-testid="return-row" data-rid={r.id}>
                 <Link href={`/telco/returns/${r.id}`} className="grid items-center gap-x-5 gap-y-1 px-4 py-3 md:grid-cols-[minmax(240px,1.3fr)_minmax(200px,1fr)_20px]">
                   <span><span className="block font-semibold">{r.title}</span><span className="block text-[12.5px] muted">{r.from}{r.after ? ` · follows your decision on ${r.after.alert}` : ""}</span></span>
-                  <span className="text-[13px]">{x ? <><span className="label block">Decided</span>{RETURN_LABEL[x.outcome]}</> : <span className="chip chip-phone">New</span>}</span>
+                  <span className="text-[13px]">{x ? <><span className="label block">Decided</span>{outcomeLabel(r.id, x.outcome)}</> : <span className="chip chip-phone">New</span>}</span>
                   <ChevronRight size={16} className="hidden text-[var(--muted)] md:block" aria-hidden />
                 </Link>
               </li>

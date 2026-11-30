@@ -40,7 +40,7 @@ export async function loginAs(f: FormData) {
   await signIn(u.id);
   redirect(u.home);
 }
-export async function logout() { await signOut(); redirect("/"); }
+export async function logout() { await signOut(); revalidatePath("/", "layout"); redirect("/login"); }
 
 export async function proposeHoldAction(_: Result | null, f: FormData) {
   return run(async () => D.proposeHold(await me(), str(f, "account"), f.get("amount") ? rupeesToPaise(str(f, "amount")) : Number(str(f, "paise")), str(f, "note")));

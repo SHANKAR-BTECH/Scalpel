@@ -3,7 +3,7 @@ import { Stagger } from "@/components/Stagger";
 import { ChevronRight } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
-import { model, W } from "@/lib/server/world";
+import { headline, model } from "@/lib/server/world";
 import { ago, inr, inrShort } from "@/lib/format";
 import { SortSelect } from "@/components/SortSelect";
 
@@ -24,21 +24,22 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   const d = await desk();
   const cases = [...m.cases].sort(SORTS[key].fn);
   const held = (c: S) => c.accounts.filter((a) => d.holdByAccount.has(a));
-  const total = cases.reduce((s, c) => s + c.catchable, 0);
+  const hl = headline();
+  const total = hl.catchable;
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1>{cases.length} cases from {W.complaints.length} complaints</h1>
+          <h1>{cases.length} cases from {hl.complaints} complaints</h1>
           <p className="mt-1 muted">Complaints that paid the same accounts are grouped into one case. {inrShort(total)} of victims' money is still sitting in accounts at this bank.</p>
         </div>
         <div className="flex items-center gap-2">
-          <label htmlFor="sort" className="text-[13px] muted">Sort by</label>
+          <label htmlFor="sort" className="whitespace-nowrap text-[13px] muted">Sort by</label>
           <SortSelect value={key} options={Object.entries(SORTS).map(([k, v]) => ({ value: k, label: v.label }))} />
         </div>
       </div>
       <Stagger className="card board mt-5" data-testid="case-list">
-        <div className="inbox-grid board-head"><span>Case</span><span className="text-right">Reported lost</span><span className="text-right">Still in accounts</span><span>Held</span><span /></div>
+        <div className="inbox-grid board-head"><span>Case</span><span className="text-right">Reported lost</span><span className="text-right">Still in accounts</span><span>Accounts held</span><span /></div>
         {cases.map((c) => {
           const h = held(c);
           const withMoney = c.accounts.filter((a) => (m.accounts.get(a)?.traced ?? 0) > 0);
@@ -52,13 +53,13 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
                   <span className="mono text-[12px] muted">{c.id}</span>
                   {pending > 0 && <span className="chip chip-warn">{pending} waiting approval</span>}
                 </span>
-                <span className="mt-0.5 block text-[13px] muted">{c.complaints.length} {c.complaints.length === 1 ? "victim" : "victims"} · last complaint {ago(c.lastReportAt, d.now)} · money moves on in ~{c.minutesToCashOut} min{linked.length > 0 && <span className="text-[var(--phone)]"> · same phone as {[...new Set(linked)].join(", ")}</span>}</span>
+                <span className="mt-0.5 block text-[13px] muted">{c.complaints.length} {c.complaints.length === 1 ? "victim" : "victims"} · last complaint {ago(c.lastReportAt, d.now)} · mules here pass money on in ~{c.minutesToCashOut} min{linked.length > 0 && <span className="text-[var(--phone)]"> · same phone as {[...new Set(linked)].join(", ")}</span>}</span>
               </span>
               <span className="money text-right">{inr(c.reported)}</span>
               <span className="money text-right text-[var(--accent-ink)]">{inr(c.catchable)}</span>
               <span className="flex items-center gap-2 text-[13px]">
                 <span className="thread w-16"><span className="thread-fill" style={{ width: `${withMoney.length ? (h.length / withMoney.length) * 100 : 0}%` }} /></span>
-                <span className="num muted">{h.length}/{withMoney.length}</span>
+                <span className="num muted">{h.length} of {withMoney.length}</span>
               </span>
               <ChevronRight size={16} className="justify-self-end text-[var(--muted)] transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden />
             </Link>

@@ -61,7 +61,7 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
           ) : (
             <div className="mt-4" data-testid="trace-saved">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[13px] muted">Version {trace.version} · {trace.pins} pin{trace.pins === 1 ? "" : "s"} · saved by {trace.by} · {when(trace.at)}</p>
+                <p className="text-[13px] muted">Version {trace.version} · {trace.pins} clue{trace.pins === 1 ? "" : "s"} pinned · saved by {trace.by} · {when(trace.at)}</p>
                 <a href={`/api/telco-evidence/${a.id}`} className="btn btn-sm" download data-testid="download-calls">Download call records + summary (CSV)</a>
               </div>
               {trace.shows.length > 0 ? (

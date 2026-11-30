@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { model, W } from "@/lib/server/world";
+import { headline, model, W } from "@/lib/server/world";
 
 describe("product world", () => {
   const m = model();
@@ -17,5 +17,25 @@ describe("product world", () => {
   });
   it("one SIM box links three cases", () => {
     expect(Math.max(...[...m.casesOfRig.values()].map((x) => x.length))).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("headline figures, one source", () => {
+  it("landing, inbox and Meera's page all read the same totals", () => {
+    const h = headline();
+    const m = model();
+    expect(h.complaints).toBe(W.complaints.length);
+    expect(h.cases).toBe(m.cases.length);
+    expect(h.catchable).toBe(m.cases.reduce((s, c) => s + c.catchable, 0));
+    expect(h.reported).toBe(m.cases.reduce((s, c) => s + c.reported, 0));
+    expect(h.unheld).toBe(h.catchable);
+    for (const c of m.cases) expect(Object.values(c.shareOf).reduce((s, v) => s + v, 0)).toBeCloseTo(c.catchable, 6);
+  });
+  it("a hold counts only up to the victims' money in that account", () => {
+    const c = model().cases[0];
+    const [a, v] = Object.entries(c.shareOf).find(([, x]) => x > 0)!;
+    const h = headline(new Map([[a, v * 10]]));
+    expect(h.held).toBeGreaterThanOrEqual(v - 1e-6);
+    expect(h.unheld + h.held).toBeCloseTo(h.catchable, 6);
   });
 });

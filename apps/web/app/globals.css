@@ -197,3 +197,7 @@ a.board-row { color: inherit; }
   html { scroll-behavior: auto; }
 }
 @media print { .no-print { display: none !important; } }
+
+/* The top menu scrolls sideways on phones, without the scroll arrows some browsers draw. */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

@@ -129,7 +129,7 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await expect(imran.getByTestId("alert-card")).toHaveCount(10);
   await imran.goto("/telco/RIG-1");
   // Reset leaves a half-built trace: handset and tower only. Barring the handset is not open yet.
-  await expect(imran.getByTestId("trace-saved")).toContainText("2 pins");
+  await expect(imran.getByTestId("trace-saved")).toContainText("2 clues pinned");
   await expect(imran.getByTestId("opt-BAR_IMEI")).toHaveAttribute("data-ready", "no");
   await expect(imran.getByTestId("opt-BAR_IMEI")).toContainText("SIMs");
   await expect(imran.getByTestId("telco-clash")).toHaveCount(0);

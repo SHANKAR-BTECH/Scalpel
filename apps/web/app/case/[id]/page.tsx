@@ -104,7 +104,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
           <div className="min-w-0">
             <h2>{trail ? `Your money trail, version ${trail.version}` : "Follow the money first"}</h2>
             {trail ? (
-              <p className="mt-1 text-[14px] muted">Saved by {userById(trail.by)?.name ?? trail.by} {ago(trail.at, d.now)}: {trail.pins.length} pins, {reach.size} of this case&apos;s accounts reached{trail.note ? `. "${trail.note}"` : ""}. You can decide any account your saved trail reaches; follow the money further to decide more.</p>
+              <p className="mt-1 text-[14px] muted">Saved by {userById(trail.by)?.name ?? trail.by} {ago(trail.at, d.now)}: {trail.pins.length} clue{trail.pins.length === 1 ? "" : "s"} pinned, {reach.size} of this case&apos;s accounts reached{trail.note ? `. "${trail.note.replace(/[.\s]+$/, "")}"` : ""}. You can decide any account your saved trail reaches; follow the money further to decide more.</p>
             ) : (
               <p className="mt-1 text-[14px] muted">Start from the victims&apos; payments, read each account&apos;s statement, and pin where the money went. Decisions open for the accounts your saved trail reaches.</p>
             )}

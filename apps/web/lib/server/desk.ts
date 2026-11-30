@@ -14,7 +14,7 @@ import { model, policyNow, START, W, isProtectedNumber, holderName, type Account
 import type { User } from "@/lib/users";
 import { aiView, REASONS, SIGNOFF_AT, CHOICE_LABEL, type Choice } from "./judge";
 import { alertById, alertShown, ACTION_LABEL, TREASONS, TELCO_PEERS, type TAction } from "./telco";
-import { returnById, returnShown, returnCheck, RETURN_LABEL, type ReturnOutcome, type ReturnCheckKind } from "./returns";
+import { returnById, returnShown, returnCheck, outcomeLabel, type ReturnOutcome, type ReturnCheckKind } from "./returns";
 import { dotDraft, checkDraft, REPORTED } from "./drafts";
 import { leaById, officerLookup, LEA_MAX_DAYS, RANK_OK, type LeaOutcome } from "./lea";
 import { subscriber } from "./lookup";
@@ -997,7 +997,7 @@ export async function returnDecide(u: User, rid: string, outcome: string, rawNum
   await s.append([{ at: now, actor: u.id, type: "RETURN_DECISION", caseId: "TELCO", payload: { rid: r.id, outcome, numbers, reason, note: note.trim().slice(0, 600), flags, from: r.after?.alert ?? null } }],
     (c) => must(!fold(c, now).returnByItem.has(r.id), "Already decided."));
   if (flags.length) await s.notify([{ at: now, to: "meera", text: `${u.name} (Telco-A) on ${r.title}: ${flags.join("; ")}.`, link: "/assure" }]);
-  return { message: `Recorded: ${RETURN_LABEL[outcome as ReturnOutcome].toLowerCase()}${numbers.length ? ` (${numbers.length} SIM${numbers.length === 1 ? "" : "s"})` : ""}.` };
+  return { message: `Recorded: ${outcomeLabel(r.id, outcome as ReturnOutcome).toLowerCase()}${numbers.length ? ` (${numbers.length} SIM${numbers.length === 1 ? "" : "s"})` : ""}.` };
 }
 
 /** Sign the DoT report draft on a decided alert. Every kept line must rest on a pin of a kind that backs it. */

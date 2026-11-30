@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { model, W } from "@/lib/server/world";
+import { headline, model, W } from "@/lib/server/world";
 import { CountUp } from "@/components/CountUp";
 
 export default function Home() {
+  const h = headline();
   const m = model();
   const rig = W.rigs.reduce((a, b) => (b.sims.length > a.sims.length ? b : a));
-  const reported = m.cases.reduce((s, c) => s + c.reported, 0);
-  const catchable = m.cases.reduce((s, c) => s + c.catchable, 0);
+  const { reported, catchable } = h;
   return (
     <div>
       <section className="grid gap-8 py-6 lg:grid-cols-[1.25fr_0.75fr] lg:items-center">
@@ -23,8 +23,8 @@ export default function Home() {
         <div className="card p-5">
           <h2>Right now at Bharat Demo Bank</h2>
           <dl className="mt-3 grid grid-cols-2 gap-4">
-            <div><dt className="label">Fraud complaints</dt><dd className="money text-[30px]"><CountUp value={W.complaints.length} /></dd></div>
-            <div><dt className="label">Linked into cases</dt><dd className="money text-[30px]"><CountUp value={m.cases.length} /></dd></div>
+            <div><dt className="label">Fraud complaints</dt><dd className="money text-[30px]"><CountUp value={h.complaints} /></dd></div>
+            <div><dt className="label">Linked into cases</dt><dd className="money text-[30px]"><CountUp value={h.cases} /></dd></div>
             <div><dt className="label">Victims reported</dt><dd className="money text-[30px]"><CountUp value={reported} format="inrShort" /></dd></div>
             <div><dt className="label">Still in accounts</dt><dd className="money text-[30px]"><CountUp value={catchable} format="inrShort" /></dd></div>
           </dl>

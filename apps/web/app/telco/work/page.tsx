@@ -3,7 +3,7 @@ import { ChevronLeft } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { W } from "@/lib/server/world";
-import { alerts, alertById, alertShown } from "@/lib/server/telco";
+import { alerts, alertById, alertShown, ACTION_LABEL } from "@/lib/server/telco";
 import { userById } from "@/lib/users";
 import { SimWorkbench } from "@/components/SimWorkbench";
 
@@ -25,6 +25,9 @@ export default async function Workbench({ searchParams }: { searchParams: Promis
     <div>
       <Link href={al ? `/telco/${al.id}` : "/telco"} className="link inline-flex items-center gap-1 text-[13.5px]"><ChevronLeft size={15} aria-hidden />{al ? `Back to ${al.id}` : "All alerts"}</Link>
       <h1 className="mt-2">SIM trace workbench{al ? `: ${al.id}` : ""}</h1>
+      {al?.after && d.telcoByAlert.get(al.after.alert) && (
+        <p className="mt-2 inline-flex chip chip-warn" data-testid="work-seen-before">Seen before: this follows {al.after.alert}, where you chose &ldquo;{ACTION_LABEL[d.telcoByAlert.get(al.after.alert)!.action].charAt(0).toLowerCase() + ACTION_LABEL[d.telcoByAlert.get(al.after.alert)!.action].slice(1)}&rdquo;. Whether it is the same gang is yours to show.</p>
+      )}
       <p className="mt-1 max-w-[780px] muted">Look up a number, read its call records, look up the handset it was used in, and pin what matters. Your trace is built only from your pins. When you are ready, ask the AI to check it: it tells you what your evidence supports and what is still missing.</p>
       <SimWorkbench alert={al ? { id: al.id, title: al.title, kind: al.kind, value: al.value } : null} saved={saved} locked={al ? d.telcoByAlert.has(al.id) : false} leads={leads} start={q ?? n ?? (al ? al.value : null)} startTool={tool} firstDay={Math.min(...ts)} lastDay={Math.max(...ts)} />
     </div>

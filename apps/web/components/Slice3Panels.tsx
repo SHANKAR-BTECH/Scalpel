@@ -15,10 +15,10 @@ export function WatchLink({ alert, to, earlier, tries, linked, saved }: {
   return (
     <section className="card p-5" data-testid="watch-link">
       <h2 className="flex items-center gap-2"><Link2 size={17} className="text-[var(--phone)]" aria-hidden />Is this {to} coming back?</h2>
-      <p className="mt-1 text-[13.5px] muted">This alert came from the watch Telco-A set after the bar on {to}: its tower and its shop. A match on the watch is not a link. Pin in the workbench what this alert really shares with {to} (the same ID documents, or the same tower and shop together), save your trace, then link it.</p>
+      <p className="mt-1 text-[13.5px] muted">This alert came from the watch Telco-A set after {to} was cut off: its tower and its shop. A match on the watch is not a link. Pin in the workbench what this alert really shares with {to} (the same ID documents, or the same tower and shop together), save your trace, then link it.</p>
       {earlier && (
         <div className="mt-3 rounded-xl bg-[var(--phone-tint)] px-3.5 py-2.5 text-[13.5px]" data-testid="seen-before">
-          <p className="flex items-center gap-1.5 label"><Bot size={13} aria-hidden />Telco-A assistant (rule-based) · your own record</p>
+          <p className="flex items-center gap-1.5 label"><Bot size={13} aria-hidden />Seen before · Telco-A assistant (rule-based), from your own record</p>
           <p className="mt-1">{to}, {when(earlier.at)}: {earlier.by} chose &ldquo;{earlier.action.charAt(0).toLowerCase() + earlier.action.slice(1)}&rdquo; ({earlier.reason.toLowerCase()}), resting on {earlier.cited} pin{earlier.cited === 1 ? "" : "s"}.</p>
           {!linked && <p className="mt-1 muted">I show your earlier decision so you can compare. I have not compared the two alerts: that link is yours to show.</p>}
         </div>

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { fairnessReport, verifyChain } from "@scalpel/engine";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
-import { model, policyNow } from "@/lib/server/world";
+import { headline, model, policyNow } from "@/lib/server/world";
 import { inr, pct, ago } from "@/lib/format";
 import { ActForm } from "@/components/ActForm";
 import { tamperAction } from "@/app/actions";
@@ -11,7 +11,7 @@ import { holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 import { alertById, ACTION_LABEL } from "@/lib/server/telco";
 import { GROUP_LABEL } from "@/lib/server/desk";
-import { returnById, RETURN_LABEL, RETURN_EXPECTED } from "@/lib/server/returns";
+import { returnById, outcomeLabel, RETURN_EXPECTED } from "@/lib/server/returns";
 
 const GROUP: Record<string, string> = { small_shop: "Small shops", salaried: "Salaried", gig_worker: "Gig workers", student: "Students", pensioner: "Pensioners", homemaker: "Homemakers", other: "Others" };
 
@@ -25,6 +25,7 @@ export default async function Assure() {
   // Every account with victim money in it: held amount (0 if none) against the traced amount.
   const rows = [...m.accounts.values()].filter((v) => v.traced > 0).map((v) => ({ account: v.a.id, held: d.holdByAccount.get(v.a.id)?.hold.amount ?? 0, traced: v.traced, group: v.a.holder.group }));
   const heldRows = rows.filter((r) => r.held > 0);
+  const hl = headline(new Map(heldRows.map((r) => [r.account, r.held])));
   const f = fairnessReport(heldRows);
   const overdue = active.filter((r) => r.clocks.some((c) => c.state === "EXPIRED")).length;
   const verified = policy.sources.filter((s) => s.verified).length;
@@ -160,7 +161,7 @@ export default async function Assure() {
                 const right = RETURN_EXPECTED[x.rid] === x.outcome;
                 return (
                   <li key={x.rid} data-testid="returns-ledger-row" data-right={right ? "yes" : "no"}>
-                    <span className={`chip ${right && !x.flags.length ? "chip-good" : "chip-warn"} mr-1.5`}>{RETURN_LABEL[x.outcome]}</span>
+                    <span className={`chip ${right && !x.flags.length ? "chip-good" : "chip-warn"} mr-1.5`}>{outcomeLabel(x.rid, x.outcome)}</span>
                     {returnById(x.rid)?.title ?? x.rid} · {userById(x.by)?.name ?? x.by} · {ago(x.at, d.now)}
                     {!right && <span className="block text-[12.5px] text-[var(--bad)]">Audit sample: not the expected outcome</span>}
                     {x.flags.map((f) => <span key={f} className="block text-[12.5px] text-[var(--bad)]">{f}</span>)}
@@ -222,7 +223,7 @@ export default async function Assure() {
               {heldRows.length === 0 && <tr><td colSpan={4} className="muted">No holds yet.</td></tr>}
             </tbody>
           </table>
-          <p className="mt-2 text-[12.5px] muted">Victims&apos; money still unheld across all cases: {inr(rows.reduce((s, r) => s + Math.max(0, r.traced - r.held), 0))} ({pct(1 - heldRows.reduce((s, r) => s + r.held, 0) / Math.max(1, rows.reduce((s, r) => s + r.traced, 0)))}).</p>
+          <p className="mt-2 text-[12.5px] muted">Victims&apos; money still unheld across all cases: {inr(hl.unheld)} of {inr(hl.catchable)} ({pct(hl.unheld / Math.max(1, hl.catchable))}).</p>
         </div>
       </section>
     </div>

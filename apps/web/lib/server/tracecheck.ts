@@ -191,7 +191,8 @@ export function checkTrace(alertId: string, pins: PinRef[]): TraceCheck {
   const pinnedSims = new Set<string>();
   for (const p of inPins) if (p.kind === "sims") for (const x of T.attach) if (x.imei === p.ref) pinnedSims.add(norm(x.msisdn));
   for (const p of inPins) if (p.kind === "sim") pinnedSims.add(norm(p.ref));
-  if (pinnedSims.size) shows.push(`${pinnedSims.size} SIM${pinnedSims.size === 1 ? "" : "s"} pinned${attached.size > 1 ? ` of ${attached.size} seen in the handset` : ""}.`);
+  const simGroups = inPins.filter((p) => p.kind === "sims").length;
+  if (pinnedSims.size) shows.push(simGroups && pinnedSims.size >= attached.size ? `All ${attached.size} SIMs seen in the handset are pinned, as one clue.` : `${pinnedSims.size} SIM${pinnedSims.size === 1 ? "" : "s"} pinned${attached.size > 1 ? ` of ${attached.size} seen in the handset` : ""}.`);
   const st = inPins.filter((p) => p.kind === "stats").map((p) => { const [k, f, t] = p.ref.split("|"); return callRecords(k!, f || null, t || null); });
   for (const r of st) shows.push(`${r.stats.total} calls (${r.by} ${r.key}): ${r.stats.inRatio > 0 && r.stats.inRatio < 0.01 ? "under 1%" : `${Math.round(r.stats.inRatio * 100)}%`} incoming, ${r.stats.perDay} different numbers a day, ${r.stats.avgSec} s on average, ${r.stats.towers.length} tower${r.stats.towers.length === 1 ? "" : "s"}.`);
   for (const p of inPins.filter((x) => x.kind === "tower")) { const t = tower(p.ref); if (t.found) shows.push(`Tower ${t.id} (${t.district}).`); }
