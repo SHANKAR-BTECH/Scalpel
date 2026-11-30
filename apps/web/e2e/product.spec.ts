@@ -663,6 +663,7 @@ test("victim sees only their complaint and cannot open holder or staff records",
   await p.goto("/holds");
   await expect(p).toHaveURL(/\/login\?denied=/);
   await p.getByTestId("sign-out").click();
+  await expect(p.getByTestId("sign-in")).toBeVisible();
   await p.goto("/victim");
   await expect(p).toHaveURL(/\/login$/);
   await p.context().close();
