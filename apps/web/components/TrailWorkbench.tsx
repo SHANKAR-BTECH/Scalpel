@@ -4,7 +4,7 @@
  * receiving account's statement, and pins the payments that carry the victims' money on. A payment to another of
  * our accounts adds that account to her trail; she opens its statement and repeats. Cash-outs are pinned as gone.
  * The statement never marks victims' money: she works it out with the pro-rata share calculator. "Check my trail"
- * asks the server, which reads only her pins and holds. Saving writes the trail to the tamper-proof record; she
+ * asks the server, which reads only her pins and holds. Saving writes the trail to the tamper-evident record; she
  * can then decide any account her saved trail reaches.
  */
 import { useEffect, useMemo, useState, useTransition } from "react";
@@ -309,7 +309,7 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
         {canSave ? (
           <section className="card p-4" data-testid="save-panel">
             <h2>Save to the record</h2>
-            <p className="mt-1 text-[13px] muted">Saving writes your pins and holds to the tamper-proof record. A decision on any account your trail reaches will point to this version.</p>
+            <p className="mt-1 text-[13px] muted">Saving writes your pins and holds to the tamper-evident record. A decision on any account your trail reaches will point to this version.</p>
             <input className="input mt-3" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
             <button type="button" className="btn btn-primary mt-3" onClick={doSave} disabled={pins.length === 0 || pending} data-testid="save-trail"><Save size={14} aria-hidden /> Save trail</button>
             {msg && <p role="status" className={`mt-2 text-[13px] ${msg.ok ? "text-[var(--good)]" : "text-[var(--bad)]"}`} data-testid="save-result">{msg.text}</p>}

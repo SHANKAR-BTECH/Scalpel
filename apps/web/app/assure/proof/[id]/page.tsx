@@ -116,7 +116,7 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
           <p className="mt-2 text-[13.5px]" data-testid="proof-signed"><span className="chip chip-good">Signed</span> by {userById(p.signed.by)?.name ?? p.signed.by} · {when(p.signed.at)} · {p.signed.issues} line{p.signed.issues === 1 ? "" : "s"} with issues · fingerprint <span className="mono">{p.signed.hash}</span></p>
         ) : (
           <>
-            <p className="mt-1 text-[13px] muted">Signing writes these numbers&apos; fingerprint into the tamper-proof record and the case&apos;s evidence file. {t.red ? `${t.red} line${t.red > 1 ? "s" : ""} still show a mistake; the signature records that.` : ""}</p>
+            <p className="mt-1 text-[13px] muted">Signing writes these numbers&apos; fingerprint into the tamper-evident record and the case&apos;s evidence file. {t.red ? `${t.red} line${t.red > 1 ? "s" : ""} still show a mistake; the signature records that.` : ""}</p>
             <ActForm action={proofSignAction} hidden={{ case: p.caseId }} label="Sign the proof" testid="proof-sign-btn" className="mt-3" disabled={!allChecked} />
             {!allChecked && <p className="mt-1 text-[12.5px] muted">Re-check every sampled line first.</p>}
           </>

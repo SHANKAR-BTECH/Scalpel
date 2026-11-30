@@ -10,7 +10,7 @@ import type { DraftRow } from "@/lib/server/coworker";
 import { TrailGraph } from "./TrailGraph";
 import { ActForm } from "./ActForm";
 import { runTraceAction, sendPlanAction } from "@/app/actions";
-import { inr, inrShort, when } from "@/lib/format";
+import { inr, inrShort, when, count } from "@/lib/format";
 import { Bot, ChevronDown, Eye, Shuffle } from "lucide-react";
 import Link from "next/link";
 
@@ -93,7 +93,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone }:
             {playing && !info && <li className="muted">Asking the rules engine…</li>}
             {!playing && <li>The engine follows each victim&apos;s payment, share by share, through every account it passed. Press <b>Replay</b> to watch it again.</li>}
             {info && <li className="pop-in">Read {info.txnsRead.toLocaleString("en-IN")} payments and followed {info.flows} money movements in <b>{info.ms} ms</b>.</li>}
-            {info && (reveal ?? 99) >= 1 && <li className="pop-in">{phone ? <>Telco-A: one {phone.device} called {phone.victims} victims ({phone.calls} calls). Rating shared: <b className="text-[var(--phone)]">{phone.band}</b>.</> : <>{graph.nodes.filter((n) => n.col === 1).length} victims called.</>}</li>}
+            {info && (reveal ?? 99) >= 1 && <li className="pop-in">{phone ? <>Telco-A: one {phone.device} called {phone.victims} victims ({phone.calls} calls). Rating shared: <b className="text-[var(--phone)]">{phone.band}</b>.</> : <>{count(graph.nodes.filter((n) => n.col === 1).length, "victims")} called.</>}</li>}
             {hopsShown.map((h) => <li key={h.hop} className="pop-in">{h.hop === 4 ? "Layer 4+" : h.hop === 1 ? "First accounts" : `Layer ${h.hop}`}: {h.accounts} accounts, <b className="money">{inrShort(h.money)}</b> of victims&apos; money still there.</li>)}
             {info && !playing && <li className="pop-in">{inrShort(info.movedOut)} already left the bank. {inrShort(info.catchable)} can still be held.</li>}
           </ol>
@@ -160,7 +160,7 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
           <h2 className="mt-0.5">A call for {rows.length} account{rows.length === 1 ? "" : "s"}: holds of {inr(holds)} in all</h2>
           <p className="mt-1 max-w-[720px] text-[13.5px] muted">Scalpel asks for your eye on {must.length} row{must.length === 1 ? "" : "s"}: the ones it is least sure of, and one it was sure of, picked at random. Open each, read the payments, then agree or change it. You can open and change any other row too.</p>
         </div>
-        <p className="chip chip-blue" data-testid="reviews-left">{must.length - left.length} of {must.length} reviews done</p>
+        <p className="chip chip-blue" data-testid="reviews-left">{must.length - left.length} of {count(must.length, "reviews")} done</p>
       </div>
 
       <ul className="mt-4 space-y-2">

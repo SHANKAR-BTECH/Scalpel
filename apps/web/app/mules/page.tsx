@@ -1,4 +1,5 @@
 /** Every likely mule account across all cases, with the mule-score model's reasons and who it passed money to. */
+import { count } from "@/lib/format";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { model, holderName, exitLabel, W } from "@/lib/server/world";
@@ -45,7 +46,7 @@ export default async function Mules() {
   const cases = new Set(rows.map((r) => r.caseId)).size;
   return (
     <div>
-      <h1>{rows.length} accounts that look rented out to pass scam money</h1>
+      <h1>{count(rows.length, "accounts")} that look rented out to pass scam money</h1>
       <p className="mt-1 max-w-[860px] muted">The mule-score model gives every account on a trail a score from 0 to 100 using 17 clues. These are the ones above 50, across every case. Pick one to see who sent it money and where the money went next.</p>
       <div className="card stats mt-4">
         <div className="stat"><p className="label">Likely mule accounts</p><p className="money text-[24px]"><CountUp value={rows.length} /></p></div>

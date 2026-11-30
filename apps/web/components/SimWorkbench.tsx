@@ -428,7 +428,7 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
           <section className="card p-4" data-testid="save-panel">
             <h2>Save to the record</h2>
             {locked ? <p className="mt-1 text-[13px] muted" data-testid="save-locked">{alert.id} is decided, so version {saved?.version} is locked as the evidence on file. You can still look things up.</p> : <>
-            <p className="mt-1 text-[13px] muted">Saving writes your pins to the tamper-proof record. Your decision on {alert.id} will point to this version.</p>
+            <p className="mt-1 text-[13px] muted">Saving writes your pins to the tamper-evident record. Your decision on {alert.id} will point to this version.</p>
             <input className="input mt-3" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
             <button type="button" className="btn btn-primary mt-3" onClick={doSave} disabled={pins.length === 0 || pending} data-testid="save-trace"><Save size={14} aria-hidden /> Save trace</button>
             </>}

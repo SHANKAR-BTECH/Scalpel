@@ -841,7 +841,7 @@ export async function proofCheck(u: User, caseId: string, pid: string, typed: nu
   const ok = Math.abs(typed - expected) <= MATCH;
   const row = pr.rows.find((r) => r.account === pick.account)!;
   const issues = ok ? row.issues : [];
-  const sentTo = ok && issues.length ? [...new Set([row.owner ?? "priya"])] : [];
+  const sentTo = ok && issues.length ? [row.owner && !row.owner.startsWith("system") ? row.owner : "priya"] : [];
   await s.append([{ at: now, actor: u.id, type: "PROOF_CHECK", caseId, payload: { pid, account: pick.account, typed, expected, ok, issues, sentTo } }]);
   if (!ok) throw new DeskError("That doesn't match the statement. Work it out again: payment × victims' money before ÷ balance before.");
   if (sentTo.length) await s.notify(sentTo.map((to) => ({ at: now, to, text: `${u.name} re-checked ${pick.holder} on ${caseId} and sent it back: ${issues[0]}`, link: to === "vikram" ? "/approvals" : `/case/${caseId}` })));
@@ -860,7 +860,7 @@ export async function proofSign(u: User, caseId: string): Promise<ActionResult> 
   must(pr.picks.every((x) => x.check), "Re-check every sampled line first.");
   await s.append([{ at: now, actor: u.id, type: "PROOF_SIGNED", caseId, payload: { hash: pr.hash, issues: pr.totals.red, totals: pr.totals as unknown as Json } }],
     (c) => must(!fold(c, now).proofSigned.has(caseId), "This proof is already signed."));
-  return { message: `Signed. Fingerprint ${pr.hash} is in the tamper-proof record.` };
+  return { message: `Signed. Fingerprint ${pr.hash} is in the tamper-evident record.` };
 }
 
 /** Call records for one alert, prepared for the police (never for the bank). Needs a police request on a linked case. */
@@ -1071,8 +1071,8 @@ export function seedPlan(): { trap: Trap; account: string; caseId: string; amoun
 /** A mid-demo state: one hold already worked end to end (trail, decision, findings, approval), so the holder
  *  portal has a live reference and Meera has a decided case to sign off. Done through the normal actions. */
 async function seedPlaced() {
-  const { userById } = await import("@/lib/users");
-  const priya = userById("priya")!, vikram = userById("vikram")!;
+  const { SEED_USERS } = await import("@/lib/users");
+  const [priya, vikram] = SEED_USERS as [User, User];
   const fresh = async () => { const st = await store(); return fold(await st.chain(), await demoNow(st)); };
   const m = model(), d = await fresh();
   const busy = new Set([m.cases[0]!.id, ...d.proposals.map((p) => p.caseId)]);
@@ -1081,12 +1081,12 @@ async function seedPlaced() {
     .sort((a, b) => b.traced - a.traced || a.a.id.localeCompare(b.a.id))[0];
   if (!v) return;
   const caseId = m.caseOfAccount.get(v.a.id)!;
-  await saveTrail(priya, caseId, seedCasePins(caseId), {}, "Demo seed: worked before the demo.");
-  await decideAccount(priya, v.a.id, "HOLD", REASONS[0], "Demo seed.", null, null);
+  await saveTrail(priya, caseId, seedCasePins(caseId), {}, "Traced before the demo.");
+  await decideAccount(priya, v.a.id, "HOLD", REASONS[0], "", null, null);
   const pid = (await fresh()).pendingByAccount.get(v.a.id)?.pid;
   if (!pid) return;
   await reviewBrief(vikram, pid, { path: { verdict: "agree" }, amount: { verdict: "agree" }, income: { verdict: "agree" }, police: { verdict: "agree" } });
-  await decide(vikram, pid, true, "Demo seed: checked before the demo.", { checks: [...REVIEW_CHECKS], spot: null, seconds: 140, code: "" });
+  await decide(vikram, pid, true, "Path, amount, income and police request all check out.", { checks: [...REVIEW_CHECKS], spot: null, seconds: 140, code: "" });
 }
 
 export function seedCasePins(caseId: string): TrailPin[] {
@@ -1110,8 +1110,8 @@ async function seedHolds(s: Store, rotation: number) {
     const x = plan.find((y) => y.trap === trap);
     if (!x) return;
     const at = now - (order.length - i) * 7 * 60_000;
-    drafts.push({ at, actor: "priya", type: "TRAIL_SAVED", caseId: x.caseId, payload: { caseId: x.caseId, version: 1, hash: trailHash(x.pins, { [x.account]: x.amount }), pins: x.pins, holds: { [x.account]: x.amount }, note: "Demo seed.", reached: checkTrail(x.caseId, x.pins, {}).reached } });
-    drafts.push({ at, actor: "priya", type: "PROPOSE", caseId: x.caseId, payload: { pid: `P-SEED-${i + 1}`, kind: "HOLD", account: x.account, amount: x.amount, note: "Hold proposed from my trail.", seed: trap } });
+    drafts.push({ at, actor: "system:seed", type: "TRAIL_SAVED", caseId: x.caseId, payload: { caseId: x.caseId, version: 1, hash: trailHash(x.pins, { [x.account]: x.amount }), pins: x.pins, holds: { [x.account]: x.amount }, note: "Traced before the demo.", reached: checkTrail(x.caseId, x.pins, {}).reached } });
+    drafts.push({ at, actor: "system:seed", type: "PROPOSE", caseId: x.caseId, payload: { pid: `P-SEED-${i + 1}`, kind: "HOLD", account: x.account, amount: x.amount, note: "Hold proposed from the trail.", seed: trap } });
   });
   await s.append(drafts);
 }

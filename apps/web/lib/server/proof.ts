@@ -39,7 +39,9 @@ export interface Proof {
 const src = (id: string) => POLICIES.flatMap((p) => p.sources).find((s) => s.id === id);
 const rule = (label: string, id: string, proposed = false): Rule => {
   const s = src(id);
-  return { label, source: s?.title ?? id, ref: s?.ref ?? "", verified: Boolean(s?.verified), proposed };
+  // The source's own date first, so "2 Jan 2026" (the SOP) is never confused with the date it was forwarded on.
+  const dated = s?.date ? `${s.title}, ${new Date(`${s.date}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}` : s?.title;
+  return { label, source: dated ?? id, ref: s?.ref ?? "", verified: Boolean(s?.verified), proposed };
 };
 
 /** Line issues the desk can check by itself (never hidden truth). */

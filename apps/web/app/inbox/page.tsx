@@ -4,7 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { headline, model } from "@/lib/server/world";
-import { ago, inr, inrShort } from "@/lib/format";
+import { ago, inr, inrShort, count } from "@/lib/format";
 import { SortSelect } from "@/components/SortSelect";
 
 const SORTS = {
@@ -30,7 +30,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1>{cases.length} cases from {hl.complaints} complaints</h1>
+          <h1>{count(cases.length, "cases")} from {hl.complaints} complaints</h1>
           <p className="mt-1 muted">Complaints that paid the same accounts are grouped into one case. {inrShort(total)} of victims' money is still sitting in accounts at this bank.</p>
         </div>
         <div className="flex items-center gap-2">

@@ -9,7 +9,7 @@ import { returnItems, returnShown, outcomeLabel } from "@/lib/server/returns";
 import { checkTrace } from "@/lib/server/tracecheck";
 import { ActForm } from "@/components/ActForm";
 import { simCheckAction, telcoActAction } from "@/app/actions";
-import { ago } from "@/lib/format";
+import { ago, count } from "@/lib/format";
 import { userById } from "@/lib/users";
 
 export default async function Telco() {
@@ -27,9 +27,10 @@ export default async function Telco() {
       <h1>Alerts from Telco-A&apos;s AI</h1>
       <p className="mt-1 max-w-[780px] muted">The AI watches network counters and flags handsets and numbers that look like fraud. Open one and build the trace yourself in the workbench: the AI's suggestion opens only after you have saved your evidence. Your report goes to DoT, which rates the risk for banks; call records go only to police.</p>
 
+      <p className="mt-3 text-[14px]" data-testid="telco-need">{open.length + openAsks.length + backOpen.length} need you: {count(open.length, "alerts")} to decide, {count(openAsks.length, "bank requests")}, {backOpen.length} coming back. The number on the menu is this total.</p>
       <section className="card board mt-5" data-testid="alerts">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line-strong)] px-4 py-3">
-          <h2>{open.length} to decide</h2>
+          <h2>{count(open.length, "alerts")} to decide</h2>
           <p className="text-[13px] muted">{list.length - open.length} decided · {d.telco.filter((t) => !t.agreed).length} overruled the AI</p>
         </div>
         <Stagger as="ul">

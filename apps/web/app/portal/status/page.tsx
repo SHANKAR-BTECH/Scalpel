@@ -19,6 +19,7 @@ export default async function Status() {
   const notes = await (await store()).notes(`holder:${ref}`);
   const review = row.clocks.find((x) => x.clock.id === "release_90");
   const active = row.hold.state === "ACTIVE";
+  const window20 = row.clocks.find((x) => x.clock.id === "explanation" && x.dueAt);
   return (
     <div className="mx-auto max-w-[760px]">
       <p className="label">Hold <span className="mono">{ref}</span> · {W.bank.name}</p>
@@ -35,6 +36,7 @@ export default async function Status() {
       </section>
       <section className="mt-4 card p-4" data-testid="explain">
         <h2>Explain the payment</h2>
+        {window20 && active && !row.reply && <p className="mt-1 text-[13.5px]" data-testid="explain-window">Explain by <b>{day(window20.dueAt!)}</b> ({inDays(window20.dueAt!, d.now)}). <span className="muted">This 20-day window is proposed in the RBI&apos;s draft rules, not yet law.</span></p>}
         {row.reply ? (
           <div className="mt-2 text-[14px]">
             <p className="chip chip-good">Sent {when(row.reply.at)}</p>
@@ -60,6 +62,7 @@ export default async function Status() {
         <ul className="mt-1 list-disc space-y-1 pl-5 muted">
           <li>Only the amount linked to the complaint may be held, not your whole account.</li>
           <li>You can explain at any time; the police officer must then decide within 15 days.</li>
+          <li>If the bank holds money on its own (not on a police request), the RBI&apos;s draft rules propose 20 days for you to explain and a 60-day limit on the hold. These are proposed, not yet in force.</li>
           <li>Free legal help: your District Legal Services Authority (NALSA helpline 15100).</li>
         </ul>
         <p className="mt-2"><Link className="link" href="/portal">Look up another hold</Link></p>

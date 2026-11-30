@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { verifyEvidencePack, type EvidencePack } from "@scalpel/engine";
+import { merkleRoot, verifyEvidencePack, type EvidencePack } from "@scalpel/engine";
 
 export function VerifyBox() {
   const [out, setOut] = useState<{ ok: boolean; problems: string[]; caseId?: string; n?: number } | null>(null);
@@ -14,9 +14,14 @@ export function VerifyBox() {
     }
   };
   // Samples: the demo's own CASE-001 file, as it is, or with one past record quietly changed.
-  const sample = async (tamper: boolean) => {
+  // "drop" takes one record out and rebuilds the case fingerprint and certificate, as a careful forger would.
+  const sample = async (tamper: boolean | "drop") => {
     const p = (await (await fetch("/api/evidence-sample", { cache: "no-store" })).json()) as EvidencePack;
-    if (tamper && p.entries.length) {
+    if (tamper === "drop" && p.entries.length > 2) {
+      p.entries.splice(Math.floor(p.entries.length / 2), 1);
+      p.merkleRoot = await merkleRoot(p.entries.map((e) => e.hash));
+      p.certificate.partA["Merkle root of records"] = p.merkleRoot;
+    } else if (tamper && p.entries.length) {
       const e = p.entries[Math.floor(p.entries.length / 2)]!;
       e.payload = { ...(e.payload as Record<string, unknown>), note: "changed after the fact" } as typeof e.payload;
     }
@@ -27,6 +32,7 @@ export function VerifyBox() {
       <div className="mb-4 flex flex-wrap gap-2">
         <button type="button" className="btn btn-sm" onClick={() => sample(false)} data-testid="sample-ok">Try a sample file</button>
         <button type="button" className="btn btn-sm" onClick={() => sample(true)} data-testid="sample-tampered">Try a tampered sample</button>
+        <button type="button" className="btn btn-sm" onClick={() => sample("drop")} data-testid="sample-dropped">Try a sample with a record removed</button>
       </div>
       <input type="file" accept="application/json,.json" data-testid="verify-file" onChange={async (e) => { const f = e.target.files?.[0]; if (f) await check(await f.text()); }} className="block text-[14px]" />
       <details className="mt-3 text-[13.5px]"><summary className="link">or paste the file&apos;s text</summary>

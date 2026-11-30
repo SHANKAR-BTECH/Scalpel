@@ -3,7 +3,7 @@ import { fairnessReport, verifyChain } from "@scalpel/engine";
 import { requireUser } from "@/lib/server/auth";
 import { desk, closeBlockers } from "@/lib/server/desk";
 import { headline, model, policyNow } from "@/lib/server/world";
-import { inr, pct, ago } from "@/lib/format";
+import { inr, pct, ago, count } from "@/lib/format";
 import { ActForm } from "@/components/ActForm";
 import { tamperAction, closeCaseAction } from "@/app/actions";
 import { CHOICE_LABEL, REASONS } from "@/lib/server/judge";
@@ -85,7 +85,7 @@ export default async function Assure() {
       <section className="mt-6 card p-4" data-testid="ledger">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2>Person and AI: every decision</h2>
-          <p className="text-[13px] muted">{d.decisions.length} decisions · {d.decisions.filter((x) => x.agreed).length} agreed with the AI · {d.decisions.filter((x) => !x.agreed).length} overruled · <span data-testid="changed-after-ai">{d.decisions.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>
+          <p className="text-[13px] muted">{count(d.decisions.length, "decisions")} · {d.decisions.filter((x) => x.agreed).length} agreed with the AI · {d.decisions.filter((x) => !x.agreed).length} overruled · <span data-testid="changed-after-ai">{d.decisions.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>
         </div>
         {d.decisions.length === 0 ? <p className="mt-2 text-[13.5px] muted">No decisions yet. They appear here as the fraud officer works cases.</p> : (
           <>
@@ -156,7 +156,7 @@ export default async function Assure() {
           <section className="mt-6 card p-4" data-testid="scorecard">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2>Supervisor as reviewer</h2>
-              <p className="text-[13px] muted">{rv.length} holds decided on his review{seeds.length ? ` · ${seeds.filter((p) => p.status !== "pending").length} of ${seeds.length} demo-seed holds done` : ""}</p>
+              <p className="text-[13px] muted">{count(rv.length, "holds")} decided on his review{seeds.length ? ` · ${seeds.filter((p) => p.status !== "pending").length} of ${seeds.length} demo-seed holds done` : ""}</p>
             </div>
             <dl className="mt-3 grid gap-3 text-[14px] sm:grid-cols-4">
               <div><dt className="label">Holds with a problem, approved</dt><dd className={`money text-[20px] ${flawedApproved ? "text-[var(--bad)]" : ""}`} data-testid="sc-flawed">{flawedApproved}</dd></div>
@@ -175,7 +175,7 @@ export default async function Assure() {
       <section className="mt-6 card p-4" data-testid="telco-ledger">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2>Telco-A analyst and its AI</h2>
-          <p className="text-[13px] muted">{d.telco.length} alerts decided · {d.telco.filter((x) => !x.agreed).length} overruled · {d.telco.reduce((n, x) => n + x.reported.length, 0)} numbers reported to DoT</p>
+          <p className="text-[13px] muted">{count(d.telco.length, "alerts")} decided · {d.telco.filter((x) => !x.agreed).length} overruled · {d.telco.reduce((n, x) => n + x.reported.length, 0)} numbers reported to DoT</p>
         </div>
         {d.telco.length === 0 ? <p className="mt-2 text-[13.5px] muted">No Telco-A decisions yet.</p> : (
           <div className="mt-3 overflow-x-auto">
@@ -250,7 +250,7 @@ export default async function Assure() {
                 <li key={`l${i}`} data-testid="link-ledger-row"><span className={`chip ${l.ok ? "chip-good" : "chip-warn"} mr-1.5`}>{l.ok ? "Linked" : l.shops.length ? "Near miss: link refused" : "Link refused"}</span>{l.alert} to {l.to} · {l.why}</li>
               ))}
               {[...d.drafts.values()].map((x) => (
-                <li key={x.alert} data-testid="draft-ledger-row"><span className="chip chip-good mr-1.5">DoT report signed</span>{x.alert} · {x.lines.length} lines, each on a pin · {x.removed} deleted · <span className="mono">{x.hash}</span></li>
+                <li key={x.alert} data-testid="draft-ledger-row"><span className="chip chip-good mr-1.5">DoT report signed</span>{x.alert} · {count(x.lines.length, "lines")}, each on a pin · {x.removed} deleted · <span className="mono">{x.hash}</span></li>
               ))}
             </ul>
           </div>

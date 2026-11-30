@@ -13,7 +13,7 @@ import { CountUp } from "@/components/CountUp";
 import { CaseWork, type DoneItem, type PhoneHelp } from "@/components/CaseWork";
 import { draftPlan } from "@/lib/server/coworker";
 import { askTelcoAction } from "@/app/actions";
-import { ago, inr, when } from "@/lib/format";
+import { ago, inr, when, count } from "@/lib/format";
 import { userById } from "@/lib/users";
 import { alerts, ACTION_LABEL } from "@/lib/server/telco";
 
@@ -74,8 +74,8 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
       <Link href="/inbox" className="inline-flex items-center gap-1 text-[13px] muted hover:text-[var(--fg)]"><ChevronLeft size={15} aria-hidden />Inbox</Link>
       <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="label"><span className="mono">{c.id}</span> · {c.complaints.length} complaints · first {when(c.firstAt)}</p>
-          <h1 className="mt-1">{c.scamType}: {c.complaints.length} victims</h1>
+          <p className="label"><span className="mono">{c.id}</span> · {count(c.complaints.length, "complaints")} · first {when(c.firstAt)}</p>
+          <h1 className="mt-1">{c.scamType}: {count(c.complaints.length, "victims")}</h1>
           <p className="mt-1 max-w-[720px] muted">&ldquo;{c.complaints[0]!.story}&rdquo;</p>
         </div>
         <dl className="grid grid-cols-3 gap-4 text-right">
@@ -90,8 +90,8 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
       <section className="panel mt-5 p-4" data-testid="trail-card">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="min-w-0 flex-1 text-[13.5px] muted">{trail
-            ? <>Trail version {trail.version}, {trail.source === "scalpel" ? "traced by Scalpel" : "built by hand"} for {userById(trail.by)?.name ?? trail.by} {ago(trail.at, d.now)}: {trail.pins.length} payments followed, {reach.size} of this case&apos;s accounts reached.</>
-            : <>{c.complaints.length} complaints on this case. Scalpel traces from each victim&apos;s payment.</>}</p>
+            ? <>Trail version {trail.version}, {trail.source === "scalpel" ? "traced by Scalpel" : "built by hand"} for {userById(trail.by)?.name ?? trail.by} {ago(trail.at, d.now)}: {count(trail.pins.length, "payments")} followed, {reach.size} of this case&apos;s accounts reached.</>
+            : <>{count(c.complaints.length, "complaints")} on this case. Scalpel traces from each victim&apos;s payment.</>}</p>
           <Link href={`/case/${c.id}/work`} className="btn btn-sm" data-testid="open-trail">Check the trail by hand</Link>
         </div>
         {!trail && (
@@ -210,7 +210,7 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "TELCO_ACTION": return `Telco-A ${p.outcome === "BLOCKED" ? "blocked" : "refused to block"} ${p.value}`;
     case "EVIDENCE_EXPORTED": return `${who} downloaded the evidence file`;
     case "TRACE_SAVED": return `${who} saved the SIM trace for ${p.alert}, version ${p.version}`;
-    case "TRAIL_SAVED": return `${who} saved the money trail, version ${p.version} (${(p.pins as unknown[]).length} pins)`;
+    case "TRAIL_SAVED": return `${who} saved the money trail, version ${p.version} (${count((p.pins as unknown[]).length, "pins")})`;
     case "DECISION": return `${who} decided ${acct}: ${p.choice === "HOLD" ? `hold${p.amount ? ` ${inr(p.amount)}` : ""}` : p.choice === "NO_HOLD" ? "no hold, watch" : "send back to police"}${p.trail ? ` (trail v${p.trail.version})` : ""}`;
     case "TELCO_DECISION": return `Telco-A (${who}) decided ${p.alert}: ${(ACTION_LABEL as Record<string, string>)[p.action]?.toLowerCase() ?? p.action}`;
     case "TELCO_GROUP": return `Telco-A (${who}) acted on ${(p.sims as unknown[]).length} linked SIMs from ${p.alert}`;

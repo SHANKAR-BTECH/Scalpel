@@ -5,7 +5,7 @@ import { model, holderName } from "@/lib/server/world";
 import { ActForm } from "@/components/ActForm";
 import { grievanceAction, proposeReleaseAction, proposeReturnAction } from "@/app/actions";
 import { ORDER_KINDS } from "@/lib/server/closing";
-import { day, inDays, inr } from "@/lib/format";
+import { day, inDays, inr, count } from "@/lib/format";
 import { Paperclip } from "lucide-react";
 
 const STATE: Record<string, { label: string; cls: string }> = {
@@ -51,7 +51,7 @@ export default async function Holds() {
                   <td className="money">{inr(r.hold.amount)}</td>
                   <td>{day(r.hold.events[0]!.at)}</td>
                   <td className="max-w-[260px] text-[13px]">{r.reply ? <>&ldquo;{r.reply.text.slice(0, 90)}{r.reply.text.length > 90 ? "…" : ""}&rdquo;{r.reply.fileName && <span className="mt-0.5 flex items-center gap-1 muted"><Paperclip size={13} aria-hidden /> {r.reply.fileName}</span>}{r.grmUploaded && <span className="chip chip-good mt-1">Sent to police</span>}</> : <span className="muted">None yet</span>}</td>
-                  <td>{r.returned ? <span className="chip chip-good" data-testid="returned-chip">Returned to {r.returned.split.length} victims</span> : r.hold.state === "RELEASED" ? <span className="chip chip-grey">Released</span> : nc ? <><span className={`chip ${STATE[nc.state]!.cls}`}>{STATE[nc.state]!.label}</span><span className="mt-1 block text-[12.5px]">{nc.clock.label}</span><span className="text-[12px] muted">{day(nc.dueAt!)} ({inDays(nc.dueAt!, d.now)})</span></> : <span className="muted">—</span>}</td>
+                  <td>{r.returned ? <span className="chip chip-good" data-testid="returned-chip">Returned to {count(r.returned.split.length, "victims")}</span> : r.hold.state === "RELEASED" ? <span className="chip chip-grey">Released</span> : nc ? <><span className={`chip ${STATE[nc.state]!.cls}`}>{STATE[nc.state]!.label}</span><span className="mt-1 block text-[12.5px]">{nc.clock.label}</span><span className="text-[12px] muted">{day(nc.dueAt!)} ({inDays(nc.dueAt!, d.now)})</span></> : <span className="muted">—</span>}</td>
                   <td className="space-y-2">
                     {u.role === "officer" && r.hold.state === "ACTIVE" && r.reply && !r.grmUploaded && <ActForm action={grievanceAction} hidden={{ hold: r.hold.id }} label="Send explanation to police" size="sm" testid="grm" />}
                     {u.role === "officer" && r.hold.state === "ACTIVE" && !pending && <ActForm action={proposeReleaseAction} hidden={{ hold: r.hold.id, note: "Explanation checked" }} label="Propose release" variant="ghost" size="sm" testid="propose-release" />}

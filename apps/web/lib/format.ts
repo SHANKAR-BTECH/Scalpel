@@ -32,9 +32,13 @@ export function ago(from: number, now: number): string {
   return `${Math.round(h / 24)} days ago`;
 }
 export function inDays(due: number, now: number): string {
-  const d = Math.ceil((due - now) / 86_400_000);
+  // Count calendar days in IST: a deadline is the end of its day, so 'now + 90 days' reads "in 90 days", not 91.
+  const dayNo = (t: number) => Math.floor((t + IST) / 86_400_000);
+  const d = due < now && dayNo(due) === dayNo(now) ? -1 : dayNo(due) - dayNo(now);
   if (d < 0) return `${-d} day${d === -1 ? "" : "s"} late`;
   if (d === 0) return "today";
   return `in ${d} day${d === 1 ? "" : "s"}`;
 }
 export const pct = (x: number) => `${Math.round(x * 100)}%`;
+/** "1 decision", "2 decisions": the word is given in its plural form. */
+export const count = (n: number, plural: string) => `${n} ${n === 1 ? plural.replace(/ies$/, "y").replace(/s$/, "") : plural}`;

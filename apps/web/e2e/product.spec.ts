@@ -533,7 +533,7 @@ test("ABUSE-1: real papers tempt a clear; Imran cites the reports, answers his o
 test("police requests: the hacked mailbox is caught by the call back, the typo number is left out, and Meera sees both", async ({ browser }) => {
   const imran = await as(browser, "imran");
   await imran.goto("/telco/police");
-  await expect(imran.getByTestId("lea-row")).toHaveCount(5);
+  await expect(imran.getByTestId("lea-row")).toHaveCount(6);
   // LEA-2: address and case look right; the assistant says it can't tell; the call back can.
   await imran.goto("/telco/police/LEA-2");
   await expect(imran.getByTestId("lea-preread")).toContainText("only a call back tells them apart");
@@ -651,8 +651,10 @@ test("the landing page presents the product (no scripted tour), CASE-001 shows T
   await expect(p.getByTestId("verify-result")).toContainText("Intact");
   await p.getByTestId("sample-tampered").click();
   await expect(p.getByTestId("verify-result")).toContainText("Not intact");
+  await p.getByTestId("sample-dropped").click();
+  await expect(p.getByTestId("verify-result")).toContainText("missing");
   await p.goto("/legal");
-  await expect(p.getByTestId("legal-sources").locator("li")).toHaveCount(5);
+  await expect(p.getByTestId("legal-sources").locator("li")).toHaveCount(6);
   await expect(p.getByTestId("not-claimed")).toContainText("does not claim it is an RBI rule");
 });
 

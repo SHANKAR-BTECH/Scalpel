@@ -58,11 +58,12 @@ const SCHEMA = [
   `create table if not exists notes (id serial primary key, at bigint not null, recipient text not null, text text not null,
      link text not null, read boolean not null default false)`,
   `create table if not exists kv (k text primary key, v jsonb not null)`,
+  `alter table audit add column if not exists prev_case_hash text`,
 ];
 
 const toEntry = (r: Record<string, unknown>): AuditEntry => ({
   seq: Number(r.seq), at: Number(r.at), actor: String(r.actor), type: String(r.type), caseId: String(r.case_id),
-  payload: (typeof r.payload === "string" ? JSON.parse(r.payload) : r.payload) as Json, prevHash: String(r.prev_hash), hash: String(r.hash),
+  payload: (typeof r.payload === "string" ? JSON.parse(r.payload) : r.payload) as Json, prevHash: String(r.prev_hash), ...(r.prev_case_hash ? { prevCaseHash: String(r.prev_case_hash) } : {}), hash: String(r.hash),
 });
 
 export class PgStore implements Store {
@@ -100,9 +101,9 @@ export class PgStore implements Store {
       try {
         // One statement, so the batch lands whole or not at all. seq and prev_hash are unique: a writer that raced us
         // makes this fail, and we rebuild on the new head.
-        const cols = out.flatMap((e) => [e.seq, e.at, e.actor, e.type, e.caseId, JSON.stringify(e.payload), e.prevHash, e.hash]);
-        const rows = out.map((_, i) => `(${Array.from({ length: 8 }, (_, j) => `$${i * 8 + j + 1}`).join(",")})`).join(",");
-        await this.q(`insert into audit (seq, at, actor, type, case_id, payload, prev_hash, hash) values ${rows}`, cols);
+        const cols = out.flatMap((e) => [e.seq, e.at, e.actor, e.type, e.caseId, JSON.stringify(e.payload), e.prevHash, e.prevCaseHash ?? null, e.hash]);
+        const rows = out.map((_, i) => `(${Array.from({ length: 9 }, (_, j) => `$${i * 9 + j + 1}`).join(",")})`).join(",");
+        await this.q(`insert into audit (seq, at, actor, type, case_id, payload, prev_hash, prev_case_hash, hash) values ${rows}`, cols);
         return out;
       } catch (err) {
         if (!/duplicate|unique/i.test(String(err))) throw err;
