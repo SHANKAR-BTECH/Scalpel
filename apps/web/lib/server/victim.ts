@@ -1,16 +1,39 @@
-import demo from "@/data/demo.json";
+/** The victim's own view of their complaint, worked out from the live record (the same one staff work on). */
 import type { User } from "@/lib/users";
+import type { Desk } from "./desk";
+import { model, W } from "./world";
+import { lossOf, returnSplit } from "./closing";
 
-export const steps = ["Complaint filed", "Money traced", "Hold placed", "Police review", "Refund ordered", "Money returned"] as const;
+/** The demo victim is a real complaint in CASE-001's world. */
+export const VICTIM_COMPLAINT = "C00012";
 
-export function victimStatus(user: User) {
-  const record = demo.victimStatus;
-  if (user.role !== "victim" || user.id !== "victim" || record.complaint !== "DSC1") return null;
-  const current = record.heldPaise > 0 ? 2 : record.tracedPaise > 0 ? 1 : 0;
-  const next = [
-    "The bank will check where your money went.",
-    "The bank will check whether it can place a hold.",
-    "The police will review your complaint.",
-  ][current];
-  return { ...record, current, next };
+export const steps = ["Complaint filed", "Money traced", "Money on hold", "Return ordered", "Money returned"] as const;
+
+const NEXT = [
+  "The bank is tracing where your money went.",
+  "The bank is deciding which accounts to hold, and a supervisor checks each hold.",
+  "Your money stays on hold. It comes back to you once a court (or, for small amounts, the police) orders its return.",
+  "The order is with the bank's supervisor. Once approved, the money is sent back to your account.",
+  "Money has been sent back to you. The bank closes the case once every hold is settled.",
+];
+
+export function victimStatus(user: User, d: Desk) {
+  if (user.role !== "victim") return null;
+  const m = model();
+  const cp = W.complaints.find((c) => c.id === VICTIM_COMPLAINT);
+  if (!cp) return null;
+  const c = m.cases.find((x) => x.complaints.some((y) => y.id === cp.id));
+  if (!c) return null;
+  const mine = (account: string, amount: number) => returnSplit(account, c.id, amount).find((l) => l.victim === cp.victim)?.amount ?? 0;
+  const traced = c.accounts.reduce((t, a) => t + (m.accounts.get(a)?.victimShares[cp.victim] ?? 0), 0);
+  const rows = d.holds.filter((h) => h.caseId === c.id);
+  const held = rows.filter((h) => h.hold.state === "ACTIVE").reduce((t, h) => t + mine(h.hold.account, h.hold.amount), 0);
+  const returned = rows.filter((h) => h.returned).reduce((t, h) => t + (h.returned!.split.find((l) => l.victim === cp.victim)?.amount ?? 0), 0);
+  const ordered = d.proposals.some((p) => p.caseId === c.id && p.kind === "RETURN" && p.status === "pending" && (p.split ?? []).some((l) => l.victim === cp.victim));
+  const current = returned > 0 ? 4 : ordered ? 3 : held > 0 ? 2 : d.trails.has(c.id) ? 1 : 0;
+  const v = m.victimById.get(cp.victim)!;
+  return {
+    complaint: cp.id, ack: cp.ack, name: v.name, reportedAt: cp.reportedAt, asOf: d.now, scamType: cp.scamType,
+    lost: lossOf(cp.id), traced, held, returned, current, next: NEXT[current]!, closed: d.closed.has(c.id),
+  };
 }

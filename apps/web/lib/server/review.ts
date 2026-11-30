@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { model, holderName, W } from "./world";
 import { statement, party } from "./bank";
 import type { Desk } from "./desk";
+import { inr } from "@/lib/format";
 
 export const REVIEW_CHECKS = ["path", "amount", "police", "impact"] as const;
 export type ReviewCheck = (typeof REVIEW_CHECKS)[number];
@@ -23,7 +24,37 @@ export interface HoldReview {
   police: { id: string; issuer: string; signed: boolean; magistrate: number | null; asked: string; receivedAt: number };
   impact: { balance: number; hold: number; left: number; before: string | null; monthly: number | null };
   sum: { hold: number; asked: number | null; officer: number | null };
+  /** Victims' money into this account, minus what moved on, equals what is still here. Whole rupees, so it adds up on screen. */
+  money: { ins: { id: string; at: number; from: string; amount: number; victims: number; running: number }[]; inTotal: number; outTotal: number; outCount: number; still: number };
   seed: string | null;
+}
+
+/** Round each figure to whole rupees so the shown parts add up to the shown total (largest remainder). */
+function rupees(parts: number[], total: number): number[] {
+  const want = Math.round(total / 100);
+  const base = parts.map((p) => Math.floor(p / 100));
+  let left = want - base.reduce((s, x) => s + x, 0);
+  const order = parts.map((p, i) => [p / 100 - Math.floor(p / 100), i] as const).sort((a, b) => b[0] - a[0]);
+  for (const [, i] of order) { if (left <= 0) break; base[i]! += 1; left -= 1; }
+  return base.map((x) => x * 100);
+}
+
+/** The arithmetic behind "victims' money here": every credit that carried it, and what left again. */
+export function moneyIn(account: string) {
+  const m = model();
+  const all = (t: Record<string, number>) => Object.values(t).reduce((s, x) => s + x, 0);
+  const ins = m.trace.flows.filter((f) => f.to === account && all(f.taint) > 0).sort((a, b) => a.at - b.at);
+  const outs = [...m.trace.flows, ...m.trace.exits].filter((f) => f.from === account && all(f.taint) > 0);
+  const inP = ins.reduce((s, f) => s + all(f.taint), 0);
+  const still = m.accounts.get(account)!.traced;
+  const shown = rupees(ins.map((f) => all(f.taint)), inP);
+  const inTotal = shown.reduce((s, x) => s + x, 0);
+  const stillR = Math.round(still / 100) * 100;
+  let run = 0;
+  return {
+    ins: ins.map((f, i) => { run += shown[i]!; const t = txById.get(f.txnId); return { id: f.txnId, at: f.at, from: party(f.from).name, amount: t?.amount ?? 0, victims: shown[i]!, running: run }; }),
+    inTotal, outTotal: inTotal - stillR, outCount: outs.length, still: stillR,
+  };
 }
 
 const txById = new Map(W.txns.map((t) => [t.id, t]));
@@ -90,6 +121,7 @@ export function holdReview(d: Desk, pid: string): HoldReview | null {
       asked: r.asksWholeAccount ? "the whole account" : fmt(r.amountRequested ?? 0), receivedAt: r.receivedAt },
     impact: { balance: v.balance, hold: p.amount, left: Math.max(0, v.balance - p.amount), before: before?.text ?? null, monthly: before?.monthly ?? null },
     sum: { hold: p.amount, asked: r.asksWholeAccount ? null : r.amountRequested ?? null, officer },
+    money: moneyIn(p.account),
     seed: p.seed ?? null,
   };
 }
@@ -102,7 +134,5 @@ export function spotAnswer(d: Desk, pid: string): number | null {
   return spotOf(pid, p.account, p.caseId, pins)?.expected ?? null;
 }
 
-function fmt(p: number) {
-  const r = Math.round(p / 100), s = String(r), l = s.slice(-3), rest = s.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
-  return `₹${rest ? `${rest},${l}` : l}`;
-}
+/** One rounding everywhere: the same as every other figure on the site. */
+const fmt = (p: number) => inr(p);

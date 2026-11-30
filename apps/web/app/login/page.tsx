@@ -4,7 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { loginAs } from "@/app/actions";
 import { USERS } from "@/lib/users";
 
-const ORGS = ["Bharat Demo Bank", "Telco-A", "Scalpel demo", "Complaint status"];
+const ORGS = ["Bharat Demo Bank", "Telco-A", "Scalpel demo", "Fraud victim"];
 
 export default async function Login({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
   const { denied } = await searchParams;

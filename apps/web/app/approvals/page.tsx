@@ -56,6 +56,7 @@ export default async function Approvals() {
         score: v.a.score ? `${Math.round(v.a.score.muleScore * 100)}/100: ${v.a.score.reasons.join(" · ")}` : null,
         officerChoice: null, reason: x?.reason ?? null, note: (x ? x.note : p.note) || null,
         review: p.kind === "HOLD" ? hideTrap(holdReview(d, p.pid)) : null, seed: Boolean(p.seed),
+        split: p.kind === "RETURN" ? (p.split ?? []).map((l) => ({ name: l.name, complaint: l.complaint, amount: inr(l.amount) })) : null, order: p.order ? p.order.ref : null,
         brief: p.kind === "HOLD" ? briefOf(p.pid) : null, saved: p.kind === "HOLD" ? savedOf(p.pid) : null, priya: p.kind === "HOLD" ? priyaOf(p.pid) : null,
       };
     }),
@@ -71,7 +72,7 @@ export default async function Approvals() {
           <ul className="mt-2 divide-y divide-[var(--line)] text-[14px]">
             {done.map((p) => (
               <li key={p.pid} className="flex flex-wrap justify-between gap-2 py-2">
-                <span>{p.kind === "HOLD" ? "Hold" : "Release"} {inr(p.amount)} on {holderName(m.accounts.get(p.account)!.a)}</span>
+                <span>{p.kind === "HOLD" ? "Hold" : p.kind === "RETURN" ? "Return to victims" : "Release"} {inr(p.amount)} on {holderName(m.accounts.get(p.account)!.a)}</span>
                 <span className={p.status === "approved" ? "text-[var(--good)]" : "text-[var(--bad)]"}>{p.status} {ago(p.decidedAt!, d.now)}</span>
               </li>
             ))}

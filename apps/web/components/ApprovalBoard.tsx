@@ -11,16 +11,17 @@ import type { HoldReview as Review } from "@/lib/server/review";
 import type { BriefCheck } from "@/lib/server/coworker";
 
 export interface ApprovalItem {
-  key: string; kind: "HOLD" | "RELEASE" | "OVERRULE";
+  key: string; kind: "HOLD" | "RELEASE" | "RETURN" | "OVERRULE";
   name: string; account: string; caseId: string; amount: number | null; amountText: string | null;
   by: string; ago: string; mine: boolean;
   agreed: boolean | null; aiText: string | null; clash: string | null;
   traced: string; withinTraced: boolean | null; rules: string | null; score: string | null;
   officerChoice: string | null; reason: string | null; note: string | null;
+  split?: { name: string; complaint: string; amount: string }[] | null; order?: string | null;
   pid?: string; did?: string; review?: Review | null; seed?: boolean; brief?: BriefCheck[] | null; saved?: SavedReview | null; priya?: PriyaWork | null;
 }
 
-const KIND: Record<ApprovalItem["kind"], string> = { HOLD: "Hold", RELEASE: "Release", OVERRULE: "Overrule" };
+const KIND: Record<ApprovalItem["kind"], string> = { HOLD: "Hold", RELEASE: "Release", RETURN: "Return to victims", OVERRULE: "Overrule" };
 
 export function ApprovalBoard({ items }: { items: ApprovalItem[] }) {
   const [open, setOpen] = useState<string | null>(items[0]?.key ?? null);
@@ -80,6 +81,16 @@ export function ApprovalBoard({ items }: { items: ApprovalItem[] }) {
             {cur.score && !cur.review && <Row k="Mule score">{cur.score}</Row>}
             {cur.rules && !cur.review && <Row k="Rules">{cur.rules}</Row>}
           </dl>
+          {cur.kind === "RETURN" && cur.split && (
+            <div className="mt-4 rounded-xl border border-[var(--line)] p-3" data-testid="return-split">
+              <p className="text-[13.5px]"><b>Order:</b> {cur.order}</p>
+              <p className="mt-2 label">Scalpel&apos;s split, by each victim&apos;s money still in the account</p>
+              <ul className="mt-1 divide-y divide-[var(--line)] text-[13.5px]">
+                {cur.split.map((l) => <li key={l.complaint} className="flex justify-between gap-3 py-1"><span>{l.name} <span className="mono text-[12px] muted">{l.complaint}</span></span><span className="money">{l.amount}</span></li>)}
+              </ul>
+              <p className="mt-2 text-[12.5px] muted">Check the order covers this account and amount before you approve. The holder is told when it is done.</p>
+            </div>
+          )}
           {cur.clash && !cur.review && <p className="mt-4 rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13.5px] text-[var(--warn)]"><b>Evidence clashes:</b> {cur.clash}</p>}
 
           <div className="mt-5 border-t border-[var(--line)] pt-4">

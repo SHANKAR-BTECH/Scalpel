@@ -935,3 +935,27 @@ describe("Scalpel as co-worker: Vikram", () => {
     expect((await desk()).proposals.find((x) => x.pid === clean.pid)!.status).toBe("approved");
   });
 });
+
+describe("magistrate rule matches /legal", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("the clean seed was reported in time; any request with no proof after 24 hours is flagged in the brief", async () => {
+    await resetDemo(asha, { seeds: true });
+    let d = await desk();
+    const seeds = d.proposals.filter((p) => p.seed && p.status === "pending");
+    const clean = seeds.find((p) => p.seed === "clean")!;
+    expect(model().accounts.get(clean.account)!.request.magistrateIntimatedAt).toBeTruthy();
+    const late = seeds.find((p) => !model().accounts.get(p.account)!.request.magistrateIntimatedAt);
+    expect(late).toBeTruthy();
+    if (!late) return;
+    expect(briefFor(d, late.pid)!.checks.find((c) => c.key === "police")!.fact).toMatch(/not yet, due by/);
+    await moveClock(asha, 1);
+    await moveClock(asha, 1);
+    d = await desk();
+    const b = briefFor(d, late.pid)!;
+    const police = b.checks.find((c) => c.key === "police")!;
+    expect(police.pass).toBe(false);
+    expect(police.fact).toMatch(/24 hours have passed/);
+    expect(b.rec.usable).toBe(false);
+    expect(briefFor(d, clean.pid)!.checks.find((c) => c.key === "police")!.pass).toBe(true);
+  });
+});

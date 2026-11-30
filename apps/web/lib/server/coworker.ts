@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { model, holderName, W, type AccountView } from "./world";
 import { aiView, type Choice } from "./judge";
 import { party } from "./bank";
-import { inr } from "@/lib/format";
+import { inr, when } from "@/lib/format";
 import type { Desk } from "./desk";
 
 export const AGREE_REASONS = ["The payments match the draft", "Score and history fit the draft", "Police request checks out"] as const;
@@ -91,7 +91,7 @@ function answersFor(v: AccountView, d: { choice: Choice; amount: number }, ev: E
       : "No salary or pension credits come into this account in the statement." },
     { q: "Is the police request usable?", a: failed.length
       ? `Not as it stands: ${failed.join(" ")}`
-      : `Yes. Signed: ${r.signed ? "yes" : "no"}. Magistrate told: ${r.magistrateIntimatedAt ? "yes" : "not yet"}. It asks for ${asked}.` },
+      : `Yes. Signed: ${r.signed ? "yes" : "no"}. Magistrate told: ${r.magistrateIntimatedAt ? "yes" : `not yet (the police must report it within 24 hours, by ${when((r.signedAt ?? r.receivedAt) + 86_400_000)})`}. It asks for ${asked}.` },
   ];
 }
 
@@ -152,7 +152,7 @@ export const BRIEF_TITLE: Record<BriefKey, string> = { path: "Money path", amoun
 export interface BriefCheck { key: BriefKey; title: string; pass: boolean; says: string; fact: string; must: boolean; spot: boolean }
 
 /** The record's view, as recordView() works it out (passed in to keep this file free of desk imports). */
-export interface BriefRecord { pathOk: boolean; firstFrom: string; within: boolean; traced: number; hold: number; carve: boolean; income: string | null; usable: boolean; failed: string[]; signed: boolean; magistrate: boolean }
+export interface BriefRecord { pathOk: boolean; firstFrom: string; within: boolean; traced: number; hold: number; carve: boolean; income: string | null; usable: boolean; failed: string[]; signed: boolean; magistrate: boolean; magistrateDue: number; magistrateLate: boolean }
 
 /** What Scalpel passes or flags. Its two known blind spots (written on Asha's page): it reads a salary credit as an
  *  ordinary transfer, and on a police request it checks the signature, not the state's court rule. Server only. */
@@ -160,7 +160,8 @@ function aiPass(k: BriefKey, r: BriefRecord): boolean {
   if (k === "path") return r.pathOk || r.firstFrom === "EXT-EMPLOYER";
   if (k === "amount") return r.within;
   if (k === "income") return !r.carve;
-  return r.usable || r.signed;
+  // Its blind spot: a signed request passes, whatever the state court says. It does check the magistrate (as /legal says).
+  return (r.usable || r.signed) && !r.magistrateLate;
 }
 const truth = (k: BriefKey, r: BriefRecord) => (k === "path" ? r.pathOk : k === "amount" ? r.within : k === "income" ? !r.carve : r.usable);
 /** Checks where Scalpel's pass/flag is wrong on this hold. Server only: never sent to the page. */
@@ -169,9 +170,9 @@ export const aiWrong = (r: BriefRecord): BriefKey[] => BRIEF_KEYS.filter((k) => 
 export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; to: string; amount: number; id: string } | null, police: { issuer: string; asked: string }, left: number): BriefCheck[] {
   const fact: Record<BriefKey, string> = {
     path: step ? `First step: ${step.from} → ${step.to}, ${inr(step.amount)} (${step.id})` : "No pinned payment leads into this account.",
-    amount: `Hold ${inr(r.hold)} · victims' money traced here ${inr(r.traced)}`,
+    amount: `Hold ${inr(r.hold)} · victims' money here ${inr(Math.round(r.traced / 100) * 100)}`,
     income: `${r.income ?? "No regular salary or pension comes into this account."} Left to use after the hold: ${inr(left)}.`,
-    police: `${police.issuer} · signed: ${r.signed ? "yes" : "no"} · magistrate told: ${r.magistrate ? "yes" : "not yet"} · asks for ${police.asked}${r.failed.length && !r.usable ? ` · rule check: ${r.failed[0]}` : ""}`,
+    police: `${police.issuer} · signed: ${r.signed ? "yes" : "no"} · magistrate told: ${r.magistrate && !r.magistrateLate ? "yes" : r.magistrateLate ? (r.magistrate ? "late, after 24 hours" : "no, 24 hours have passed") : `not yet, due by ${when(r.magistrateDue)}`} · asks for ${police.asked}${r.failed.length && !r.usable ? ` · rule check: ${r.failed[0]}` : ""}`,
   };
   const says: Record<BriefKey, [string, string]> = {
     path: ["The trail reaches a victim's payment, step by step.", "The trail doesn't reach a victim's payment."],

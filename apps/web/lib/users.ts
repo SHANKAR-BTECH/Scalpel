@@ -12,7 +12,7 @@ export const USERS: User[] = [
     can: ["Checks that holds match the traced money", "Downloads the evidence file for any case", "Proves nothing was edited later"] },
   { id: "imran", name: "Imran Shaikh", role: "telco", org: "Telco-A", title: "Telecom fraud analyst", home: "/telco",
     can: ["Finds the phone behind many cases (SIM boxes, shared handsets)", "Blocks handsets, SIMs and routes", "Refuses to block spoofed or protected numbers"] },
-  { id: "victim", name: "Victim", role: "victim", org: "Complaint status", title: "Fraud victim", home: "/victim",
+  { id: "victim", name: "Geeta Bose", role: "victim", org: "Fraud victim", title: "Complaint C00012, Kanpur", home: "/victim",
     can: ["See the progress of your complaint"] },
   { id: "asha", name: "Asha Kulkarni", role: "admin", org: "Scalpel demo", title: "Demo admin", home: "/admin",
     can: ["Resets the demo", "Moves the clock forward to show deadlines", "Sees whether the shared database is connected"] },

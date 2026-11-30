@@ -66,6 +66,12 @@ export async function decideAction(_: Result | null, f: FormData) {
 export async function proposeReleaseAction(_: Result | null, f: FormData) {
   return run(async () => D.proposeRelease(await me(), str(f, "hold"), str(f, "note")));
 }
+export async function proposeReturnAction(_: Result | null, f: FormData) {
+  return run(async () => D.proposeReturn(await me(), str(f, "hold"), str(f, "order"), str(f, "ref")));
+}
+export async function closeCaseAction(_: Result | null, f: FormData) {
+  return run(async () => D.closeCase(await me(), str(f, "case")));
+}
 export async function grievanceAction(_: Result | null, f: FormData) {
   return run(async () => D.uploadGrievance(await me(), str(f, "hold")));
 }

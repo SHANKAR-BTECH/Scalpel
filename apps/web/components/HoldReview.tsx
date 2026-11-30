@@ -144,6 +144,22 @@ function StatementView({ r }: { r: Review }) {
         <div><dt className="label">Officer&apos;s figure</dt><dd className="money text-[16px]">{r.sum.officer === null ? "none written" : inr(r.sum.officer)}</dd></div>
         <div><dt className="label">Police asked</dt><dd className="money text-[16px]">{r.sum.asked === null ? "Whole a/c" : inr(r.sum.asked)}</dd></div>
       </dl>
+      <div className="rounded-xl border border-[var(--line)] p-3" data-testid="money-sum">
+        <p className="label">How the victims&apos; money here adds up</p>
+        <table className="mt-1 w-full text-[12.5px]">
+          <thead><tr className="muted"><th className="text-left font-normal">Credit</th><th className="text-right font-normal">Payment</th><th className="text-right font-normal">Victims&apos; money in it</th><th className="text-right font-normal">Running total</th></tr></thead>
+          <tbody>
+            {r.money.ins.map((x) => (
+              <tr key={x.id} data-testid="money-in"><td>{x.from} <span className="mono muted">{x.id}</span></td><td className="money text-right">{inr(x.amount)}</td><td className="money text-right">{inr(x.victims)}</td><td className="money text-right">{inr(x.running)}</td></tr>
+            ))}
+            <tr className="border-t border-[var(--line)]"><td colSpan={3}>Moved on again ({r.money.outCount} {r.money.outCount === 1 ? "payment" : "payments"} out)</td><td className="money text-right" data-testid="money-out">− {inr(r.money.outTotal)}</td></tr>
+            <tr className="font-semibold"><td colSpan={3}>Still here</td><td className="money text-right" data-testid="money-still">{inr(r.money.still)}</td></tr>
+          </tbody>
+        </table>
+        <p className={`mt-1 text-[12.5px] ${r.sum.hold <= r.money.still + 100 ? "text-[var(--good)]" : "text-[var(--bad)]"}`} data-testid="money-vs-hold">
+          Hold {inr(r.sum.hold)} {r.sum.hold <= r.money.still + 100 ? "is within" : "is more than"} the {inr(r.money.still)} still here.
+        </p>
+      </div>
       {r.rows.length > 0 ? (
         <div className="max-h-[300px] overflow-auto">
           <table className="table w-full min-w-[600px] text-[12.5px]" data-testid="review-rows">

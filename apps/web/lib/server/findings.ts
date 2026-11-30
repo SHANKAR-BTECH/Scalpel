@@ -3,7 +3,8 @@
  * locks them on the server; only then does the rule-based assistant compare them with the record, and it names only
  * where the two disagree. It never tells him what to decide.
  */
-import { model, W } from "./world";
+import { model, policyNow, W } from "./world";
+const magistrateHours = () => policyNow(W.now).requisition.magistrate_intimation_hours;
 import type { Desk } from "./desk";
 
 export type PathVerdict = "reaches" | "broken";
@@ -36,7 +37,9 @@ export function cleanFindings(raw: Record<string, unknown>, steps: string[]): Fi
 /** His findings say the hold has a problem somewhere. */
 export const findsProblem = (f: Findings) => f.path === "broken" || f.amount === "too-much" || f.carveOut || f.police === "not-usable";
 
-export interface RecordView { pathOk: boolean; firstFrom: string; within: boolean; traced: number; hold: number; carve: boolean; income: string | null; usable: boolean; failed: string[]; signed: boolean; magistrate: boolean }
+export interface RecordView { pathOk: boolean; firstFrom: string; within: boolean; traced: number; hold: number; carve: boolean; income: string | null; usable: boolean; failed: string[]; signed: boolean; magistrate: boolean;
+  /** When the police had to tell the magistrate by (24 hours after signing), and whether that has passed with no proof. */
+  magistrateDue: number; magistrateLate: boolean }
 
 /** What the record holds for this proposal, worked out on the server. */
 export function recordView(d: Desk, pid: string, path: { from: string; kind: string }[]): RecordView | null {
@@ -49,10 +52,17 @@ export function recordView(d: Desk, pid: string, path: { from: string; kind: str
   const salary = W.txns.some((t) => t.to === p.account && t.from === "EXT-EMPLOYER");
   const income = before?.kind === "pension" ? before.text : salary ? "Salary credits from an employer come into this account." : null;
   const within = p.amount <= v.traced + 100;
+  // s.106(3) BNSS: the police report a seizure to the magistrate forthwith (the policy allows 24 hours). The world's
+  // rule check ran when the request arrived; the demo clock moves on, so look again now.
+  const rq = v.request;
+  const magistrateDue = (rq.signedAt ?? rq.receivedAt) + magistrateHours() * 3_600_000;
+  const magistrateLate = rq.magistrateIntimatedAt ? rq.magistrateIntimatedAt > magistrateDue : d.now > magistrateDue;
+  const failed = v.gate.checks.filter((c) => !c.ok).map((c) => c.note);
+  if (magistrateLate) failed.unshift(rq.magistrateIntimatedAt ? "The magistrate was told more than 24 hours after the seizure (s.106(3) BNSS: report forthwith)" : "No proof the magistrate was told within 24 hours (s.106(3) BNSS: report forthwith)");
   return {
     pathOk, firstFrom: first?.from ?? "", within, traced: v.traced, hold: p.amount, carve: Boolean(income) && !within, income,
-    usable: v.gate.decision !== "ROUTE" && v.gate.decision !== "DENY", failed: v.gate.checks.filter((c) => !c.ok).map((c) => c.note),
-    signed: v.request.signed, magistrate: Boolean(v.request.magistrateIntimatedAt),
+    usable: v.gate.decision !== "ROUTE" && v.gate.decision !== "DENY" && !magistrateLate, failed,
+    signed: v.request.signed, magistrate: Boolean(v.request.magistrateIntimatedAt), magistrateDue, magistrateLate,
   };
 }
 

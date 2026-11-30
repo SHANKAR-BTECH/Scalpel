@@ -3,7 +3,8 @@ import { requireUser } from "@/lib/server/auth";
 import { desk, type HoldRow } from "@/lib/server/desk";
 import { model, holderName } from "@/lib/server/world";
 import { ActForm } from "@/components/ActForm";
-import { grievanceAction, proposeReleaseAction } from "@/app/actions";
+import { grievanceAction, proposeReleaseAction, proposeReturnAction } from "@/app/actions";
+import { ORDER_KINDS } from "@/lib/server/closing";
 import { day, inDays, inr } from "@/lib/format";
 import { Paperclip } from "lucide-react";
 
@@ -50,11 +51,22 @@ export default async function Holds() {
                   <td className="money">{inr(r.hold.amount)}</td>
                   <td>{day(r.hold.events[0]!.at)}</td>
                   <td className="max-w-[260px] text-[13px]">{r.reply ? <>&ldquo;{r.reply.text.slice(0, 90)}{r.reply.text.length > 90 ? "…" : ""}&rdquo;{r.reply.fileName && <span className="mt-0.5 flex items-center gap-1 muted"><Paperclip size={13} aria-hidden /> {r.reply.fileName}</span>}{r.grmUploaded && <span className="chip chip-good mt-1">Sent to police</span>}</> : <span className="muted">None yet</span>}</td>
-                  <td>{r.hold.state === "RELEASED" ? <span className="chip chip-grey">Released</span> : nc ? <><span className={`chip ${STATE[nc.state]!.cls}`}>{STATE[nc.state]!.label}</span><span className="mt-1 block text-[12.5px]">{nc.clock.label}</span><span className="text-[12px] muted">{day(nc.dueAt!)} ({inDays(nc.dueAt!, d.now)})</span></> : <span className="muted">—</span>}</td>
+                  <td>{r.returned ? <span className="chip chip-good" data-testid="returned-chip">Returned to {r.returned.split.length} victims</span> : r.hold.state === "RELEASED" ? <span className="chip chip-grey">Released</span> : nc ? <><span className={`chip ${STATE[nc.state]!.cls}`}>{STATE[nc.state]!.label}</span><span className="mt-1 block text-[12.5px]">{nc.clock.label}</span><span className="text-[12px] muted">{day(nc.dueAt!)} ({inDays(nc.dueAt!, d.now)})</span></> : <span className="muted">—</span>}</td>
                   <td className="space-y-2">
                     {u.role === "officer" && r.hold.state === "ACTIVE" && r.reply && !r.grmUploaded && <ActForm action={grievanceAction} hidden={{ hold: r.hold.id }} label="Send explanation to police" size="sm" testid="grm" />}
                     {u.role === "officer" && r.hold.state === "ACTIVE" && !pending && <ActForm action={proposeReleaseAction} hidden={{ hold: r.hold.id, note: "Explanation checked" }} label="Propose release" variant="ghost" size="sm" testid="propose-release" />}
-                    {pending && <span className="chip chip-warn">Release waiting approval</span>}
+                    {u.role === "officer" && r.hold.state === "ACTIVE" && !pending && (
+                      <details className="text-[13px]" data-testid="return-box">
+                        <summary className="cursor-pointer link">Return to victims…</summary>
+                        <ActForm action={proposeReturnAction} hidden={{ hold: r.hold.id }} label="Propose return" size="sm" testid="propose-return" className="mt-2 grid gap-2">
+                          <select name="order" className="input py-1.5" data-testid="return-order" defaultValue="COURT">
+                            {Object.entries(ORDER_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                          </select>
+                          <input name="ref" placeholder="Order reference, e.g. CMM/123/2026" className="input py-1.5" data-testid="return-ref" />
+                        </ActForm>
+                      </details>
+                    )}
+                    {pending && <span className="chip chip-warn">{pending.kind === "RETURN" ? "Return" : "Release"} waiting approval</span>}
                   </td>
                 </tr>
               );

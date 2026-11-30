@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { fairnessReport, verifyChain } from "@scalpel/engine";
 import { requireUser } from "@/lib/server/auth";
-import { desk } from "@/lib/server/desk";
+import { desk, closeBlockers } from "@/lib/server/desk";
 import { headline, model, policyNow } from "@/lib/server/world";
 import { inr, pct, ago } from "@/lib/format";
 import { ActForm } from "@/components/ActForm";
-import { tamperAction } from "@/app/actions";
+import { tamperAction, closeCaseAction } from "@/app/actions";
 import { CHOICE_LABEL, REASONS } from "@/lib/server/judge";
 import { holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
@@ -57,6 +57,30 @@ export default async function Assure() {
           })}
         </ul>
       </section>
+
+      {m.cases.some((c) => d.holds.some((h) => h.caseId === c.id)) && (
+        <section className="mt-6 card p-4" data-testid="closing">
+          <h2>Closing cases</h2>
+          <p className="mt-1 text-[13.5px] muted">A case ends when every hold is returned to victims (on an order) or released to the holder. Sign it closed and the totals go into the record.</p>
+          <ul className="mt-3 divide-y divide-[var(--line)] text-[13.5px]">
+            {m.cases.filter((c) => d.holds.some((h) => h.caseId === c.id)).map((c) => {
+              const rows = d.holds.filter((h) => h.caseId === c.id);
+              const back = rows.filter((h) => h.returned).reduce((t, h) => t + h.hold.amount, 0);
+              const live = rows.filter((h) => h.hold.state === "ACTIVE").reduce((t, h) => t + h.hold.amount, 0);
+              const done = d.closed.get(c.id);
+              const block = closeBlockers(d, c.id);
+              return (
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-2" data-testid="close-row" data-case={c.id}>
+                  <span><span className="mono">{c.id}</span> <span className="muted">· {rows.length} {rows.length === 1 ? "hold" : "holds"} · {inr(back)} back to victims · {inr(live)} still held</span></span>
+                  {done ? <span className="chip chip-good" data-testid="closed-chip">Signed closed by {userById(done.by)?.name ?? done.by}</span>
+                    : block.length ? <span className="text-[12.5px] muted">{block[0]}</span>
+                    : <ActForm action={closeCaseAction} hidden={{ case: c.id }} label="Sign the case closed" size="sm" testid="close-case" />}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       <section className="mt-6 card p-4" data-testid="ledger">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

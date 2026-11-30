@@ -27,6 +27,7 @@ import { sisters, protectedReason, shopAbuse, shopDocCount, blast } from "./telc
 import { caseProof, pickAnswer, MATCH } from "./proof";
 import { draftPlan, AGREE_REASONS, blindSpot as draftWrong, vikramBrief, aiWrong, BRIEF_KEYS, type BriefKey } from "./coworker";
 import { norm as tnorm } from "./telcodata";
+import { returnSplit, ORDER_KINDS, POLICE_RESTORE_BELOW, type OrderKind, type SplitLine } from "./closing";
 const REVIEW_LABEL: Record<string, string> = { path: "money path", amount: "amount", police: "police request", impact: "holder impact" };
 import type { TrailPin, TrailHolds } from "@/lib/trail";
 
@@ -38,7 +39,8 @@ export async function demoNow(s?: Store): Promise<number> {
 }
 
 export interface Proposal {
-  pid: string; kind: "HOLD" | "RELEASE"; account: string; caseId: string; amount: number; holdId?: string; note: string;
+  pid: string; kind: "HOLD" | "RELEASE" | "RETURN"; account: string; caseId: string; amount: number; holdId?: string; note: string;
+  order?: { kind: OrderKind; ref: string } | null; split?: SplitLine[];
   by: string; at: number; status: "pending" | "approved" | "rejected"; decidedBy?: string; decidedAt?: number; decisionNote?: string;
   review?: { checks: string[]; spot: { typed: number | null; expected: number; ok: boolean | null } | null; seconds: number; code: string | null;
     findings?: Findings; revisedAfter?: number; against?: boolean; recordProblem?: boolean };
@@ -47,7 +49,9 @@ export interface Proposal {
 }
 /** Vikram's locked findings on a hold: the latest lock, and how many times he changed them after the assistant spoke. */
 export interface LockedFindings { pid: string; by: string; at: number; findings: Findings; version: number; revisedAfter: number; answers: Record<string, { verdict: string; note: string }>; aiWrong: string[]; caught: string[] }
-export interface HoldRow { hold: Hold; ref: string; caseId: string; requestId: string; clocks: ClockView[]; reply?: { text: string; fileName: string; at: number }; grmUploaded: boolean; placedBy: string; approvedBy: string }
+export interface HoldRow { hold: Hold; ref: string; caseId: string; requestId: string; clocks: ClockView[]; reply?: { text: string; fileName: string; at: number }; grmUploaded: boolean; placedBy: string; approvedBy: string;
+  returned?: { at: number; by: string; order: { kind: OrderKind; ref: string }; split: SplitLine[] } }
+export interface CaseClosed { caseId: string; by: string; at: number; returned: number; released: number; holds: number; hash: string }
 export interface TelcoAsk { aid: string; caseId: string; kind: "IMEI" | "MSISDN" | "ROUTE"; value: string; note: string; by: string; at: number; done?: TelcoAction }
 export interface TelcoAction { kind: "IMEI" | "MSISDN" | "ROUTE"; value: string; outcome: "BLOCKED" | "REFUSED"; reasons: string[]; by: string; at: number; aid?: string }
 export interface SimCheck { msisdn: string; swappedHoursAgo: number | null; at: number; by: string }
@@ -123,6 +127,7 @@ export interface Desk {
   proposals: Proposal[]; holds: HoldRow[]; asks: TelcoAsk[]; actions: TelcoAction[]; checks: SimCheck[];
   holdByAccount: Map<string, HoldRow>; pendingByAccount: Map<string, Proposal>;
   findings: Map<string, LockedFindings>; seedRotation: number | null;
+  closed: Map<string, CaseClosed>;
 }
 
 export const holdRef = (seq: number) => `H-${((48211 + seq * 7919) % 90000) + 10000}`;
@@ -151,6 +156,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const returnByItem = new Map<string, ReturnDecision>();
   const drafts = new Map<string, SignedDraft>();
   const trails = new Map<string, SavedTrail>();
+  const closed = new Map<string, CaseClosed>();
   const ev = (row: HoldRow, type: HoldEvent, e: AuditEntry, note?: string) => {
     row.hold = applyEvent(row.hold, { type, at: e.at, by: e.actor, note }, policyNow(row.hold.events[0]!.at));
   };
@@ -159,7 +165,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
     const p = e.payload as Record<string, any>;
     switch (e.type) {
       case "PROPOSE":
-        proposals.set(p.pid, { pid: p.pid, kind: p.kind, account: p.account, caseId: e.caseId, amount: p.amount, holdId: p.holdId, note: p.note ?? "", by: e.actor, at: e.at, status: "pending", seed: p.seed ?? null });
+        proposals.set(p.pid, { pid: p.pid, kind: p.kind, account: p.account, caseId: e.caseId, amount: p.amount, holdId: p.holdId, note: p.note ?? "", by: e.actor, at: e.at, status: "pending", seed: p.seed ?? null, order: p.order ?? null, split: p.split ?? undefined });
         break;
       case "REVIEW_FINDINGS": {
         const prev = findings.get(p.pid);
@@ -206,6 +212,16 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         if (e.type === "GRM_UPLOADED") row.grmUploaded = true;
         break;
       }
+      case "RETURNED": {
+        const row = holds.get(p.holdId);
+        if (!row || row.hold.state === "RELEASED") break;
+        ev(row, "RELEASED", e, "Returned to the victims");
+        row.returned = { at: e.at, by: e.actor, order: p.order, split: p.split ?? [] };
+        break;
+      }
+      case "CASE_CLOSED":
+        closed.set(e.caseId, { caseId: e.caseId, by: e.actor, at: e.at, returned: p.returned ?? 0, released: p.released ?? 0, holds: p.holds ?? 0, hash: e.hash });
+        break;
       case "REPLY_RECEIVED": {
         const row = holds.get(p.holdId);
         if (!row || row.hold.state === "RELEASED") break;
@@ -291,7 +307,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const linkOf = new Map(links.filter((l) => l.ok).map((l) => [l.alert, l] as const));
   const trailOfAccount = new Map<string, SavedTrail>();
   for (const t of trails.values()) for (const a of t.reached) if (!trailOfAccount.has(a)) trailOfAccount.set(a, t);
-  return { now, chain, telco, telcoByAlert, fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation };
+  return { now, chain, telco, telcoByAlert, fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed };
 }
 
 /** Read once per page render: the header and the page share it instead of each asking the database. */
@@ -399,6 +415,57 @@ export async function proposeRelease(u: User, holdId: string, note: string): Pro
   return { message: `Release of ${row.ref} sent to the supervisor.` };
 }
 
+/** Priya asks to send held money back to the victims. It needs an order; Scalpel drafts the split, Vikram approves. */
+export async function proposeReturn(u: User, holdId: string, orderKind: string, orderRef: string): Promise<ActionResult> {
+  must(u.role === "officer", "Only the fraud officer proposes a return.");
+  must(orderKind in ORDER_KINDS, "Pick the order you have.");
+  const ref = orderRef.trim();
+  must(ref.length >= 4, "Type the order's reference number.");
+  const s = await store();
+  const now = await demoNow(s);
+  const row = fold(await s.chain(), now).holds.find((h) => h.hold.id === holdId);
+  must(row && row.hold.state === "ACTIVE", "This hold is not active.");
+  must(orderKind !== "POLICE" || row.hold.amount < POLICE_RESTORE_BELOW, "From ₹50,000 up, the money goes back only on a court order.");
+  const split = returnSplit(row.hold.account, row.caseId, row.hold.amount);
+  must(split.length > 0, "No victim's money is traced in this account, so there is nobody to return it to.");
+  const label = holderName(model().accounts.get(row.hold.account)!.a);
+  await s.append([{ at: now, actor: u.id, type: "PROPOSE", caseId: row.caseId, payload: { pid: id("P"), kind: "RETURN", account: row.hold.account, amount: row.hold.amount, holdId, note: `${ORDER_KINDS[orderKind as OrderKind]}: ${ref}`, order: { kind: orderKind, ref }, split: split as unknown as Json } }], (c) => {
+    must(!fold(c, now).pendingByAccount.has(row.hold.account), "A proposal for this account is already waiting.");
+  });
+  await s.notify([{ at: now, to: "vikram", text: `${u.name} proposed returning ${formatINR(row.hold.amount)} from ${label} to ${split.length} victims (${row.ref})`, link: "/approvals" }]);
+  return { message: `Return of ${row.ref} sent to the supervisor, split between ${split.length} victims.` };
+}
+
+/** What still stops a case from closing; empty when Meera can sign it closed. */
+export function closeBlockers(d: Desk, caseId: string): string[] {
+  const rows = d.holds.filter((h) => h.caseId === caseId);
+  const out: string[] = [];
+  if (!rows.length) out.push("No hold was ever placed on this case.");
+  const live = rows.filter((h) => h.hold.state === "ACTIVE").length;
+  if (live) out.push(`${live} ${live === 1 ? "hold is" : "holds are"} still active: return or release ${live === 1 ? "it" : "them"} first.`);
+  const waiting = d.proposals.filter((p) => p.caseId === caseId && p.status === "pending").length;
+  if (waiting) out.push(`${waiting} ${waiting === 1 ? "proposal is" : "proposals are"} still waiting for the supervisor.`);
+  if (d.closed.has(caseId)) out.push("Already signed closed.");
+  return out;
+}
+
+/** Meera signs a case closed: every hold is returned or released, and the totals go into the record. */
+export async function closeCase(u: User, caseId: string): Promise<ActionResult> {
+  must(u.role === "auditor", "Only compliance signs a case closed.");
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  const block = closeBlockers(d, caseId);
+  must(!block.length, block[0] ?? "");
+  const rows = d.holds.filter((h) => h.caseId === caseId);
+  const returned = rows.filter((h) => h.returned).reduce((t, h) => t + h.hold.amount, 0);
+  const released = rows.filter((h) => !h.returned).reduce((t, h) => t + h.hold.amount, 0);
+  await s.append([{ at: now, actor: u.id, type: "CASE_CLOSED", caseId, payload: { returned, released, holds: rows.length } }],
+    (c) => must(!fold(c, now).closed.has(caseId), "Already signed closed."));
+  await s.notify([{ at: now, to: "priya", text: `${u.name} signed ${caseId} closed: ${formatINR(returned)} back to victims.`, link: `/case/${caseId}` }]);
+  return { message: `${caseId} signed closed: ${formatINR(returned)} returned to victims, ${formatINR(released)} released to holders.` };
+}
+
 export interface ReviewInput { checks: string[]; spot: number | null; seconds: number; code: string }
 
 export async function decide(u: User, pid: string, approved: boolean, note: string, review: ReviewInput = { checks: [], spot: null, seconds: 0, code: "" }): Promise<ActionResult> {
@@ -445,6 +512,13 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
     notes.push({ to: pre.by, text: `${u.name} approved your hold of ${formatINR(pre.amount)} on ${holderName(v.a)}. Hold ${ref} placed and the holder told.`, link: `/case/${pre.caseId}` });
     notes.push({ to: "meera", text: `New hold ${ref}: ${formatINR(pre.amount)} on ${holderName(v.a)}`, link: "/assure" });
     msg = `Approved. Hold ${ref} placed and the account holder notified.`;
+  } else if (approved && pre.kind === "RETURN") {
+    drafts.push({ at: now, actor: u.id, type: "RETURNED", caseId: pre.caseId, payload: { holdId: pre.holdId!, order: pre.order as unknown as Json, split: (pre.split ?? []) as unknown as Json } });
+    const row = fold(chain, now).holds.find((h) => h.hold.id === pre.holdId);
+    if (row) notes.push({ to: `holder:${row.ref}`, text: `Bharat Demo Bank: on ${pre.order?.ref ?? "an order"}, ${formatINR(pre.amount)} held under ${row.ref} has been returned to the fraud victims. The hold is closed.`, link: "/portal/status" });
+    notes.push({ to: pre.by, text: `${u.name} approved returning ${formatINR(pre.amount)} from ${holderName(v.a)} to ${pre.split?.length ?? 0} victims.`, link: "/holds" });
+    notes.push({ to: "meera", text: `${formatINR(pre.amount)} returned to victims on ${pre.caseId}`, link: "/assure" });
+    msg = `Approved. ${formatINR(pre.amount)} returned to ${pre.split?.length ?? 0} victims.`;
   } else if (approved && pre.kind === "RELEASE") {
     drafts.push({ at: now, actor: u.id, type: "RELEASED", caseId: pre.caseId, payload: { holdId: pre.holdId!, note: pre.note } });
     const row = fold(chain, now).holds.find((h) => h.hold.id === pre.holdId);
@@ -452,7 +526,7 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
     notes.push({ to: pre.by, text: `${u.name} approved the release on ${holderName(v.a)}.`, link: "/holds" });
     msg = "Approved. Hold released and the holder told.";
   } else {
-    notes.push({ to: pre.by, text: `${u.name} sent back your ${pre.kind === "HOLD" ? "hold" : "release"} on ${holderName(v.a)}${why ? `: "${why}"` : ""}`, link: `/case/${pre.caseId}` });
+    notes.push({ to: pre.by, text: `${u.name} sent back your ${pre.kind === "HOLD" ? "hold" : pre.kind === "RETURN" ? "return to victims" : "release"} on ${holderName(v.a)}${why ? `: "${why}"` : ""}`, link: `/case/${pre.caseId}` });
     msg = "Sent back. The officer has been told.";
   }
   await s.append(drafts, (c) => {
@@ -962,13 +1036,15 @@ export function seedPlan(): { trap: Trap; account: string; caseId: string; amoun
   const salaryIn = (a: string) => W.txns.find((t) => t.to === a && t.from === "EXT-EMPLOYER");
   const pension = (v: AccountView) => (v.a as typeof v.a & { before?: { kind: string } }).before?.kind === "pension";
   const usable = (v: AccountView) => v.gate.decision !== "ROUTE" && v.gate.decision !== "DENY";
+  // The clean seed is clean all the way: the magistrate was told within 24 hours, so moving the clock can't spoil it.
+  const toldInTime = (v: AccountView) => Boolean(v.request.magistrateIntimatedAt) && v.request.magistrateIntimatedAt! <= (v.request.signedAt ?? v.request.receivedAt) + 86_400_000;
   const asked = (v: AccountView) => v.request.asksWholeAccount ? v.balance : Math.min(v.balance, v.request.amountRequested ?? 0);
   const casePins = seedCasePins;
   const tests: Record<Trap, (v: AccountView) => boolean> = {
     police: (v) => !usable(v) && v.request.signed !== undefined && !pension(v) && !salaryIn(v.a.id),
     pension: (v) => usable(v) && pension(v) && asked(v) > v.traced + 1000_00,
     salary: (v) => usable(v) && !pension(v) && Boolean(salaryIn(v.a.id)) && v.balance > v.traced + 1000_00,
-    clean: (v) => usable(v) && v.request.signed && !pension(v) && !salaryIn(v.a.id) && v.traced >= 5000_00,
+    clean: (v) => usable(v) && v.request.signed && toldInTime(v) && !pension(v) && !salaryIn(v.a.id) && v.traced >= 5000_00,
   };
   const out: ReturnType<typeof seedPlan> = [];
   for (const trap of ["police", "pension", "salary", "clean"] as Trap[]) {

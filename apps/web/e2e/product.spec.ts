@@ -65,6 +65,14 @@ async function reviewAndApprove(p: Page) {
   await p.getByTestId("approve").click();
 }
 
+async function reset(browser: Browser, seeds: boolean) {
+  const admin = await as(browser, "asha");
+  if (!seeds) await admin.getByTestId("reset-seeds").uncheck();
+  await admin.getByTestId("reset").click();
+  await expect(admin.getByTestId("reset-result")).toContainText("reset");
+  await admin.context().close();
+}
+
 test.beforeEach(async ({ browser }) => {
   const admin = await as(browser, "asha");
   await admin.getByTestId("reset-seeds").uncheck();
@@ -629,13 +637,15 @@ test("Vikram works Scalpel's brief on the four demo seeds and catches the one th
   await expect(meera.getByTestId("sc-flawed")).toHaveText("0");
 });
 
-test("one story: the landing strip opens each person's step, CASE-001 shows Telco-A's work, and Verify catches a tampered sample", async ({ browser }) => {
+test("the landing page presents the product (no scripted tour), CASE-001 shows Telco-A's work, and Verify catches a tampered sample", async ({ browser }) => {
   const p = await (await browser.newContext()).newPage();
   await p.goto("/");
-  await expect(p.getByTestId("story").locator("li")).toHaveCount(6);
-  await p.getByTestId("story-1").click();
-  await expect(p).toHaveURL(/case\/CASE-001/);
-  await expect(p.getByTestId("telco-on-case")).toContainText("RIG-1");
+  await expect(p.getByTestId("story")).toHaveCount(0);
+  await expect(p.getByRole("main")).not.toContainText(/7-minute|Step 1/);
+  await expect(p.getByRole("main")).toContainText("How a case moves");
+  const priya = await as(browser, "priya");
+  await priya.goto("/case/CASE-001");
+  await expect(priya.getByTestId("telco-on-case")).toContainText("RIG-1");
   await p.goto("/verify");
   await p.getByTestId("sample-ok").click();
   await expect(p.getByTestId("verify-result")).toContainText("Intact");
@@ -646,17 +656,44 @@ test("one story: the landing strip opens each person's step, CASE-001 shows Telc
   await expect(p.getByTestId("not-claimed")).toContainText("does not claim it is an RBI rule");
 });
 
-test("victim sees only their complaint and cannot open holder or staff records", async ({ browser }) => {
+test("closing: Priya proposes a return on an order, Vikram checks Scalpel's split, Meera signs the case closed", async ({ browser }) => {
+  await reset(browser, true);
+  const priya = await as(browser, "priya");
+  await priya.goto("/holds");
+  const row = priya.getByTestId("hold-row").first();
+  await row.getByTestId("return-box").locator("summary").click();
+  await row.getByTestId("return-ref").fill("CMM/123/2026");
+  await row.getByTestId("propose-return").click();
+  await expect(priya.getByTestId("flash")).toContainText("split between", { timeout: 15_000 });
+  const vikram = await as(browser, "vikram");
+  await vikram.goto("/approvals");
+  await vikram.getByTestId("pending-item").filter({ hasText: "Return to victims" }).click();
+  await expect(vikram.getByTestId("return-split")).toContainText("CMM/123/2026");
+  await vikram.getByTestId("approve").click();
+  await expect(vikram.getByTestId("flash")).toContainText("returned to", { timeout: 15_000 });
+  const meera = await as(browser, "meera");
+  await meera.goto("/assure");
+  await meera.getByTestId("close-case").first().click();
+  await expect(meera.getByTestId("flash")).toContainText("signed closed", { timeout: 15_000 });
+  await expect(meera.getByTestId("closed-chip").first()).toBeVisible();
+});
+
+test("victim sees only their complaint, live: Priya's trace moves it forward", async ({ browser }) => {
   const p = await as(browser, "victim");
   await expect(p).toHaveURL(/\/victim$/);
-  await p.goto("/victim?complaint=DSC2");
   const main = p.getByRole("main");
-  await expect(main).toContainText("DSC1");
-  await expect(main).toContainText("29 Dec 2026");
-  await expect(main.getByText("₹37,500", { exact: true })).toHaveCount(2);
-  await expect(main.locator('[aria-current="step"]')).toContainText("Hold placed");
-  await expect(main).toContainText("The police will review your complaint.");
-  await expect(main).not.toContainText(/DSC2|DSC3|D09001|D09002|balance/i);
+  await expect(main).toContainText("Hello, Geeta");
+  await expect(main).toContainText("C00012");
+  await expect(p.getByTestId("v-lost")).toContainText("₹");
+  await expect(p.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
+  await expect(main.locator('[aria-current="step"]')).toContainText("Complaint filed");
+  await expect(main).not.toContainText(/balance|mule|score/i);
+  const priya = await as(browser, "priya");
+  await priya.goto("/case/CASE-001");
+  await priya.getByTestId("trace-it").click();
+  await expect(priya.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
+  await p.reload();
+  await expect(main.locator('[aria-current="step"]')).toContainText("Money traced");
   await p.goto("/portal");
   await expect(p).toHaveURL(/\/victim$/);
   expect((await p.request.get("/api/evidence-sample")).status()).toBe(403);
