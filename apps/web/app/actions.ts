@@ -45,6 +45,12 @@ export async function logout() { await signOut(); revalidatePath("/", "layout");
 export async function proposeHoldAction(_: Result | null, f: FormData) {
   return run(async () => D.proposeHold(await me(), str(f, "account"), f.get("amount") ? rupeesToPaise(str(f, "amount")) : Number(str(f, "paise")), str(f, "note")));
 }
+export async function lockFindingsAction(_: Result | null, f: FormData) {
+  return run(async () => D.lockFindings(await me(), str(f, "pid"), {
+    path: str(f, "path"), weakStep: str(f, "weakStep"), why: str(f, "why"), amount: str(f, "amount"), carveOut: str(f, "carveOut"),
+    police: str(f, "police"), missing: f.getAll("missing").map(String),
+  }));
+}
 export async function decideAction(_: Result | null, f: FormData) {
   const spot = str(f, "spot").trim();
   return run(async () => D.decide(await me(), str(f, "pid"), str(f, "approve") === "yes", str(f, "note"), {
@@ -90,8 +96,8 @@ export async function simCheckAction(_: Result | null, f: FormData) {
 export async function clockAction(_: Result | null, f: FormData) {
   return run(async () => D.moveClock(await me(), Number(str(f, "days"))));
 }
-export async function resetAction(_: Result | null, _f: FormData) {
-  return run(async () => D.resetDemo(await me()));
+export async function resetAction(_: Result | null, f: FormData) {
+  return run(async () => D.resetDemo(await me(), { seeds: str(f, "seeds") === "on" }));
 }
 export async function markReadAction() {
   const u = await currentUser();

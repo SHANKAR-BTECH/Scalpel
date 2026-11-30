@@ -8,6 +8,8 @@ import { CHOICE_LABEL } from "@/lib/server/judge";
 import { ago, inr } from "@/lib/format";
 import { userById } from "@/lib/users";
 import { holdReview } from "@/lib/server/review";
+import { disagreements, findsProblem, recordView } from "@/lib/server/findings";
+import type { LockedView } from "@/components/HoldReview";
 
 export default async function Approvals() {
   const u = await requireUser("supervisor");
@@ -16,6 +18,13 @@ export default async function Approvals() {
   const pending = d.proposals.filter((p) => p.status === "pending").sort((a, b) => a.at - b.at);
   const overrules = d.decisions.filter((x) => x.open && x.needsSignoff && !x.signoff && !x.pid).sort((a, b) => a.at - b.at);
   const decOf = (pid: string) => d.decisions.find((x) => x.pid === pid);
+  // His locked findings, and only then the record's view of the same three questions.
+  const lockedOf = (pid: string, path: { fromId: string; kind: string }[]): LockedView | null => {
+    const lf = d.findings.get(pid);
+    if (!lf || lf.by !== u.id) return null;
+    const rec = recordView(d, pid, path.map((x) => ({ from: x.fromId, kind: x.kind })));
+    return { findings: lf.findings, revisedAfter: lf.revisedAfter, problem: findsProblem(lf.findings), disagree: rec ? disagreements(lf.findings, rec, inr) : [] };
+  };
   const done = d.proposals.filter((p) => p.status !== "pending").sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0)).slice(0, 8);
   const items: ApprovalItem[] = [
     ...overrules.map((x): ApprovalItem => {
@@ -38,7 +47,8 @@ export default async function Approvals() {
         traced: inr(v.traced), withinTraced: p.amount <= v.traced, rules: p.kind === "HOLD" ? suggestion(v).text : null,
         score: v.a.score ? `${Math.round(v.a.score.muleScore * 100)}/100: ${v.a.score.reasons.join(" · ")}` : null,
         officerChoice: null, reason: x?.reason ?? null, note: (x ? x.note : p.note) || null,
-        review: p.kind === "HOLD" ? holdReview(d, p.pid) : null,
+        review: p.kind === "HOLD" ? holdReview(d, p.pid) : null, seed: Boolean(p.seed),
+        locked: p.kind === "HOLD" ? lockedOf(p.pid, holdReview(d, p.pid)?.path ?? []) : null,
       };
     }),
   ];

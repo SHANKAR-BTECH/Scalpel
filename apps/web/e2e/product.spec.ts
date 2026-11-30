@@ -47,23 +47,27 @@ async function buildTrail(p: Page, upto = 6) {
   await p.goto("/case/CASE-001");
 }
 
-/** The supervisor's checks: open each piece of evidence, tick it, work out the spot-check share, then approve. */
+/** The supervisor's findings: he locks "no problem" on all three, then approves. */
+async function lockOk(p: Page) {
+  await p.getByTestId("f-path-reaches").check();
+  await p.getByTestId("f-amount-within").check();
+  await p.getByTestId("f-carve-no").check();
+  await p.getByTestId("f-police-usable").check();
+  await p.getByTestId("lock-findings").click();
+  await expect(p.getByTestId("assistant")).toBeVisible({ timeout: 10_000 });
+}
 async function reviewAndApprove(p: Page) {
-  for (const k of ["path", "amount", "police", "impact"]) {
-    await p.getByTestId(`open-${k}`).click();
-    if (k === "amount" && (await p.getByTestId("spot").count())) {
-      const s = p.getByTestId("spot");
-      const [a, b, v] = await Promise.all(["data-amount", "data-before", "data-victim"].map((x) => s.getAttribute(x)));
-      await p.getByTestId("spot-in").fill(String((Number(a) * Number(v)) / Number(b) / 100));
-    }
-    await p.getByTestId(`checked-${k}`).check();
-  }
+  await expect(p.getByTestId("approve")).toBeDisabled();
+  await lockOk(p);
   await expect(p.getByTestId("approve")).toBeEnabled();
+  const against = await p.getByText("approving it needs a written reason").count();
+  if (against) await p.getByTestId("approve-note").fill("Checked again: approving as proposed.");
   await p.getByTestId("approve").click();
 }
 
 test.beforeEach(async ({ browser }) => {
   const admin = await as(browser, "asha");
+  await admin.getByTestId("reset-seeds").uncheck();
   await admin.getByTestId("reset").click();
   await expect(admin.getByTestId("reset-result")).toContainText("reset");
   await admin.context().close();
@@ -624,4 +628,42 @@ test("Lakshmi's \"Not my number\" report: he looks up her ID, cuts what she neve
   await expect(imran.getByTestId("return-done")).toContainText("Cut the SIMs she never bought", { timeout: 10_000 });
   const meera = await as(browser, "meera");
   await expect(meera.getByTestId("returns-ledger-row")).toHaveAttribute("data-right", "yes");
+});
+
+test("Vikram checks four demo-seed holds on his own findings; the assistant speaks only after he locks them", async ({ browser }) => {
+  const admin = await as(browser, "asha");
+  await admin.getByTestId("reset").click();
+  await expect(admin.getByTestId("reset-result")).toContainText("four demo-seed holds");
+  const vikram = await as(browser, "vikram");
+  await vikram.goto("/approvals");
+  await expect(vikram.locator("[data-testid=pending-item][data-seed=yes]")).toHaveCount(4);
+  // The salary trap: the officer's trail starts at an employer's salary credit.
+  for (const item of await vikram.locator("[data-testid=pending-item][data-seed=yes]").all()) {
+    await item.click();
+    await expect(vikram.getByTestId("detail")).toHaveCount(1);
+    await expect(vikram.getByTestId("detail")).toContainText((await item.getAttribute("data-account"))!);
+    await expect(vikram.getByTestId("review-path")).toBeVisible();
+    if ((await vikram.getByTestId("review-path").innerText()).includes("Employer (salary)")) break;
+  }
+  await expect(vikram.getByTestId("review-path")).toContainText("Employer (salary)");
+  await expect(vikram.getByTestId("assistant")).toHaveCount(0);
+  await expect(vikram.getByTestId("review-ai")).toHaveCount(0);
+  // He misses it at first: the assistant names the disagreement on the money path.
+  await lockOk(vikram);
+  await expect(vikram.getByTestId("assistant-disagree")).toContainText("Money path");
+  await expect(vikram.getByTestId("review-ai")).toBeVisible();
+  // He revises (recorded as after the assistant) and sends it back.
+  await vikram.getByTestId("revise").click();
+  await vikram.getByTestId("f-path-broken").check();
+  await vikram.getByTestId("f-weak").selectOption({ index: 1 });
+  await vikram.getByTestId("f-why").fill("This credit is his salary, not a victim's payment.");
+  await vikram.getByTestId("lock-findings").click();
+  await expect(vikram.getByTestId("revised-chip")).toBeVisible({ timeout: 10_000 });
+  await vikram.getByTestId("back-code").selectOption("Trail doesn't reach this account");
+  await vikram.getByTestId("reject").click();
+  await expect(vikram.locator("[data-testid=pending-item][data-seed=yes]")).toHaveCount(3, { timeout: 10_000 });
+  const meera = await as(browser, "meera");
+  await meera.goto("/assure");
+  await expect(meera.getByTestId("sc-revised")).toHaveText("1");
+  await expect(meera.getByTestId("sc-flawed")).toHaveText("0");
 });

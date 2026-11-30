@@ -15,7 +15,7 @@ export interface StatementRow {
 }
 
 /** Who is on the other side of a row, as the statement shows it. */
-function party(id: string): { name: string; ours: boolean; exit: boolean } {
+export function party(id: string): { name: string; ours: boolean; exit: boolean } {
   const a = acctById.get(id);
   if (a) return { name: holderName(a), ours: true, exit: false };
   if (id.startsWith("EXT-R")) { const v = victimById.get(id.slice(4)); return { name: v ? `${v.name} (${v.bank})` : "Customer of another bank", ours: false, exit: false }; }

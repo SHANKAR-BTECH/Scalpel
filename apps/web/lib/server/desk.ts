@@ -21,7 +21,8 @@ import { subscriber } from "./lookup";
 import { checkTrace, checkCall, cleanPins, traceHash, overlap, type PinRef, type CallCheck } from "./tracecheck";
 import { checkTrail, cleanTrail, reachedOf, trailHash } from "./trailcheck";
 import type { Json } from "@scalpel/engine";
-import { REVIEW_CHECKS, SEND_BACK_CODES, spotAnswer } from "./review";
+import { REVIEW_CHECKS, SEND_BACK_CODES, holdReview } from "./review";
+import { cleanFindings, findsProblem, recordView, recordProblem, trapOrder, TRAPS, type Findings, type Trap } from "./findings";
 import { sisters, protectedReason, shopAbuse, shopDocCount, blast } from "./telcogroup";
 import { caseProof, pickAnswer, MATCH } from "./proof";
 import { norm as tnorm } from "./telcodata";
@@ -38,8 +39,13 @@ export async function demoNow(s?: Store): Promise<number> {
 export interface Proposal {
   pid: string; kind: "HOLD" | "RELEASE"; account: string; caseId: string; amount: number; holdId?: string; note: string;
   by: string; at: number; status: "pending" | "approved" | "rejected"; decidedBy?: string; decidedAt?: number; decisionNote?: string;
-  review?: { checks: string[]; spot: { typed: number | null; expected: number; ok: boolean | null } | null; seconds: number; code: string | null };
+  review?: { checks: string[]; spot: { typed: number | null; expected: number; ok: boolean | null } | null; seconds: number; code: string | null;
+    findings?: Findings; revisedAfter?: number; against?: boolean; recordProblem?: boolean };
+  /** Set on the holds seeded at reset for the demo; the record says so. */
+  seed?: Trap | null;
 }
+/** Vikram's locked findings on a hold: the latest lock, and how many times he changed them after the assistant spoke. */
+export interface LockedFindings { pid: string; by: string; at: number; findings: Findings; version: number; revisedAfter: number }
 export interface HoldRow { hold: Hold; ref: string; caseId: string; requestId: string; clocks: ClockView[]; reply?: { text: string; fileName: string; at: number }; grmUploaded: boolean; placedBy: string; approvedBy: string }
 export interface TelcoAsk { aid: string; caseId: string; kind: "IMEI" | "MSISDN" | "ROUTE"; value: string; note: string; by: string; at: number; done?: TelcoAction }
 export interface TelcoAction { kind: "IMEI" | "MSISDN" | "ROUTE"; value: string; outcome: "BLOCKED" | "REFUSED"; reasons: string[]; by: string; at: number; aid?: string }
@@ -115,12 +121,15 @@ export interface Desk {
   decisions: Decision[]; decisionByAccount: Map<string, Decision>; returned: Map<string, Decision>;
   proposals: Proposal[]; holds: HoldRow[]; asks: TelcoAsk[]; actions: TelcoAction[]; checks: SimCheck[];
   holdByAccount: Map<string, HoldRow>; pendingByAccount: Map<string, Proposal>;
+  findings: Map<string, LockedFindings>; seedRotation: number | null;
 }
 
 export const holdRef = (seq: number) => `H-${((48211 + seq * 7919) % 90000) + 10000}`;
 
 export function fold(chain: AuditEntry[], now: number): Desk {
   const proposals = new Map<string, Proposal>();
+  const findings = new Map<string, LockedFindings>();
+  let seedRotation: number | null = null;
   const holds = new Map<string, HoldRow>();
   const asks = new Map<string, TelcoAsk>();
   const actions: TelcoAction[] = [];
@@ -149,7 +158,15 @@ export function fold(chain: AuditEntry[], now: number): Desk {
     const p = e.payload as Record<string, any>;
     switch (e.type) {
       case "PROPOSE":
-        proposals.set(p.pid, { pid: p.pid, kind: p.kind, account: p.account, caseId: e.caseId, amount: p.amount, holdId: p.holdId, note: p.note ?? "", by: e.actor, at: e.at, status: "pending" });
+        proposals.set(p.pid, { pid: p.pid, kind: p.kind, account: p.account, caseId: e.caseId, amount: p.amount, holdId: p.holdId, note: p.note ?? "", by: e.actor, at: e.at, status: "pending", seed: p.seed ?? null });
+        break;
+      case "REVIEW_FINDINGS": {
+        const prev = findings.get(p.pid);
+        findings.set(p.pid, { pid: p.pid, by: e.actor, at: e.at, findings: p.findings, version: (prev?.version ?? 0) + 1, revisedAfter: (prev?.revisedAfter ?? 0) + (prev ? 1 : 0) });
+        break;
+      }
+      case "SEED_HOLDS":
+        seedRotation = p.rotation;
         break;
       case "DECIDE": {
         const x = proposals.get(p.pid);
@@ -273,7 +290,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const linkOf = new Map(links.filter((l) => l.ok).map((l) => [l.alert, l] as const));
   const trailOfAccount = new Map<string, SavedTrail>();
   for (const t of trails.values()) for (const a of t.reached) if (!trailOfAccount.has(a)) trailOfAccount.set(a, t);
-  return { now, chain, telco, telcoByAlert, fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount };
+  return { now, chain, telco, telcoByAlert, fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation };
 }
 
 /** Read once per page render: the header and the page share it instead of each asking the database. */
@@ -397,20 +414,23 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
   // A hold is approved only after the supervisor has checked the evidence himself (four checks and a spot-check).
   let rv: { [k: string]: Json } | null = null;
   if (pre.kind === "HOLD") {
+    // A hold is decided only on his own locked findings. Going against them needs a written reason Meera sees.
     const d0 = fold(chain, now);
-    const checks = REVIEW_CHECKS.filter((c) => review.checks.includes(c));
-    const expected = spotAnswer(d0, pid);
-    const typed = review.spot;
-    const spotOk = expected === null ? null : typed !== null && Math.abs(typed - expected) <= 100_00;
-    if (approved) {
-      must(checks.length === REVIEW_CHECKS.length, `Check all four before approving: ${REVIEW_CHECKS.filter((c) => !checks.includes(c)).map((c) => REVIEW_LABEL[c]).join(", ")}.`);
-      must(expected === null || typed !== null, "Work out the spot-check share first.");
-      must(spotOk !== false || note.trim().length >= 5, "Your spot-check doesn't match the officer's trail. Write a note on why you still approve.");
-    } else {
+    const lf = d0.findings.get(pid);
+    must(lf && lf.by === u.id, "Lock your findings on the money path, the amount and the police request first.");
+    if (!approved) {
       must((SEND_BACK_CODES as readonly string[]).includes(review.code), "Pick why you are sending it back.");
       must(review.code !== "Other" || note.trim().length >= 5, "Write a short note for 'Other'.");
     }
-    rv = { checks: [...checks], spot: expected === null ? null : { typed, expected, ok: spotOk }, seconds: Math.max(0, Math.min(36_000, Math.round(review.seconds))), code: approved ? null : review.code };
+    const problem = findsProblem(lf.findings);
+    const against = approved ? problem : !problem;
+    must(!against || note.trim().length >= 10, approved
+      ? "Your own findings say this hold has a problem. Write why you approve it anyway (Meera sees this)."
+      : "Your own findings found no problem. Write why you send it back anyway (Meera sees this).");
+    const hr = holdReview(d0, pid);
+    const rec = hr ? recordView(d0, pid, hr.path.map((x) => ({ from: x.fromId, kind: x.kind }))) : null;
+    rv = { checks: [...REVIEW_CHECKS], spot: null, seconds: Math.max(0, Math.min(36_000, Math.round(review.seconds))), code: approved ? null : review.code,
+      findings: lf.findings as unknown as Json, revisedAfter: lf.revisedAfter, against, recordProblem: rec ? recordProblem(rec) : null };
   }
   const why = approved ? note : [review.code, note.trim()].filter(Boolean).join(": ");
   const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [{ at: now, actor: u.id, type: "DECIDE", caseId: pre.caseId, payload: { pid, approved, note: why, ...(rv ? { review: rv } : {}) } }];
@@ -803,6 +823,25 @@ export async function saveTrace(u: User, alertId: string, rawPins: unknown, tick
 }
 
 /** Priya saves her money trail for a case. Pins are references; the check is worked out again on the server. */
+/** Vikram locks his findings on one hold. A second lock is a revision, counted as made after the assistant spoke. */
+export async function lockFindings(u: User, pid: string, raw: Record<string, unknown>): Promise<ActionResult> {
+  must(u.role === "supervisor", "Only the supervisor reviews a hold.");
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  const p = d.proposals.find((x) => x.pid === pid);
+  must(p && p.kind === "HOLD" && p.status === "pending", "This hold is not waiting for review.");
+  must(p.by !== u.id, "You proposed this yourself. Someone else must review it.");
+  const hr = holdReview(d, pid);
+  let f: Findings;
+  try { f = cleanFindings(raw, (hr?.path ?? []).map((x) => x.id)); } catch (e) { throw new DeskError((e as Error).message); }
+  const prev = d.findings.get(pid);
+  must(!prev || JSON.stringify(prev.findings) !== JSON.stringify(f), "Nothing changed since your last lock.");
+  await s.append([{ at: now, actor: u.id, type: "REVIEW_FINDINGS", caseId: p.caseId, payload: { pid, findings: f as unknown as Json, afterAssistant: Boolean(prev) } }],
+    (c) => must((fold(c, now).findings.get(pid)?.version ?? 0) === (prev?.version ?? 0), "Someone locked findings at the same time. Reload and try again."));
+  return { message: prev ? "Findings revised. The record marks this change as made after the assistant spoke." : "Findings locked. The assistant now shows where the record disagrees with you." };
+}
+
 export async function saveTrail(u: User, caseId: string, rawPins: unknown, rawHolds: unknown, note: string): Promise<ActionResult & { version: number }> {
   must(u.role === "officer", "Only the fraud officer saves a money trail.");
   const c = model().cases.find((x) => x.id === caseId);
@@ -821,8 +860,72 @@ export async function saveTrail(u: User, caseId: string, rawPins: unknown, rawHo
   return { message: `Trail saved (version ${version}, ${pins.length} pins, ${chk.reached.length} account${chk.reached.length === 1 ? "" : "s"} reached).`, version };
 }
 
-export async function resetDemo(u: User): Promise<ActionResult> {
+/** The four seeded holds for Vikram, picked from the world by rule (same accounts every time), one per case. */
+export function seedPlan(): { trap: Trap; account: string; caseId: string; amount: number; pins: TrailPin[] }[] {
+  const m = model();
+  const skip = m.cases[0]!.id;
+  const used = new Set<string>([skip]);
+  const salaryIn = (a: string) => W.txns.find((t) => t.to === a && t.from === "EXT-EMPLOYER");
+  const pension = (v: AccountView) => (v.a as typeof v.a & { before?: { kind: string } }).before?.kind === "pension";
+  const usable = (v: AccountView) => v.gate.decision !== "ROUTE" && v.gate.decision !== "DENY";
+  const asked = (v: AccountView) => v.request.asksWholeAccount ? v.balance : Math.min(v.balance, v.request.amountRequested ?? 0);
+  const casePins = (caseId: string): TrailPin[] => {
+    const c = m.cases.find((x) => x.id === caseId)!;
+    const vs = new Set(c.complaints.map((x) => x.victim));
+    const carries = (t: Record<string, number>) => Object.entries(t).some(([k, q]) => vs.has(k) && q > 0);
+    const lab = (id: string) => { const t = W.txns.find((x) => x.id === id)!; return `${id} · ${formatINR(t.amount)}`; };
+    return [
+      ...c.complaints.map((x) => ({ kind: "payment" as const, ref: x.txnId, label: lab(x.txnId) })),
+      ...m.trace.flows.filter((f) => carries(f.taint) && m.accounts.has(f.to)).map((f) => ({ kind: "move" as const, ref: f.txnId, label: lab(f.txnId) })),
+    ];
+  };
+  const tests: Record<Trap, (v: AccountView) => boolean> = {
+    police: (v) => !usable(v) && v.request.signed !== undefined && !pension(v) && !salaryIn(v.a.id),
+    pension: (v) => usable(v) && pension(v) && asked(v) > v.traced + 1000_00,
+    salary: (v) => usable(v) && !pension(v) && Boolean(salaryIn(v.a.id)) && v.balance > v.traced + 1000_00,
+    clean: (v) => usable(v) && v.request.signed && !pension(v) && !salaryIn(v.a.id) && v.traced >= 5000_00,
+  };
+  const out: ReturnType<typeof seedPlan> = [];
+  for (const trap of ["police", "pension", "salary", "clean"] as Trap[]) {
+    const v = [...m.accounts.values()].filter((x) => x.traced >= 1000_00 && !used.has(m.caseOfAccount.get(x.a.id) ?? skip) && tests[trap](x))
+      .sort((a, b) => b.traced - a.traced || a.a.id.localeCompare(b.a.id))[0];
+    if (!v) continue;
+    const caseId = m.caseOfAccount.get(v.a.id)!;
+    used.add(caseId);
+    let pins = casePins(caseId);
+    let amount = Math.floor(v.traced / 100) * 100;
+    if (trap === "pension") amount = Math.floor(asked(v) / 100) * 100;
+    if (trap === "salary") {
+      const sal = salaryIn(v.a.id)!;
+      // Her trail pins the salary credit as if it were victims' money, and none of the real steps into this account.
+      const into = new Set(W.txns.filter((t) => t.to === v.a.id).map((t) => t.id));
+      pins = [...pins.filter((x) => !into.has(x.ref)), { kind: "payment", ref: sal.id, label: `${sal.id} · ${formatINR(sal.amount)}` }];
+      amount = Math.floor(Math.min(v.balance, v.traced + sal.amount) / 100) * 100;
+    }
+    out.push({ trap, account: v.a.id, caseId, amount, pins });
+  }
+  return out;
+}
+
+async function seedHolds(s: Store, rotation: number) {
+  const plan = seedPlan();
+  const order = trapOrder(rotation);
+  const now = await demoNow(s);
+  const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [{ at: now, actor: "system", type: "SEED_HOLDS", caseId: "DEMO", payload: { rotation, order, note: "Demo seed: four holds placed for the supervisor's review." } }];
+  order.forEach((trap, i) => {
+    const x = plan.find((y) => y.trap === trap);
+    if (!x) return;
+    const at = now - (order.length - i) * 7 * 60_000;
+    drafts.push({ at, actor: "priya", type: "TRAIL_SAVED", caseId: x.caseId, payload: { caseId: x.caseId, version: 1, hash: trailHash(x.pins, { [x.account]: x.amount }), pins: x.pins, holds: { [x.account]: x.amount }, note: "Demo seed.", reached: checkTrail(x.caseId, x.pins, {}).reached } });
+    drafts.push({ at, actor: "priya", type: "PROPOSE", caseId: x.caseId, payload: { pid: `P-SEED-${i + 1}`, kind: "HOLD", account: x.account, amount: x.amount, note: "Hold proposed from my trail.", seed: trap } });
+  });
+  await s.append(drafts);
+}
+
+export async function resetDemo(u: User, opts: { seeds?: boolean } = {}): Promise<ActionResult> {
   must(u.role === "admin", "Only the admin resets the demo.");
+  const before = fold(await (await store()).chain(), await demoNow());
+  const rotation = ((before.seedRotation ?? -1) + 1) % TRAPS.length;
   await (await store()).reset();
   // A half-built trace on RIG-1, so the demo can show work in progress (handset and its tower pinned, nothing else).
   const rig = W.rigs[0]!;
@@ -837,7 +940,8 @@ export async function resetDemo(u: User): Promise<ActionResult> {
   });
   await s.append([{ at: await demoNow(s), actor: "priya", type: "TRAIL_SAVED", caseId: c1.id, payload: { caseId: c1.id, version: 1, hash: trailHash(trailPins, {}), pins: trailPins, holds: {}, note: "Started: first two payments.", reached: checkTrail(c1.id, trailPins, {}).reached } }]);
   await s.append([{ at: await demoNow(s), actor: "imran", type: "TRACE_SAVED", caseId: alertById("RIG-1")?.cases[0] ?? "TELCO", payload: { alert: "RIG-1", version: 1, hash: traceHash(seedPins), pins: seedPins, ticks: [], note: "Started: handset and tower." } }]);
-  return { message: "Demo reset: no holds, no messages, clock back to the start." };
+  if (opts.seeds) await seedHolds(s, rotation);
+  return { message: opts.seeds ? `Demo reset: clock back to the start, and four demo-seed holds waiting for the supervisor (order ${rotation + 1} of ${TRAPS.length}).` : "Demo reset: no holds, no messages, clock back to the start." };
 }
 
 export type { AccountView };

@@ -1,11 +1,12 @@
 /**
- * What the supervisor checks before approving a hold: only the evidence for this one account, pinpointed.
- * The money path is cut from the officer's own saved trail; the statement rows are the ones she pinned; the
- * spot-check picks one pinned payment and keeps the answer on the server, so he has to work it out himself.
+ * What the supervisor checks before approving a hold, shown neutrally: the steps the officer's trail claims lead
+ * here (named as the statement names them), the full statement window with her pins marked as pins, the police
+ * request as received, and what the hold leaves the holder. No "victim" marks, no worked totals, no warnings:
+ * he writes his own findings, and the assistant compares them with the record only after he locks them.
  */
 import { createHash } from "node:crypto";
 import { model, holderName, W } from "./world";
-import { statement } from "./bank";
+import { statement, party } from "./bank";
 import type { Desk } from "./desk";
 
 export const REVIEW_CHECKS = ["path", "amount", "police", "impact"] as const;
@@ -15,15 +16,14 @@ export const SEND_BACK_CODES = [
   "Holder needs a carve-out (pension or salary)", "Looks innocent: don't hold", "Other",
 ] as const;
 
-export interface ReviewStep { id: string; at: number; from: string; to: string; amount: number; kind: "payment" | "move" }
-export interface ReviewRow { id: string; at: number; dir: "in" | "out"; amount: number; balance: number; other: string; narration: string; mark: "victim" | "out" | null }
+export interface ReviewStep { id: string; at: number; from: string; fromId: string; to: string; amount: number; kind: "payment" | "move" }
+export interface ReviewRow { id: string; at: number; dir: "in" | "out"; amount: number; balance: number; other: string; narration: string; pinned: boolean }
 export interface HoldReview {
   trailVersion: number | null; path: ReviewStep[]; rows: ReviewRow[]; opening: number;
-  spot: { txn: string; at: number; amount: number; balanceBefore: number; victimBefore: number } | null;
-  police: { id: string; issuer: string; signed: boolean; magistrate: number | null; asked: string; receivedAt: number; rules: string[] };
+  police: { id: string; issuer: string; signed: boolean; magistrate: number | null; asked: string; receivedAt: number };
   impact: { balance: number; hold: number; left: number; before: string | null; monthly: number | null };
-  sum: { traced: number; hold: number; asked: number | null };
-  flags: string[];
+  sum: { hold: number; asked: number | null; officer: number | null };
+  seed: string | null;
 }
 
 const txById = new Map(W.txns.map((t) => [t.id, t]));
@@ -63,51 +63,29 @@ export function holdReview(d: Desk, pid: string): HoldReview | null {
     const t = ins[0];
     if (!t) break;
     const isPay = !m.accounts.has(t.from);
-    const vic = isPay ? W.victims.find((x) => `EXT-${x.id}` === t.from) : undefined;
-    path.unshift({ id: t.id, at: t.at, from: isPay ? (vic ? `${vic.name} (victim)` : "Victim") : holderName(m.accounts.get(t.from)!.a), to: holderName(m.accounts.get(t.to)!.a), amount: t.amount, kind: isPay ? "payment" : "move" });
+    path.unshift({ id: t.id, at: t.at, from: party(t.from).name, fromId: t.from, to: holderName(m.accounts.get(t.to)!.a), amount: t.amount, kind: isPay ? "payment" : "move" });
     if (isPay) break;
     cur = t.from;
   }
-  const reachesVictim = path.length > 0 && path[0]!.kind === "payment";
-
-  // Her pinned rows on this account's statement, plus the credits on the path.
+  // The whole statement window the trail covers (a day either side), every row, her pins marked as pins.
   const st = statement(p.account, null, null);
   const pathIds = new Set(path.map((x) => x.id));
-  const rows: ReviewRow[] = st.found ? st.rows.filter((r) => pins.has(r.id) || pathIds.has(r.id)).slice(0, 40).map((r) => ({
-    id: r.id, at: r.at, dir: r.dir, amount: r.amount, balance: r.balance, other: r.otherName, narration: r.narration,
-    mark: r.dir === "in" ? "victim" : "out",
+  const mine = st.found ? st.rows.filter((r) => pins.has(r.id) || pathIds.has(r.id)) : [];
+  const lo = mine.length ? Math.min(...mine.map((r) => r.at)) - 86_400_000 : -Infinity;
+  const hi = mine.length ? Math.max(...mine.map((r) => r.at)) + 86_400_000 : Infinity;
+  const rows: ReviewRow[] = st.found ? st.rows.filter((r) => r.at >= lo && r.at <= hi).slice(0, 80).map((r) => ({
+    id: r.id, at: r.at, dir: r.dir, amount: r.amount, balance: r.balance, other: r.otherName, narration: r.narration, pinned: pins.has(r.id) || pathIds.has(r.id),
   })) : [];
-
-  const sp = spotOf(pid, p.account, p.caseId, pins);
-  let spot: HoldReview["spot"] = null;
-  if (sp) {
-    const t = txById.get(sp.f.txnId)!;
-    const row = st.found ? st.rows.find((r) => r.id === t.id) : undefined;
-    const balanceBefore = row ? row.balance + row.amount : t.amount;
-    spot = { txn: t.id, at: t.at, amount: t.amount, balanceBefore, victimBefore: Math.round((sp.expected * balanceBefore) / t.amount) };
-  }
-
   const r = v.request;
-  const failed = v.gate.checks.filter((c) => !c.ok).map((c) => c.note);
   const before = (v.a as typeof v.a & { before?: { text: string; monthly?: number } }).before ?? null;
-  const flags: string[] = [];
-  if (p.amount > v.traced + 100) flags.push(`The hold (${fmt(p.amount)}) is more than the victims' money here (${fmt(v.traced)}).`);
-  if (!tr) flags.push("No saved money trail for this case.");
-  else if (!reachesVictim) flags.push("Gap: the officer's pins don't connect this account back to a victim's payment.");
-  if (tr && reachesVictim && !rows.some((x) => x.dir === "out")) flags.push("The officer pinned no payment out of this account, so how much is still here rests on the rules engine's trace alone.");
-  if (dec?.note === "Accepted with the clear group") flags.push("Accepted in a bulk group, not decided on its own.");
-  if (!r.signed) flags.push("The police request is not signed.");
-  if (!r.magistrateIntimatedAt) flags.push("The magistrate has not been told yet.");
-  if (dec && !dec.agreed) flags.push("The officer went against the AI.");
-  if (dec?.ai.clash) flags.push(`Evidence clashes: ${dec.ai.clash}`);
-  if (before?.monthly) flags.push(`Regular ${before.text.toLowerCase().includes("pension") ? "pension" : "income"} into this account: check what the hold leaves.`);
+  const officer = tr?.holds?.[p.account] ?? dec?.amount ?? null;
   return {
-    trailVersion: dec?.trail?.version ?? tr?.version ?? null, path, rows, opening: st.found ? st.opening : 0, spot,
+    trailVersion: dec?.trail?.version ?? tr?.version ?? null, path, rows, opening: st.found ? st.opening : 0,
     police: { id: r.id, issuer: `${r.issuer.rank} ${r.issuer.name}, ${r.issuer.station} (${r.issuer.state})`, signed: r.signed, magistrate: r.magistrateIntimatedAt ?? null,
-      asked: r.asksWholeAccount ? "the whole account" : fmt(r.amountRequested ?? 0), receivedAt: r.receivedAt, rules: failed },
+      asked: r.asksWholeAccount ? "the whole account" : fmt(r.amountRequested ?? 0), receivedAt: r.receivedAt },
     impact: { balance: v.balance, hold: p.amount, left: Math.max(0, v.balance - p.amount), before: before?.text ?? null, monthly: before?.monthly ?? null },
-    sum: { traced: v.traced, hold: p.amount, asked: r.asksWholeAccount ? null : r.amountRequested ?? null },
-    flags,
+    sum: { hold: p.amount, asked: r.asksWholeAccount ? null : r.amountRequested ?? null, officer },
+    seed: p.seed ?? null,
   };
 }
 

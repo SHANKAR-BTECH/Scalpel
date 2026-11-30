@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Check, ChevronRight, TriangleAlert, X } from "lucide-react";
 import { ActForm } from "./ActForm";
 import { decideAction, signoffAction } from "@/app/actions";
-import { HoldReview } from "./HoldReview";
+import { HoldReview, type LockedView } from "./HoldReview";
 import type { HoldReview as Review } from "@/lib/server/review";
 
 export interface ApprovalItem {
@@ -16,7 +16,7 @@ export interface ApprovalItem {
   agreed: boolean | null; aiText: string | null; clash: string | null;
   traced: string; withinTraced: boolean | null; rules: string | null; score: string | null;
   officerChoice: string | null; reason: string | null; note: string | null;
-  pid?: string; did?: string; review?: Review | null;
+  pid?: string; did?: string; review?: Review | null; seed?: boolean; locked?: LockedView | null;
 }
 
 const KIND: Record<ApprovalItem["kind"], string> = { HOLD: "Hold", RELEASE: "Release", OVERRULE: "Overrule" };
@@ -33,7 +33,7 @@ export function ApprovalBoard({ items }: { items: ApprovalItem[] }) {
           const on = i.key === open;
           return (
             <li key={i.key}>
-              <button type="button" onClick={() => setOpen(i.key)} aria-pressed={on} data-testid={i.kind === "OVERRULE" ? "overrule-item" : "pending-item"}
+              <button type="button" onClick={() => setOpen(i.key)} aria-pressed={on} data-testid={i.kind === "OVERRULE" ? "overrule-item" : "pending-item"} data-account={i.account} data-seed={i.seed ? "yes" : "no"}
                 className={`queue-item ${on ? "queue-item-on" : ""}`}>
                 <span className="min-w-0 flex-1 text-left">
                   <span className="flex items-baseline justify-between gap-3">
@@ -43,6 +43,8 @@ export function ApprovalBoard({ items }: { items: ApprovalItem[] }) {
                   <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px]">
                     <span className="muted">{i.caseId} · {i.by}</span>
                     {i.mine && <span className="chip chip-grey">Yours</span>}
+                    {i.seed && <span className="chip chip-grey">Demo seed</span>}
+                    {i.locked && <span className="chip chip-blue">Findings locked</span>}
                   </span>
                 </span>
                 <ChevronRight size={16} className={`shrink-0 transition-transform duration-300 ${on ? "translate-x-0.5 text-[var(--accent)]" : "text-[var(--muted)]"}`} aria-hidden />
@@ -61,7 +63,7 @@ export function ApprovalBoard({ items }: { items: ApprovalItem[] }) {
               <h2 className="text-[21px]">{KIND[cur.kind]} {cur.amountText ? <span className="money">{cur.amountText}</span> : null} on {cur.name}</h2>
               <p className="mt-0.5 text-[13px] muted">{cur.by} · {cur.ago} · <Link className="link" href={`/case/${cur.caseId}#acct-${cur.account}`}>{cur.caseId}</Link> · <span className="mono">{cur.account}</span></p>
             </div>
-            <div className="text-right"><p className="label">Victims&apos; money in it</p><p className="money text-[20px]">{cur.traced}</p></div>
+            {(!cur.review || cur.locked) && <div className="text-right"><p className="label">Victims&apos; money in it (record)</p><p className="money text-[20px]">{cur.traced}</p></div>}
           </div>
 
           <dl className="mt-5 grid gap-x-8 gap-y-4 text-[14px] md:grid-cols-2">
@@ -88,7 +90,7 @@ export function ApprovalBoard({ items }: { items: ApprovalItem[] }) {
                     <input name="note" placeholder="Why (the officer sees this)" className="input flex-1 py-2" />
                   </ActForm>
                 </div>
-              ) : cur.review ? <HoldReview pid={cur.pid!} r={cur.review} ai={{ text: cur.aiText, score: cur.score, clash: cur.clash }} /> : (
+              ) : cur.review ? <HoldReview key={cur.key} pid={cur.pid!} r={cur.review} ai={{ text: cur.aiText, score: cur.score, clash: cur.clash }} locked={cur.locked ?? null} /> : (
                 <div className="flex flex-wrap items-start gap-3">
                   <ActForm action={decideAction} hidden={{ pid: cur.pid!, approve: "yes", note: "" }} label="Approve" testid="approve" />
                   <ActForm action={decideAction} hidden={{ pid: cur.pid!, approve: "no" }} label="Reject" variant="danger" testid="reject" className="flex min-w-[320px] flex-1 items-center gap-2">

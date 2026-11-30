@@ -6,6 +6,7 @@ import { ActForm } from "@/components/ActForm";
 import { clockAction, resetAction } from "@/app/actions";
 import { START } from "@/lib/server/world";
 import { when } from "@/lib/format";
+import { trapOrder, TRAP_LABEL } from "@/lib/server/findings";
 import { USERS } from "@/lib/users";
 
 export default async function Admin() {
@@ -35,7 +36,12 @@ export default async function Admin() {
       <section className="mt-4 card p-4">
         <h2>Reset</h2>
         <p className="mt-1 text-[13.5px] muted">Deletes every hold, request, message and record, and puts the clock back. Use before a demo.</p>
-        <ActForm action={resetAction} label="Reset the demo" variant="danger" className="mt-3" testid="reset" />
+        <ActForm action={resetAction} label="Reset the demo" variant="danger" className="mt-3 space-y-3" testid="reset">
+          <label className="flex items-start gap-2 text-[13.5px]"><input type="checkbox" name="seeds" defaultChecked className="mt-1" data-testid="reset-seeds" />
+            <span>Seed four holds for the supervisor, marked &ldquo;demo seed&rdquo; in the record: one clean, a pension over-hold, salary pinned as victims&apos; money, and a police request that isn&apos;t usable.
+              <span className="block muted" data-testid="seed-order">Order now: {d.seedRotation === null ? "no seeds" : trapOrder(d.seedRotation).map((t) => TRAP_LABEL[t].split(" (")[0]).join(" → ")}. Next reset: {trapOrder(((d.seedRotation ?? -1) + 1) % 4).map((t) => TRAP_LABEL[t].split(" (")[0]).join(" → ")}.</span></span>
+          </label>
+        </ActForm>
       </section>
       <section className="mt-4 card p-4">
         <h2>People</h2>

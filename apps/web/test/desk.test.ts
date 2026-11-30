@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { verifyChain } from "@scalpel/engine";
 import { MemoryStore, PgStore, useStore, type Store } from "@/lib/server/store";
-import { decide, desk, holderReply, moveClock, phoneTarget, proposeHold, proposeRelease, telcoAct, uploadGrievance, DeskError } from "@/lib/server/desk";
+import { decide, desk, holderReply, lockFindings, moveClock, phoneTarget, proposeHold, proposeRelease, telcoAct, uploadGrievance, DeskError } from "@/lib/server/desk";
 import { model, W } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 
 const CHECKED = { checks: ["path", "amount", "police", "impact"], spot: null, seconds: 45, code: "" };
+/** Findings that see no problem anywhere. */
+const OK = { path: "reaches", weakStep: "", why: "", amount: "within", carveOut: "no", police: "usable", missing: [] as string[] };
 const priya = userById("priya")!, vikram = userById("vikram")!, imran = userById("imran")!, asha = userById("asha")!;
 const target = () => [...model().accounts.values()].find((v) => v.traced > 500_000 && v.role === "mule")!;
 
@@ -18,7 +20,8 @@ async function flow() {
   let d = await desk();
   const p = d.proposals[0]!;
   await expect(decide(priya, p.pid, true, "")).rejects.toThrow(/supervisor/);
-  await expect(decide(vikram, p.pid, true, "no checks")).rejects.toThrow(/Check all four/);
+  await expect(decide(vikram, p.pid, true, "no findings")).rejects.toThrow(/Lock your findings/);
+  await lockFindings(vikram, p.pid, OK);
   await decide(vikram, p.pid, true, "ok", CHECKED);
   await expect(decide(vikram, p.pid, true, "twice", CHECKED)).rejects.toThrow(/already decided/);
   d = await desk();
@@ -56,6 +59,7 @@ describe("desk on Postgres (PGlite)", () => {
     const v = target();
     await proposeHold(priya, v.a.id, v.traced, "");
     const pid = (await desk()).proposals[0]!.pid;
+    await lockFindings(vikram, pid, OK);
     const r = await Promise.allSettled([decide(vikram, pid, true, "", CHECKED), decide(vikram, pid, true, "", CHECKED)]);
     expect(r.filter((x) => x.status === "fulfilled").length).toBe(1);
     expect((await desk()).holds.length).toBe(1);
@@ -419,7 +423,7 @@ describe("Imran's signs come from his clues", () => {
   });
 });
 
-import { holdReview, spotAnswer } from "@/lib/server/review";
+import { holdReview } from "@/lib/server/review";
 import { holderName } from "@/lib/server/world";
 
 describe("Vikram checks the evidence before approving", () => {
@@ -432,36 +436,39 @@ describe("Vikram checks the evidence before approving", () => {
     const d = await desk();
     return { d, pid: d.pendingByAccount.get(v.a.id)!.pid, v };
   }
-  it("shows the path back to a victim, the pinned rows, and a spot-check whose answer stays on the server", async () => {
+  it("shows the path and the statement window neutrally: no victim marks, no worked totals", async () => {
     const { d, pid, v } = await proposed();
     const r = holdReview(d, pid)!;
     expect(r.path.at(-1)!.to).toBe(holderName(v.a));
     expect(r.path[0]!.kind).toBe("payment");
-    expect(r.rows.length).toBeGreaterThan(0);
-    expect(JSON.stringify(r)).not.toContain('"expected"');
-    if (r.spot) {
-      const ans = spotAnswer(d, pid)!;
-      expect(Math.abs(Math.round((r.spot.amount * r.spot.victimBefore) / r.spot.balanceBefore) - ans)).toBeLessThanOrEqual(100);
-    }
+    expect(r.rows.some((x) => x.pinned)).toBe(true);
+    expect(r.rows.some((x) => !x.pinned)).toBe(true);
+    const json = JSON.stringify(r);
+    for (const leak of ['"traced"', '"flags"', '"mark"', "(victim)", '"rules"']) expect(json).not.toContain(leak);
   });
-  it("approve needs all four checks and the spot-check; a wrong answer needs a note; send back needs a reason", async () => {
-    const { d, pid, v } = await proposed();
-    const ans = spotAnswer(d, pid);
-    await expect(decide(vikram, pid, true, "", { ...CHECKED, checks: ["path", "amount"] })).rejects.toThrow(/police request, holder impact/);
-    if (ans !== null) {
-      await expect(decide(vikram, pid, true, "", CHECKED)).rejects.toThrow(/spot-check/);
-      await expect(decide(vikram, pid, true, "", { ...CHECKED, spot: ans + 5000_00 })).rejects.toThrow(/doesn't match/);
-    }
+  it("decides only on his locked findings; a revision is counted; going against them needs a reason", async () => {
+    const { pid, v } = await proposed();
+    await expect(decide(vikram, pid, true, "", CHECKED)).rejects.toThrow(/Lock your findings/);
+    await expect(decide(vikram, pid, false, "", { ...CHECKED, code: "Other" })).rejects.toThrow(/Lock your findings/);
+    await expect(lockFindings(vikram, pid, { ...OK, path: "broken" })).rejects.toThrow(/pick the step/);
+    await lockFindings(vikram, pid, { ...OK, police: "not-usable", missing: ["Not signed"] });
+    expect((await desk()).findings.get(pid)!.revisedAfter).toBe(0);
+    await expect(lockFindings(vikram, pid, { ...OK, police: "not-usable", missing: ["Not signed"] })).rejects.toThrow(/Nothing changed/);
+    await expect(decide(vikram, pid, true, "", CHECKED)).rejects.toThrow(/approve it anyway/);
+    await lockFindings(vikram, pid, OK);
+    expect((await desk()).findings.get(pid)!.revisedAfter).toBe(1);
     await expect(decide(vikram, pid, false, "", { ...CHECKED, code: "" })).rejects.toThrow(/sending it back/);
-    await decide(vikram, pid, true, "", { ...CHECKED, spot: ans });
+    await expect(decide(vikram, pid, false, "", { ...CHECKED, code: "Amount doesn't match the trail" })).rejects.toThrow(/send it back anyway/);
+    await decide(vikram, pid, true, "", CHECKED);
     const p = (await desk()).proposals.find((x) => x.pid === pid)!;
     expect(p.status).toBe("approved");
-    expect(p.review!.checks.length).toBe(4);
-    if (ans !== null) expect(p.review!.spot!.ok).toBe(true);
+    expect(p.review!.revisedAfter).toBe(1);
+    expect(p.review!.against).toBe(false);
     expect((await desk()).holdByAccount.has(v.a.id)).toBe(true);
   });
   it("sending back reopens the account for the officer with the reason", async () => {
     const { pid, v } = await proposed();
+    await lockFindings(vikram, pid, { ...OK, amount: "too-much" });
     await decide(vikram, pid, false, "check the second hop", { ...CHECKED, code: "Amount doesn't match the trail" });
     const d = await desk();
     expect(d.decisionByAccount.has(v.a.id)).toBe(false);
@@ -628,7 +635,8 @@ describe("The proof: harm counted both ways, re-checked by Meera", () => {
       await decideAccount(priya, v.a.id, "HOLD", "My trail shows victims' money here", "");
       const d = await desk();
       const pid = d.pendingByAccount.get(v.a.id)!.pid;
-      await decide(vikram, pid, true, "", { ...CHECKED, seconds: fast ? 5 : 45, spot: spotAnswer(d, pid) });
+      await lockFindings(vikram, pid, OK);
+      await decide(vikram, pid, true, "", { ...CHECKED, seconds: fast ? 5 : 45 });
     }
     return vsHold;
   }
@@ -813,5 +821,28 @@ describe("Slice 3: the rig comes back, past decisions return, the assistant chal
     const r1 = returnItems().find((x) => x.id === "RET-1")!;
     expect(returnShown(r1, (await desk()).telcoByAlert)).toBe(false);
     await expect(returnCheckRun(imran, "RET-1")).rejects.toThrow(/not on your desk/);
+  });
+});
+
+import { recordView, recordProblem, trapOrder } from "@/lib/server/findings";
+describe("demo-seed holds for the supervisor", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("reset seeds four holds, one per trap, each showing in the record what it should", async () => {
+    await resetDemo(userById("asha")!, { seeds: true });
+    const d = await desk();
+    const seeds = d.proposals.filter((p) => p.seed);
+    expect(seeds.map((p) => p.seed)).toEqual(trapOrder(0));
+    expect(new Set(seeds.map((p) => p.caseId)).size).toBe(4);
+    expect(seeds.some((p) => p.caseId === model().cases[0]!.id)).toBe(false);
+    for (const p of seeds) {
+      const r = holdReview(d, p.pid)!;
+      const rec = recordView(d, p.pid, r.path.map((x) => ({ from: x.fromId, kind: x.kind })))!;
+      if (p.seed === "clean") expect(recordProblem(rec)).toBe(false);
+      if (p.seed === "pension") expect(rec.carve).toBe(true);
+      if (p.seed === "salary") { expect(rec.pathOk).toBe(false); expect(r.path[0]!.from).toBe("Employer (salary)"); }
+      if (p.seed === "police") expect(rec.usable).toBe(false);
+    }
+    await resetDemo(userById("asha")!, { seeds: true });
+    expect((await desk()).proposals.filter((p) => p.seed).map((p) => p.seed)).toEqual(trapOrder(1));
   });
 });

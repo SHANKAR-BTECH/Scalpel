@@ -82,8 +82,8 @@ export default async function Assure() {
                       <td>{x.signoff ? (x.signoff.approved ? <span className="text-[var(--good)]">agreed</span> : <span className="text-[var(--bad)]">sent back: {x.signoff.note}</span>) : x.needsSignoff || x.pid ? <span className="muted">waiting</span> : <span className="muted">not needed</span>}{(() => {
                         const rv = x.pid ? d.proposals.find((q) => q.pid === x.pid)?.review : undefined;
                         if (!rv) return null;
-                        const sp = rv.spot ? (rv.spot.ok ? "spot-check matched" : rv.spot.ok === false ? "spot-check DIFFERED" : "") : "no spot-check";
-                        return <span className={`block text-[12px] ${rv.seconds < 20 || rv.spot?.ok === false ? "text-[var(--warn)]" : "muted"}`} data-testid="review-trace">{rv.checks.length}/4 checks · {sp} · {rv.seconds < 60 ? `${rv.seconds} s` : `${Math.round(rv.seconds / 60)} min`}{rv.seconds < 20 ? " (very fast)" : ""}</span>;
+                        const fl = rv.findings ? `findings locked${rv.revisedAfter ? `, revised ${rv.revisedAfter}× after the assistant` : ""}${rv.against ? ", AGAINST his findings" : ""}` : `${rv.checks.length}/4 checks`;
+                        return <span className={`block text-[12px] ${rv.seconds < 20 || rv.against ? "text-[var(--warn)]" : "muted"}`} data-testid="review-trace">{fl} · {rv.seconds < 60 ? `${rv.seconds} s` : `${Math.round(rv.seconds / 60)} min`}{rv.seconds < 20 ? " (very fast)" : ""}</span>;
                       })()}</td>
                     </tr>
                   ))}
@@ -93,6 +93,34 @@ export default async function Assure() {
           </>
         )}
       </section>
+
+      {(() => {
+        // The supervisor as a reviewer: decided holds with his locked findings, against what the record shows.
+        const rv = d.proposals.filter((p) => p.kind === "HOLD" && p.status !== "pending" && p.review?.findings);
+        const flawedApproved = rv.filter((p) => p.status === "approved" && p.review!.recordProblem).length;
+        const cleanBack = rv.filter((p) => p.status === "rejected" && p.review!.recordProblem === false).length;
+        const against = rv.filter((p) => p.review!.against).length;
+        const revised = rv.reduce((n, p) => n + (p.review!.revisedAfter ?? 0), 0);
+        const seeds = d.proposals.filter((p) => p.seed);
+        return (
+          <section className="mt-6 card p-4" data-testid="scorecard">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2>Supervisor as reviewer</h2>
+              <p className="text-[13px] muted">{rv.length} holds decided on locked findings{seeds.length ? ` · ${seeds.filter((p) => p.status !== "pending").length} of ${seeds.length} demo-seed holds done` : ""}</p>
+            </div>
+            <dl className="mt-3 grid gap-3 text-[14px] sm:grid-cols-4">
+              <div><dt className="label">Holds with a problem, approved</dt><dd className={`money text-[20px] ${flawedApproved ? "text-[var(--bad)]" : ""}`} data-testid="sc-flawed">{flawedApproved}</dd></div>
+              <div><dt className="label">Clean holds sent back</dt><dd className={`money text-[20px] ${cleanBack ? "text-[var(--warn)]" : ""}`} data-testid="sc-clean-back">{cleanBack}</dd></div>
+              <div><dt className="label">Decided against his own findings</dt><dd className="money text-[20px]" data-testid="sc-against">{against}</dd></div>
+              <div><dt className="label">Findings revised after the assistant</dt><dd className="money text-[20px]" data-testid="sc-revised">{revised}</dd></div>
+            </dl>
+            {rv.filter((p) => p.review!.against).map((p) => (
+              <p key={p.pid} className="mt-2 text-[13px]" data-testid="sc-against-row"><span className="mono">{p.pid}</span> · {holderName(m.accounts.get(p.account)!.a)}: {p.status === "approved" ? "approved" : "sent back"} against his findings. His reason: &ldquo;{p.decisionNote}&rdquo;</p>
+            ))}
+            <p className="mt-2 text-[12px] muted">&ldquo;Problem&rdquo; is what the record shows on the money path, the amount, the carve-out and the police request, worked out by the rules engine after the decision. Demo-seed holds are marked in the record.</p>
+          </section>
+        );
+      })()}
 
       <section className="mt-6 card p-4" data-testid="telco-ledger">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
