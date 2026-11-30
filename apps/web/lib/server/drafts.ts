@@ -17,7 +17,7 @@ export interface DraftLine {
 }
 
 /** The decisions that send a report to DoT: the ones that cut a handset or a line. */
-export const REPORTED: TAction[] = ["BAR_IMEI", "BLOCK_ROUTE", "DISCONNECT"];
+export const REPORTED: TAction[] = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"];
 
 const day = (t: number) => new Date(t + 19_800_000).toISOString().slice(0, 10);
 

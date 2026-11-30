@@ -13,7 +13,7 @@ export function CallerCheck({ msisdn, calls, spoofed, isProtected, owner }: { ms
       ) : spoofed ? (
         <div className="mt-2" data-testid="spoof-note">
           <p>Owner on record: {isProtected ? `${owner ?? "a business"} (registered 1600-series business number)` : `${owner ?? "a customer"} (ordinary customer line)`}.</p>
-          <p className="mt-1">Calls from this SIM to the victims on the network: none. The network shows those calls came from the SIMs above.</p>
+          <p className="mt-1">Calls from this number to the victims on the network: none. They came in through an internet calling line (SIP trunk), where the caller sets the number shown. Blocking this number would cut off its real owner.</p>
         </div>
       ) : (
         <p className="mt-2" data-testid="caller-real">The network shows the calls to the victims did come from this SIM.</p>

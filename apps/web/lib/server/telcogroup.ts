@@ -6,7 +6,7 @@
  */
 import { T, I, norm } from "./telcodata";
 import type { Alert, TAction } from "./telco";
-import { W } from "./world";
+import { W, GATEWAY } from "./world";
 
 const DAY = 86_400_000;
 export const DOT_SIM_LIMIT = 9; // connections one person may hold across all operators (DoT)
@@ -93,11 +93,15 @@ export function blast(a: Alert, act: TAction): Blast {
     if (prot.length) lines.push(`${prot.length} of them ${prot.length === 1 ? "looks" : "look"} like a genuine customer (a long-time owner or a registered business). Check the SIM list before you bar it.`);
     else lines.push("None of those SIMs is a registered business or a long-time customer.");
   } else if (act === "BLOCK_ROUTE") {
-    const r = T.routes.find((x) => x.devices.includes(a.value));
+    const r = T.routes.find((x) => x.devices.includes(a.value) || (x.devices.includes(GATEWAY.device) && norm(a.value) === norm(GATEWAY.pilot)));
     genuine = r?.lines.length ?? 0;
     lines.push(`Every call through ${r?.id ?? "the route"} stops, from ${r?.devices.length ?? 0} flagged device${r?.devices.length === 1 ? "" : "s"}.`);
     if (genuine) lines.push(`${genuine} registered business line${genuine === 1 ? "" : "s"} on the same route go dark too. The route lookup shows whose.`);
     else lines.push("No genuine lines use this route.");
+  } else if (act === "SUSPEND_TRUNK") {
+    const r = T.routes.find((x) => x.devices.includes(GATEWAY.device));
+    lines.push(`Only ${GATEWAY.company}'s trunk ${GATEWAY.trunk} stops. Its calls can no longer reach anyone.`);
+    lines.push(r?.lines.length ? `The ${r.lines.length} other business lines on ${r.id} keep working.` : "No other lines are affected.");
   } else if (act === "DISCONNECT" || act === "REVERIFY") {
     const s = I().sub.get(norm(a.value));
     const why = protectedReason(a.value);

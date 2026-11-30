@@ -4,7 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/server/auth";
 import { desk, phoneTarget } from "@/lib/server/desk";
-import { caseById, model, holderName, W } from "@/lib/server/world";
+import { caseById, model, holderName, W, GATEWAY } from "@/lib/server/world";
 import { caseGraph } from "@/lib/server/graph";
 import { TrailGraph } from "@/components/TrailGraph";
 import { AccountRow } from "@/components/AccountRow";
@@ -66,7 +66,8 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const asks = d.asks.filter((a) => a.caseId === c.id);
   const rigTargets = c.rigs.map((r) => {
     const rig = W.rigs.find((x) => x.id === r);
-    return rig ? { rig, t: phoneTarget("IMEI", rig.imei, d.now, d.checks), kind: "IMEI" as const, value: rig.imei } : { rig: null, t: phoneTarget("MSISDN", r, d.now, d.checks), kind: "MSISDN" as const, value: r };
+    if (r === GATEWAY.id) return { rig: null, gw: true, t: phoneTarget("MSISDN", GATEWAY.pilot, d.now, d.checks), kind: "MSISDN" as const, value: GATEWAY.pilot };
+    return rig ? { rig, gw: false, t: phoneTarget("IMEI", rig.imei, d.now, d.checks), kind: "IMEI" as const, value: rig.imei } : { rig: null, gw: false, t: phoneTarget("MSISDN", r, d.now, d.checks), kind: "MSISDN" as const, value: r };
   });
   return (
     <div>
@@ -147,27 +148,29 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
               );
             })()}
             <ul className="mt-3 space-y-3">
-              {rigTargets.map(({ rig, t, kind, value }) => {
+              {rigTargets.map(({ rig, gw, t, kind, value }) => {
                 const ask = asks.find((a) => a.kind === kind && a.value === value);
                 const done = d.actions.find((a) => a.kind === kind && a.value === value && a.outcome === "BLOCKED");
                 return (
                   <li key={value} className="rounded-xl bg-[var(--phone-tint)] p-3 text-[13.5px]">
-                    <p className="font-semibold text-[var(--phone)]">{rig ? `${rig.kind === "simbox" ? "SIM box" : "One handset"} with ${rig.sims.length} SIMs` : "One SIM, swapped recently"}</p>
+                    <p className="font-semibold text-[var(--phone)]">{gw ? `Internet calling line (SIP trunk ${GATEWAY.trunk})` : rig ? `${rig.kind === "simbox" ? "SIM box" : "One handset"} with ${rig.sims.length} SIMs` : "One SIM, swapped recently"}</p>
                     <p className="mono text-[12px] muted">{kind === "IMEI" ? `IMEI ${value}` : value}</p>
-                    {rig && <p className="mt-1 text-[12.5px] muted">Cell {rig.cell}. {rig.kind === "simbox" ? "Calls go out through a gateway route." : ""}</p>}
+                    {gw && <p className="mt-1 text-[12.5px] muted">Rented by {GATEWAY.company}. On this kind of line the caller sets the number shown, so victims saw other people&apos;s numbers (below).</p>}
+                    {rig && <p className="mt-1 text-[12.5px] muted">Cell {rig.cell}. {rig.kind === "simbox" ? "Its calls go out over the radio network through its own SIMs, so victims saw those SIMs' real numbers." : ""}</p>}
                     {done ? <p className="mt-2 chip chip-good">Blocked by Telco-A {ago(done.at, d.now)}</p>
                       : ask?.done ? <p className="mt-2 chip chip-bad">Telco-A refused: {ask.done.reasons[0]}</p>
                       : ask ? <p className="mt-2 chip chip-warn">Asked Telco-A {ago(ask.at, d.now)}</p>
                       : u.role === "officer" && (
-                        <ActForm action={askTelcoAction} hidden={{ case: c.id, kind, value, note: `Calls behind ${c.id}` }} label={kind === "IMEI" ? "Ask Telco-A to block this handset" : "Ask Telco-A to block this SIM"} variant="phone" size="sm" className="mt-2" testid={`ask-${kind}`} />
+                        <ActForm action={askTelcoAction} hidden={{ case: c.id, kind, value, note: `Calls behind ${c.id}` }} label={kind === "IMEI" ? "Ask Telco-A to block this handset" : gw ? "Ask Telco-A to stop this line" : "Ask Telco-A to block this SIM"} variant="phone" size="sm" className="mt-2" testid={`ask-${kind}`} />
                       )}
                     {t.signals.length > 0 && <p className="mt-2 text-[12px] muted">Signs: {t.signals.map((s) => SIGN[s] ?? s).join(", ")}</p>}
                   </li>
                 );
               })}
             </ul>
-            {c.shownCallers.map((s) => <CallerCheck key={s.msisdn} msisdn={s.msisdn} calls={s.calls} spoofed={s.spoofed} isProtected={s.protected} owner={s.owner} />)}
-            {linked.length > 0 && <p className="mt-3 text-[13px]">The same phone is behind {linked.map((l, i) => <span key={l}>{i > 0 && ", "}<Link className="link" href={`/case/${l}`}>{l}</Link></span>)}.</p>}
+            {c.shownCallers.some((s) => !s.spoofed) && <p className="mt-3 text-[12.5px] muted" data-testid="own-numbers">{c.shownCallers.filter((s) => !s.spoofed).length} other numbers victims saw were the real SIMs that made the calls (inside the phones above): nothing fake about them.</p>}
+            {c.shownCallers.filter((s) => s.spoofed).map((s) => <CallerCheck key={s.msisdn} msisdn={s.msisdn} calls={s.calls} spoofed={s.spoofed} isProtected={s.protected} owner={s.owner} />)}
+            {linked.length > 0 && <p className="mt-3 text-[13px]">The same phone or line is behind {linked.map((l, i) => <span key={l}>{i > 0 && ", "}<Link className="link" href={`/case/${l}`}>{l}</Link></span>)}.</p>}
           </div>
 
           <div className="card p-4">
@@ -186,7 +189,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
 }
 
 const SIGN: Record<string, string> = {
-  HANDSET_GT5_SIMS: "more than 5 SIMs in one handset", SIMBOX_ROUTE: "SIM-box route", SIM_SWAP_LT_72H: "SIM swapped in the last 3 days",
+  HANDSET_GT5_SIMS: "more than 5 SIMs in one handset", SIMBOX_ROUTE: "behaves like a SIM box (one tower, calls out only)", SIM_SWAP_LT_72H: "SIM swapped in the last 3 days",
   GE3_CASE_LINKED_SENDERS: "called 3 or more victims", CALL_FORWARDING_ACTIVE: "call forwarding on", FRI_VERY_HIGH: "DoT fraud-risk rating very high", MNRL_LISTED: "on the revoked-numbers list",
 };
 

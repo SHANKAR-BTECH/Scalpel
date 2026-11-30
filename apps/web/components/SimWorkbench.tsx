@@ -20,7 +20,7 @@ import { PIN_TITLE, type PinKind, type PinRef } from "@/lib/pins";
 type Tool = "sub" | "cdr" | "imei" | "shop" | "tower" | "switch" | "route" | "doc" | "group";
 const TOOLS: [Tool, string, string][] = [
   ["sub", "Subscriber", "Phone number"], ["cdr", "Call records", "Phone number or IMEI"], ["imei", "Handset", "IMEI (15 digits)"], ["shop", "Shop", "Point of sale ID, e.g. POS-BR-4471"],
-  ["tower", "Tower", "Tower ID, e.g. TA-BR-0747"], ["switch", "Switch log", "Phone number that made the calls"], ["route", "Route", "Route, e.g. TA-GW-56"], ["doc", "KYC document", "ID document as shown on a SIM"],
+  ["tower", "Tower", "Tower ID, e.g. TA-BR-0747"], ["switch", "Switch log", "Phone number that made the calls"], ["route", "Route", "Gateway, e.g. TA-SIP-3"], ["doc", "KYC document", "ID document as shown on a SIM"],
   ["group", "Linked SIMs", "One SIM's number: finds SIMs on the same ID or from the same batch"],
 ];
 const fmt = (t: number) => new Date(t).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });

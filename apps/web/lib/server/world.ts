@@ -38,6 +38,33 @@ export interface WorldFile {
 }
 
 export const W = raw as unknown as WorldFile;
+
+/**
+ * Phone physics, applied once at load (the generated data had SIM boxes showing other people's numbers).
+ * A SIM box sends calls out over the radio network through its own SIMs, so the person called sees that SIM's
+ * real number: the box is caught by how it behaves (many SIMs in one handset, never moving, calls out but none in).
+ * A fake caller ID needs an internet calling line instead: a SIP trunk rented from Telco-A, where the caller sets
+ * the number shown. So the calls that showed someone else's number came in through the gang's SIP trunk; a second box
+ * (RIG-3) and the swapped SIMs simply show their own numbers. SIM boxes use no Telco-A route; the shared gateway is the
+ * SIP gateway, which a hospital helpline and a bank call centre use too.
+ */
+export const GATEWAY = {
+  id: "GW-1", trunk: "TA-SIP-3", gateway: "SIP gateway TA-SIP-3", pilot: "+91 11 4090 7700", device: "SIP-TA-SIP-3",
+  company: "Shivansh Teleservices Pvt Ltd", rentedAt: 0,
+} as const;
+{
+  // The gang behind RIG-1 and RIG-2 also rented the trunk; RIG-3 and the swapped SIMs just show their own numbers.
+  // The gang used both: of its calls that showed someone else's number, every other one (in time order) really came
+  // through the trunk; the rest came from its boxes, showing the box's own SIM.
+  const gang = new Set(W.rigs.filter((r) => r.id === "RIG-1" || r.id === "RIG-2").map((r) => r.imei));
+  let n = 0;
+  for (const c of [...W.calls].sort((x, y) => x.at - y.at || x.id.localeCompare(y.id))) {
+    if (c.shownCaller === c.realSim) continue;
+    if (gang.has(c.imei) && n++ % 2 === 0) { c.imei = GATEWAY.device; c.realSim = GATEWAY.pilot; }
+    else c.shownCaller = c.realSim;
+  }
+  for (const r of W.rigs) { r.route = null; r.genuineLinesOnRoute = 0; }
+}
 export const START = W.now;
 
 export const POLICIES: PolicySet[] = POLICY_YAML.map(parsePolicy);
@@ -198,7 +225,7 @@ export function model(): Model {
     dwell.sort((a, b) => a - b);
     const minutesToCashOut = dwell.length ? Math.round(dwell[Math.floor(dwell.length / 2)]!) : 60;
     const calls = complaints.flatMap((c) => callsTo.get(victimById.get(c.victim)!.phone) ?? []).sort((a, b) => a.at - b.at);
-    const rigs = [...new Set(calls.map((c) => rigByImei.get(c.imei)?.id ?? c.realSim))];
+    const rigs = [...new Set(calls.map((c) => c.imei === GATEWAY.device ? GATEWAY.id : rigByImei.get(c.imei)?.id ?? c.realSim))];
     for (const r of rigs) casesOfRig.set(r, [...(casesOfRig.get(r) ?? []), id]);
     const shown = new Map<string, number>();
     for (const c of calls) shown.set(c.shownCaller, (shown.get(c.shownCaller) ?? 0) + 1);

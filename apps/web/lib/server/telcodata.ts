@@ -5,7 +5,7 @@
  * Read only by the Telco-A workbench. The bank never reads this file.
  */
 import raw from "@/data/telco.json";
-import { W } from "./world";
+import { W, GATEWAY } from "./world";
 
 export interface TSub {
   msisdn: string; iccid: string; imsi: string; kycName: string; kycDoc: string; pos: string; plan: string; status: string; activatedAt: number;
@@ -29,6 +29,24 @@ export const T = raw as unknown as TFile;
 export const norm = (s: string) => s.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
 export const same = (a: string, b: string) => { const x = norm(a); return x.length > 0 && x === norm(b); };
 
+// Same physics as world.ts, on Telco-A's own logs: the gang's calls with a fake caller ID came in through its SIP
+// trunk; SIM-box calls left over the radio network showing the SIM's own number. The SIP gateway is the shared route.
+{
+  const moved = new Map(W.calls.filter((c) => c.imei === GATEWAY.device).map((c) => [c.id, c]));
+  for (const s of T.switch) {
+    if (moved.has(s.call)) { s.originSim = GATEWAY.pilot; s.imei = GATEWAY.device; s.entry = GATEWAY.gateway; }
+    else { s.presented = s.originSim; s.entry = "Local radio network"; }
+  }
+  const shared = T.routes.find((r) => r.lines.length) ?? { id: "", lines: [], devices: [] };
+  T.routes = [{ id: GATEWAY.gateway, lines: shared.lines, devices: [GATEWAY.device] }];
+  T.subscribers.push({
+    msisdn: GATEWAY.pilot, iccid: "—", imsi: "—", kycName: GATEWAY.company, kycDoc: "CIN U64200DL2026PTC417733", pos: "ENTERPRISE-DESK",
+    plan: `SIP trunk ${GATEWAY.trunk}, 30 channels, caller ID set by the customer`, status: "Active", activatedAt: Math.min(...W.calls.map((c) => c.at)) - 21 * 86_400_000,
+    forwarding: null, swaps: [], recharges: [], chakshu: 0, dlt: null, police: null, endUser: "Calls into India from its own call centre (as declared)",
+    bulk: null,
+  });
+}
+
 let idx: null | {
   sub: Map<string, TSub>; shop: Map<string, TShop>; tower: Map<string, TTower>; calls: TCall[];
   byNumber: Map<string, TCall[]>; byImei: Map<string, TCall[]>; byCell: Map<string, TCall[]>; switchBySim: Map<string, TSwitch[]>;
@@ -38,7 +56,7 @@ let idx: null | {
 export function I() {
   if (idx) return idx;
   const calls: TCall[] = [
-    ...W.calls.map((c) => ({ id: c.id, at: c.at, from: c.realSim, to: c.to, seconds: c.seconds, imei: c.imei, cell: T.callCell[c.id] ?? "unknown" })),
+    ...W.calls.map((c) => ({ id: c.id, at: c.at, from: c.realSim, to: c.to, seconds: c.seconds, imei: c.imei, cell: c.imei === GATEWAY.device ? "internet (no tower)" : T.callCell[c.id] ?? "unknown" })),
     ...T.cdr,
   ].sort((a, b) => a.at - b.at);
   const push = <K, V>(m: Map<K, V[]>, k: K, v: V) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };

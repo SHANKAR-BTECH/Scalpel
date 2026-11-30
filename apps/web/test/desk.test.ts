@@ -4,7 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { verifyChain } from "@scalpel/engine";
 import { MemoryStore, PgStore, useStore, type Store } from "@/lib/server/store";
 import { decide, desk, holderReply, lockFindings, moveClock, phoneTarget, proposeHold, proposeRelease, telcoAct, uploadGrievance, DeskError } from "@/lib/server/desk";
-import { model, W } from "@/lib/server/world";
+import { model, W, GATEWAY } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 
 const CHECKED = { checks: ["path", "amount", "police", "impact"], spot: null, seconds: 45, code: "" };
@@ -212,7 +212,7 @@ describe("Telco-A analyst decides with its AI", () => {
     const r = await telcoDecide(imran, a.id, "BAR_IMEI", "Would cut off genuine customers", "route has 2 business lines", true, { ...commit(a.id, rigPins(), "BAR_IMEI"), second: "Ritu Sharma, shift lead" });
     expect(r.message).toMatch(/Reported to DoT/);
     const d = await desk();
-    expect(d.telcoByAlert.get(a.id)!.agreed).toBe(false); // AI said block the route
+    expect(d.telcoByAlert.get(a.id)!.agreed).toBe(true); // a SIM box uses no route: the AI also said bar the handset
     expect(d.fri.get(l.msisdn)!.band).toBe("HIGH");
     const after = aiView(v, d.now, d.fri.get(l.msisdn)!.band);
     expect(after.update).toMatch(/DoT raised/);
@@ -521,24 +521,37 @@ describe("Imran works beyond one alert: linked SIMs, the shop, who else gets cut
     expect((await desk()).shops.map((x) => x.outcome)).toEqual(["REFUSED", "SUSPENDED"]);
   });
 
-  it("shows who else gets cut off, and a route block with genuine lines needs a second person", async () => {
-    const a = alerts().find((x) => x.id === "RIG-1")!;
+  it("shows who else gets cut off, and a gateway block with genuine lines needs a second person", async () => {
+    const a = alerts().find((x) => x.id === "GW-1")!;
     const b = blast(a, "BLOCK_ROUTE");
     expect(b.second).toBe(true);
     expect(b.lines.join(" ")).toMatch(/business line/);
     expect(b.lines.join(" ")).not.toMatch(/Hospital|Gramin/); // counts and kinds, never whose
-    expect(blast(a, "BAR_IMEI").second).toBe(blast(a, "BAR_IMEI").genuine > 0);
+    expect(blast(a, "SUSPEND_TRUNK").second).toBe(false);
     expect(blast(alerts().find((x) => x.id === "SIM-2")!, "DISCONNECT").second).toBe(true); // any step that cuts a genuine line
     expect(blast(alerts().find((x) => x.id === "SIM-2")!, "DISCONNECT").genuine).toBe(1);
-    const r = T.routes.find((x) => x.devices.includes(a.value))!;
-    await saveTrace(imran, a.id, [...rigPins(), pin("route", r.id)], [], "");
-    const c = commit(a.id, [...rigPins(), pin("route", r.id)], "BLOCK_ROUTE");
+    const r = T.routes.find((x) => x.devices.includes(GATEWAY.device))!;
+    const pins = [pin("number", GATEWAY.pilot), pin("spoof", GATEWAY.pilot), pin("stats", `${GATEWAY.pilot}||`), pin("route", r.id), pin("police", GATEWAY.pilot)];
+    await saveTrace(imran, a.id, pins, [], "");
+    const c = commit(a.id, pins, "BLOCK_ROUTE");
     await expect(telcoDecide(imran, a.id, "BLOCK_ROUTE", "Signals match the suggestion", "", false, c)).rejects.toThrow(/second person/);
     await expect(telcoDecide(imran, a.id, "BLOCK_ROUTE", "Signals match the suggestion", "", false, { ...c, second: "Anyone at all" })).rejects.toThrow(/second person/);
     await telcoDecide(imran, a.id, "BLOCK_ROUTE", "Signals match the suggestion", "", false, { ...c, second: "Ritu Sharma, shift lead" });
     const t = (await desk()).telcoByAlert.get(a.id)!;
     expect(t.second).toBe("Ritu Sharma, shift lead");
     expect(t.cutOff).toBeGreaterThan(0);
+  });
+
+  it("phone physics: a SIM box shows its own SIMs; only the SIP trunk carried other people's numbers", () => {
+    for (const r of W.rigs.filter((x) => x.kind === "simbox")) expect(W.calls.filter((c) => c.imei === r.imei).every((c) => c.shownCaller === c.realSim)).toBe(true);
+    const gw = W.calls.filter((c) => c.imei === GATEWAY.device);
+    expect(gw.length).toBeGreaterThan(0);
+    expect(gw.every((c) => c.shownCaller !== c.realSim)).toBe(true);
+    expect(W.calls.filter((c) => c.shownCaller !== c.realSim).every((c) => c.imei === GATEWAY.device)).toBe(true);
+    const a = alerts().find((x) => x.id === "GW-1")!;
+    expect(a.ai.suggest).toBe("BLOCK_ROUTE"); // the scorecard's call; suspending the trunk alone is right
+    expect(a.facts.join(" ")).toMatch(/22 Oct 2024/);
+    expect(model().cases[0]!.rigs).toContain("GW-1");
   });
 });
 

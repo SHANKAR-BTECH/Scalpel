@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { alertById, ACTION_LABEL, type TAction } from "./telco";
 import { T, norm, I } from "./telcodata";
+import { GATEWAY } from "./world";
 import { sisters, DOT_SIM_LIMIT } from "./telcogroup";
 import { callRecords, subscriber, handset, shopLookup, kycDoc, switchLog, route, tower } from "./lookup";
 
@@ -24,6 +25,7 @@ function scope(alertId: string) {
     if (imeis.has(at.imei)) numbers.add(norm(at.msisdn));
   }
   for (const at of T.attach) if (numbers.has(norm(at.msisdn))) imeis.add(at.imei);
+  if (numbers.has(norm(GATEWAY.pilot))) imeis.add(GATEWAY.device);
   for (const imei of imeis) for (const c of I().byImei.get(imei) ?? []) towers.add(c.cell);
   for (const n of numbers) for (const c of I().byNumber.get(n) ?? []) towers.add(c.cell);
   for (const n of numbers) { const s = I().sub.get(n); if (s) { shops.add(s.pos); docs.add(s.kycDoc); for (const w of s.swaps) shops.add(w.pos); } }
@@ -86,7 +88,7 @@ export interface TraceCheck {
 /** What one pin says about each action: evidence for it, against it, or neither. Worked out from the record. */
 export interface PinMeaning { key: string; kind: PinKind; label: string; positive: boolean; says: string; for: TAction[]; against: TAction[] }
 
-const BLOCKS: TAction[] = ["BAR_IMEI", "BLOCK_ROUTE", "DISCONNECT", "LABEL_SPAM"];
+const BLOCKS: TAction[] = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT", "LABEL_SPAM"];
 const YEAR = 365 * 86_400_000;
 
 function meaning(p: PinRef, positive: boolean): PinMeaning {
@@ -95,7 +97,7 @@ function meaning(p: PinRef, positive: boolean): PinMeaning {
   switch (p.kind) {
     case "dlt": return positive ? m("a registered business sender", ["GENUINE", "CLEAR_REPORT"], BLOCKS) : m(`no sender registration on ${key}`, [], ["GENUINE", "CLEAR_REPORT"]);
     case "bulk": return positive ? m("company papers checked at the enterprise desk", ["GENUINE"], ["BAR_IMEI", "BLOCK_ROUTE", "DISCONNECT"]) : m(`no company papers on ${key}`, [], ["GENUINE"]);
-    case "police": return positive ? m("a police letter asking to keep the line live", ["KEEP_LIVE"], ["DISCONNECT", "BAR_IMEI", "REVERIFY", "BLOCK_ROUTE"]) : m(`no police letter on ${key}`, [], ["KEEP_LIVE"]);
+    case "police": return positive ? m("a police letter asking to keep the line live", ["KEEP_LIVE"], ["DISCONNECT", "BAR_IMEI", "REVERIFY", "BLOCK_ROUTE", "SUSPEND_TRUNK"]) : m(`no police letter on ${key}`, [], ["KEEP_LIVE"]);
     case "chakshu": {
       if (!positive) return m(`no citizen reports on ${key}`, [], ["LABEL_SPAM"]);
       const kind = subscriber(key).chakshuKind ?? "";
@@ -112,7 +114,7 @@ function meaning(p: PinRef, positive: boolean): PinMeaning {
       const [k, f, t] = p.ref.split("|");
       const r = callRecords(k!, f || null, t || null).stats;
       if (r.total >= 20 && r.inRatio >= 0.2) return m(`${Math.round(r.inRatio * 100)}% of calls come in: two-way traffic`, ["GENUINE", "CLOSE"], ["BAR_IMEI", "BLOCK_ROUTE", "LABEL_SPAM", "DISCONNECT"]);
-      if (r.total >= 20 && r.inRatio < 0.05) return m("almost no calls come in", ["BAR_IMEI", "BLOCK_ROUTE", "DISCONNECT"], ["GENUINE", "CLEAR_REPORT", "CLOSE"]);
+      if (r.total >= 20 && r.inRatio < 0.05) return m("almost no calls come in", ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"], ["GENUINE", "CLEAR_REPORT", "CLOSE"]);
       return m("call statistics");
     }
     case "handset": {
@@ -128,7 +130,7 @@ function meaning(p: PinRef, positive: boolean): PinMeaning {
     }
     case "group": { const r = sisters(key); return r.overLimit ? m(`${r.docCount} SIMs on one person's ID`, ["BAR_IMEI", "BLOCK_ROUTE"], ["GENUINE", "CLOSE"]) : m("the linked SIMs"); }
     case "shop": { const r = shopLookup(key); return r.found && (!r.verified || r.docsReused.length > 0) ? m("a shop that reused ID documents or is not verified", ["BAR_IMEI", "BLOCK_ROUTE"]) : m("the shop"); }
-    case "spoof": return m("calls that carried someone else's caller ID", ["BLOCK_ROUTE", "BAR_IMEI"]);
+    case "spoof": return m("calls that carried someone else's caller ID", ["SUSPEND_TRUNK", "BLOCK_ROUTE"], ["BAR_IMEI"]);
     default: return m(PIN_TITLE[p.kind].toLowerCase());
   }
 }
@@ -163,7 +165,8 @@ function needs(s: Scope, inPins: PinRef[]): Record<TAction, Need[]> {
   const policeSim = (s.a.kind === "MSISDN" ? [s.a.value] : T.attach.filter((x) => x.imei === imei).map((x) => x.msisdn)).find((n) => I().sub.get(norm(n))?.police) ?? num;
   return {
     BAR_IMEI: [[hs.length > 0, "the handset (look it up and pin it)", "imei", imei], [enoughSims && pinnedSims.size > 0, "the SIMs in the handset (pin them all)", "imei", imei], [statsHandset, "call statistics for the handset", "cdr", imei], [has("tower"), "the tower it uses (click one of the handset's towers, then pin it)", "imei", imei]],
-    BLOCK_ROUTE: [[has("route"), "the route lookup (who else uses it)", "switch", num], [hs.length > 0, "the handset", "imei", imei], [statsAny, "call statistics", "cdr", imei || num]],
+    BLOCK_ROUTE: [[has("route"), "the gateway lookup (who else uses it)", "route", GATEWAY.trunk], [has("spoof"), "the switch log (whose numbers the calls carried)", "switch", num], [statsAny, "call statistics", "cdr", imei || num]],
+    SUSPEND_TRUNK: [[has("number"), "the trunk's subscriber record (who rents it)", "sub", num], [has("spoof"), "the switch log (whose numbers the calls carried)", "switch", num], [statsAny, "call statistics", "cdr", num]],
     KEEP_LIVE: [[has("police"), "the police letter on file", "sub", policeSim], [has("number") || hs.length > 0, "the number or handset", "sub", num]],
     DISCONNECT: [[has("number"), "the number's subscriber record", "sub", num], [statsAny, "call statistics", "cdr", num], [has("swap") || has("forwarding") || has("spoof") || impersonation, "what makes the line bad (a swap, forwarding, the switch log, or reports of what the calls were)", "sub", num]],
     REVERIFY: [[has("number"), "the number's subscriber record", "sub", num], [has("swap"), "the SIM swap history", "sub", num]],
@@ -287,7 +290,8 @@ function challengeFor(s: Scope, inScope: PinRef[], action: TAction): Challenge[]
   const q = nums[0] ?? s.a.value;
   const ask: Record<TAction, [PinKind, string][]> = {
     BAR_IMEI: [["police", "is any of its SIMs on a police letter asking to keep it live? Check one SIM's police letter and pin what you find."], ["bulk", "are its SIMs on company papers (a business's bulk connection)? Check and pin what you find."]],
-    BLOCK_ROUTE: [["police", "is any SIM on a police letter? Check and pin what you find."]],
+    BLOCK_ROUTE: [["police", "is there a police letter on this line? Check and pin what you find."]],
+    SUSPEND_TRUNK: [["police", "is there a police letter asking to keep this line live? Check and pin what you find."]],
     DISCONNECT: [["police", "is there a police letter asking to keep this line live? Check and pin what you find."], ["swap", "was the SIM swapped from a long-time owner? Check the swap history and pin what you find."]],
     REVERIFY: [["police", "is there a police letter on this line? Check and pin what you find."]],
     LABEL_SPAM: [["dlt", "is it a registered business sender? Check and pin what you find."]],

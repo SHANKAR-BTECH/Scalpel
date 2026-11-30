@@ -740,7 +740,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   const radius = blast(a, act);
   must(!radius.second || (TELCO_PEERS as readonly string[]).includes(second), `This cuts off ${radius.genuine} line${radius.genuine === 1 ? "" : "s"} that look genuine, so a second person must check it with you. Pick who did.`);
   const agreed = act === a.ai.suggest;
-  const fraudAction = act === "BAR_IMEI" || act === "BLOCK_ROUTE" || act === "DISCONNECT" || act === "KEEP_LIVE" || act === "REVERIFY";
+  const fraudAction = act === "BAR_IMEI" || act === "BLOCK_ROUTE" || act === "SUSPEND_TRUNK" || act === "DISCONNECT" || act === "KEEP_LIVE" || act === "REVERIFY";
   const reported = report && fraudAction && a.reportable ? a.linked.map((l) => l.msisdn) : [];
   const tid = id("TD");
   const caseId = a.cases[0] ?? "TELCO";

@@ -139,7 +139,7 @@ test("each person only reaches their own pages", async ({ browser }) => {
 
 test("Telco-A engineer builds the trace, the decision opens only when the evidence fits, DoT gets the report; spoofed numbers are refused", async ({ browser }) => {
   const imran = await as(browser, "imran");
-  await expect(imran.getByTestId("alert-card")).toHaveCount(10);
+  await expect(imran.getByTestId("alert-card")).toHaveCount(11);
   await imran.goto("/telco/RIG-1");
   // Reset leaves a half-built trace: handset and tower only. Barring the handset is not open yet.
   await expect(imran.getByTestId("trace-saved")).toContainText("2 clues pinned");
@@ -199,14 +199,14 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await imran.locator("[data-testid=cite][data-key^='stats::']").check();
   await expect(imran.getByTestId("challenge-row").first()).toHaveAttribute("data-done", "yes");
   await expect(imran.getByTestId("call-ok")).toBeVisible();
-  await imran.getByTestId("t-reason").selectOption("Would cut off genuine customers");
+  await imran.getByTestId("t-reason").selectOption("Signals match the suggestion");
   await imran.getByTestId("t-ceir").check();
   await imran.getByTestId("t-report").check();
   if (await imran.getByTestId("t-second").count()) await imran.getByTestId("t-second").selectOption({ index: 1 });
   await imran.getByTestId("telco-decide").click();
-  await expect(imran.getByTestId("telco-decided")).toContainText("Overruled the AI", { timeout: 10_000 });
+  // A SIM box uses no shared route, so the scorecard and he agree: bar the handset.
+  await expect(imran.getByTestId("telco-decided")).toContainText("Agreed with the AI", { timeout: 10_000 });
   await expect(imran.getByTestId("telco-decided")).toContainText("Reported to DoT");
-  await expect(imran.getByTestId("telco-clash")).toContainText("genuine business lines");
   await imran.getByTestId("replay-trace").click();
   await expect(imran.getByTestId("trace-done")).toBeVisible({ timeout: 15_000 });
   await imran.getByTestId("police-packet").click();

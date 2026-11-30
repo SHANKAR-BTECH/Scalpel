@@ -158,7 +158,7 @@ export function switchLog(q: string): { found: boolean; note: string; rows: Swit
 
 export function route(q: string): { found: boolean; note: string; id: string; lines: { owner: string; kind: string }[]; devices: string[] } {
   const r = T.routes.find((x) => x.id.toLowerCase().includes(q.trim().toLowerCase()) && q.trim().length >= 4);
-  if (!r) return { found: false, note: "No route with this name. Routes look like TA-GW-56.", id: q, lines: [], devices: [] };
+  if (!r) return { found: false, note: "No route with this name. Gateways look like TA-SIP-3.", id: q, lines: [], devices: [] };
   return { found: true, note: `${r.lines.length} registered line${r.lines.length === 1 ? "" : "s"} and ${r.devices.length} flagged device${r.devices.length === 1 ? "" : "s"} use this route.`, id: r.id, lines: r.lines, devices: r.devices };
 }
 

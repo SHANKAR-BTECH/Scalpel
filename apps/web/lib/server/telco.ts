@@ -13,15 +13,16 @@
  * What leaves Telco-A: a report to DoT, which sets the Financial Fraud Risk Indicator that banks receive.
  * Call records never go to the bank; they go to police only, on a police request.
  */
-import { W, model, type WCall } from "./world";
+import { W, model, GATEWAY, type WCall } from "./world";
 import { callRecords } from "./lookup";
 import { T } from "./telcodata";
 
-export type TAction = "BAR_IMEI" | "BLOCK_ROUTE" | "DISCONNECT" | "REVERIFY" | "KEEP_LIVE" | "LABEL_SPAM" | "CLEAR_REPORT" | "GENUINE" | "CLOSE";
+export type TAction = "BAR_IMEI" | "BLOCK_ROUTE" | "SUSPEND_TRUNK" | "DISCONNECT" | "REVERIFY" | "KEEP_LIVE" | "LABEL_SPAM" | "CLEAR_REPORT" | "GENUINE" | "CLOSE";
 
 export const ACTION_LABEL: Record<TAction, string> = {
   BAR_IMEI: "Block the handset (CEIR) and cut off its SIMs",
-  BLOCK_ROUTE: "Block the whole gateway route",
+  BLOCK_ROUTE: "Block the whole SIP gateway (every line on it)",
+  SUSPEND_TRUNK: "Suspend this customer's internet calling line (SIP trunk) only",
   DISCONNECT: "Block the SIM: disconnect it and add it to the revoked list",
   REVERIFY: "Block outgoing calls and re-verify the owner",
   KEEP_LIVE: "Keep the line live for police and watch it",
@@ -143,6 +144,38 @@ export function alerts(): Alert[] {
       facts: [`${calls.length} of its calls reached ${victims} people who later reported fraud, ${avg >= 120 ? `${Math.round(avg / 60)} min` : `${avg} s`} on average`, `Linked to bank cases ${cases.join(", ") || "none"}`, r.route ? `Calls leave through ${r.route}` : "No gateway route"],
       clash, cases, sims: r.sims.map((s) => ({ msisdn: s.msisdn, kycName: s.kycName, activatedAt: s.activatedAt, calls: calls.filter((c) => c.realSim === s.msisdn).length })),
       calls: traceCalls(calls), linked: linkedFor(cases), reportable: true,
+    });
+  }
+  // The gang's internet calling line: every call on it carried someone else's caller ID.
+  {
+    const calls = W.calls.filter((c) => c.imei === GATEWAY.device);
+    const st = rec(GATEWAY.pilot);
+    const shownN = new Set(calls.map((c) => c.shownCaller)).size;
+    const victims = new Set(calls.map((c) => c.to)).size;
+    const cases = m.casesOfRig.get(GATEWAY.id) ?? [];
+    const route = T.routes.find((r) => r.devices.includes(GATEWAY.device));
+    const genuine = route?.lines.length ?? 0;
+    const rented = T.subscribers.find((x) => x.msisdn === GATEWAY.pilot)?.activatedAt ?? 0;
+    const before = calls.length ? Math.round((Math.min(...calls.map((c) => c.at)) - rented) / DAY) : 0;
+    list.push({
+      id: GATEWAY.id, kind: "MSISDN", value: GATEWAY.pilot, tone: "fraud",
+      title: "Internet calling line showing other people's numbers", sub: `SIP trunk ${GATEWAY.trunk} · ${GATEWAY.company}`,
+      rule: "Calls on a rented SIP trunk carried caller IDs that are not the trunk's own",
+      gauges: [
+        g("Calls showing someone else's number", `${calls.length} of ${calls.length}`, 1, true),
+        g("Different numbers shown", `${shownN}`, shownN / 10, shownN > 1),
+        g("Incoming calls", pct(st.inRatio), st.inRatio * 4, st.inRatio < 0.12),
+        g("Trunk rented", `${before} days before the calls`, 1 - before / 90, before < 60),
+        g("Genuine lines on the same gateway", `${genuine}`, genuine / 5, false),
+      ],
+      ai: { suggest: "BLOCK_ROUTE", confidence: 0.9, drivers: [`${calls.length} calls carried someone else's caller ID`, `almost no incoming calls (${pct(st.inRatio)})`, `trunk rented ${before} days before the calls`] },
+      options: ["BLOCK_ROUTE", "SUSPEND_TRUNK", "KEEP_LIVE"],
+      facts: [
+        `${calls.length} calls reached ${victims} people who later reported fraud`, `Linked to bank cases ${cases.join(", ") || "none"}`,
+        "Since 22 Oct 2024, DoT's system blocks calls from abroad that show an Indian (+91) number. These calls started inside India, on a rented line, so that check never saw them.",
+      ],
+      clash: genuine ? `${genuine} genuine business lines also use ${GATEWAY.gateway}. Blocking the gateway cuts them off too; suspending the trunk stops this customer alone.` : null,
+      cases, sims: [], calls: traceCalls(calls), linked: linkedFor(cases), reportable: true,
     });
   }
   W.soloSims.forEach((s, i) => {
@@ -322,7 +355,7 @@ export function alerts(): Alert[] {
 export const alertById = (id: string) => alerts().find((a) => a.id === id);
 
 /** The right call on each alert, for the audit sample only (never shown to the analyst before they decide). */
-export const EXPECTED: Record<string, TAction> = { "RIG-1": "BAR_IMEI", "RIG-2": "BAR_IMEI", "RIG-3": "BLOCK_ROUTE", "SIM-1": "DISCONNECT", "SIM-2": "REVERIFY", "FWD-1": "KEEP_LIVE", "BIZ-1": "GENUINE", "SPAM-1": "CLEAR_REPORT", "ABUSE-1": "DISCONNECT", "BULK-1": "GENUINE", "RIG-1B": "BAR_IMEI", "NEW-2": "CLOSE" };
+export const EXPECTED: Record<string, TAction> = { "RIG-1": "BAR_IMEI", "RIG-2": "BAR_IMEI", "RIG-3": "BAR_IMEI", "GW-1": "SUSPEND_TRUNK", "SIM-1": "DISCONNECT", "SIM-2": "REVERIFY", "FWD-1": "KEEP_LIVE", "BIZ-1": "GENUINE", "SPAM-1": "CLEAR_REPORT", "ABUSE-1": "DISCONNECT", "BULK-1": "GENUINE", "RIG-1B": "BAR_IMEI", "NEW-2": "CLOSE" };
 
 /** Whether an alert is on the queue yet: the watch alerts appear only after the decision they follow. */
 export const alertShown = (a: Alert, decided: Map<string, { action: TAction }>) => !a.after || a.after.actions.includes(decided.get(a.after.alert)?.action as TAction);
@@ -381,12 +414,12 @@ export function traceView(a: Alert): TraceView {
     const med = median(uniqueCash.map((c) => c.mins));
     const spoofN = shownMap.size;
     return {
-      device: { label: a.kind === "IMEI" ? a.title : a.value, sub: a.kind === "IMEI" ? `IMEI ${a.value}` : "the SIM that really made the calls" },
+      device: { label: a.kind === "IMEI" ? a.title : a.value, sub: a.kind === "IMEI" ? `IMEI ${a.value}` : a.id === GATEWAY.id ? `SIP trunk ${GATEWAY.trunk}: the line that really made the calls` : "the SIM that really made the calls" },
       sims, simsMore: Math.max(0, a.sims.length - sims.length), people, peopleMore: Math.max(0, persons.length - people.length), bank, edges, shown, cash: uniqueCash.slice(0, 5),
       totals: { calls: a.calls.length, people: persons.length, paid, medianMins: med },
       log: [
         `Read ${a.calls.length} call records for ${a.kind === "IMEI" ? `IMEI ${a.value}` : a.value}`,
-        a.kind === "IMEI" ? `${a.sims.length} SIMs have been used inside this one handset` : "One SIM, one handset: checking when the SIM was last changed",
+        a.kind === "IMEI" ? `${a.sims.length} SIMs have been used inside this one handset` : a.id === GATEWAY.id ? `An internet calling line rented by ${GATEWAY.company}: the caller sets the number shown` : "One SIM, one handset: checking when the SIM was last changed",
         "Scored the network counters against the SIM-box and fraud-line patterns",
         `${persons.length} people called; every one of them later reported fraud to a bank`,
         spoofN ? `${spoofN} number${spoofN > 1 ? "s" : ""} shown on victims' screens belong to other people: spoofed, never block` : "Calls showed the SIM's own number: no spoofing",
