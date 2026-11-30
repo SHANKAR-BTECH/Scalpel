@@ -118,11 +118,19 @@ describe("person and AI decide together", () => {
   it("an agreed hold becomes a proposal for the supervisor", async () => {
     const v = all().find((x) => aiView(x, START).suggest === "HOLD" && x.traced > 1000_00)!;
     await onTrail(v.a.id);
-    await decideAccount(priya, v.a.id, "HOLD", "Evidence matches the suggestion", "");
+    await decideAccount(priya, v.a.id, "HOLD", "My trail shows victims' money here", "");
     const d = await desk();
     expect(d.decisionByAccount.get(v.a.id)!.agreed).toBe(true);
     expect(d.pendingByAccount.get(v.a.id)!.amount).toBe(aiView(v, START).amount);
     await expect(decideAccount(priya, v.a.id, "NO_HOLD", "Other", "twice over")).rejects.toThrow(/already/);
+  });
+  it("keeps the call she locked before Scalpel's view, and marks a change made after it", async () => {
+    const v = all().find((x) => aiView(x, START).suggest === "HOLD" && x.traced > 1000_00)!;
+    await onTrail(v.a.id);
+    await decideAccount(priya, v.a.id, "HOLD", "My trail shows victims' money here", "", null, { choice: "NO_HOLD", amount: null });
+    const d = await desk();
+    expect(d.decisionByAccount.get(v.a.id)!.changedAfterAi).toBe(true);
+    expect((d.chain.find((e) => e.type === "DECISION")!.payload as { first: { choice: string } }).first.choice).toBe("NO_HOLD");
   });
   it("overruling a confident AI needs sign-off, and a send-back reopens the account", async () => {
     const v = all().find((x) => { const ai = aiView(x, START); return ai.suggest === "HOLD" && ai.confidence >= 0.8; })!;
@@ -137,7 +145,7 @@ describe("person and AI decide together", () => {
     d = await desk();
     expect(d.decisionByAccount.has(v.a.id)).toBe(false);
     expect(d.returned.get(v.a.id)!.signoff!.note).toMatch(/minutes/);
-    await decideAccount(priya, v.a.id, "HOLD", "Evidence matches the suggestion", "");
+    await decideAccount(priya, v.a.id, "HOLD", "My trail shows victims' money here", "");
     expect((await desk()).decisionByAccount.get(v.a.id)!.agreed).toBe(true);
   });
   it("refuses a hold on a police request that can't be used", async () => {
@@ -149,7 +157,7 @@ describe("person and AI decide together", () => {
   it("the tamper test catches a changed entry and leaves the record alone", async () => {
     const v = all().find((x) => aiView(x, START).suggest === "HOLD" && x.traced > 1000_00)!;
     await onTrail(v.a.id);
-    await decideAccount(priya, v.a.id, "HOLD", "Evidence matches the suggestion", "");
+    await decideAccount(priya, v.a.id, "HOLD", "My trail shows victims' money here", "");
     const before = (await desk()).chain.map((e) => e.hash).join();
     const r = await tamperTest(meera);
     expect(r.row).toBeTypeOf("number");
@@ -363,8 +371,8 @@ describe("Priya builds the money trail herself", () => {
     expect(checkTrail(c.id, pins, { [v.a.id]: v.traced }).holds.find((h) => h.account === v.a.id)!.verdict).toBe("matches");
     const mine = Math.max(1000_00, Math.round(aiView(v, START).amount * 0.95 / 100) * 100);
     await saveTrail(priya, c.id, pins, { [v.a.id]: mine }, "full trail");
-    await expect(decideAccount(priya, v.a.id, "HOLD", "Evidence matches the suggestion", "", aiView(v, START).amount + 100_00)).rejects.toThrow(/more than/);
-    await decideAccount(priya, v.a.id, "HOLD", "Evidence matches the suggestion", "");
+    await expect(decideAccount(priya, v.a.id, "HOLD", "My trail shows victims' money here", "", aiView(v, START).amount + 100_00)).rejects.toThrow(/more than/);
+    await decideAccount(priya, v.a.id, "HOLD", "My trail shows victims' money here", "");
     const d = await desk();
     expect(d.pendingByAccount.get(v.a.id)!.amount).toBe(mine);
     const dec = d.decisionByAccount.get(v.a.id)! as unknown as { trail: { version: number; hash: string } };
@@ -420,7 +428,7 @@ describe("Vikram checks the evidence before approving", () => {
     const c = model().cases[0]!;
     const v = [...model().accounts.values()].find((x) => c.accounts.includes(x.a.id) && aiView(x, START).suggest === "HOLD" && x.traced > 5000_00)!;
     await saveTrail(priya, c.id, fullPins(c.id), {}, "");
-    await decideAccount(priya, v.a.id, "HOLD", "Evidence matches the suggestion", "");
+    await decideAccount(priya, v.a.id, "HOLD", "My trail shows victims' money here", "");
     const d = await desk();
     return { d, pid: d.pendingByAccount.get(v.a.id)!.pid, v };
   }
@@ -617,7 +625,7 @@ describe("The proof: harm counted both ways, re-checked by Meera", () => {
     await saveTrail(priya, c().id, [...fullPins(c().id), ...outs], {}, "");
     const vsHold = [...m.accounts.values()].filter((x) => c().accounts.includes(x.a.id) && aiView(x, START).suggest === "HOLD").slice(0, 4);
     for (const v of vsHold) {
-      await decideAccount(priya, v.a.id, "HOLD", "Evidence matches the suggestion", "");
+      await decideAccount(priya, v.a.id, "HOLD", "My trail shows victims' money here", "");
       const d = await desk();
       const pid = d.pendingByAccount.get(v.a.id)!.pid;
       await decide(vikram, pid, true, "", { ...CHECKED, seconds: fast ? 5 : 45, spot: spotAnswer(d, pid) });

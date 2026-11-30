@@ -83,7 +83,7 @@ function Group({ alert, g, labels }: { alert: string; g: GroupView; labels: Reco
         <fieldset className="flex flex-wrap gap-3 text-[13.5px]">
           <legend className="label mb-1">Do this to the ticked SIMs</legend>
           {Object.entries(labels).map(([k, v]) => (
-            <label key={k} className="flex items-center gap-1.5"><input type="radio" name="action" value={k} defaultChecked={k === "REVERIFY"} data-testid={`group-${k}`} className="accent-[var(--phone)]" />{v}</label>
+            <label key={k} className="flex items-center gap-1.5"><input type="radio" name="action" value={k} required data-testid={`group-${k}`} className="accent-[var(--phone)]" />{v}</label>
           ))}
         </fieldset>
         <input name="note" className="input" placeholder="Note (what you checked)" />

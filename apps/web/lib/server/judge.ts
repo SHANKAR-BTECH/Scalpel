@@ -13,7 +13,7 @@ export interface AiView {
 }
 
 export const REASONS = [
-  "Evidence matches the suggestion",
+  "My trail shows victims' money here",
   "Long-standing account with normal history",
   "Looks like account takeover (SIM swap), not a mule",
   "Police request can't be used as it is",

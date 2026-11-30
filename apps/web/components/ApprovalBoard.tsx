@@ -42,9 +42,6 @@ export function ApprovalBoard({ items }: { items: ApprovalItem[] }) {
                   </span>
                   <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px]">
                     <span className="muted">{i.caseId} · {i.by}</span>
-                    {i.agreed === true && <span className="chip chip-good">Agrees with AI</span>}
-                    {i.agreed === false && <span className="chip chip-warn">Overrules AI</span>}
-                    {i.clash && <span className="chip chip-warn"><TriangleAlert size={12} aria-hidden />Clash</span>}
                     {i.mine && <span className="chip chip-grey">Yours</span>}
                   </span>
                 </span>
@@ -74,10 +71,10 @@ export function ApprovalBoard({ items }: { items: ApprovalItem[] }) {
                   : <span className="inline-flex items-center gap-1.5 text-[var(--bad)]"><X size={15} aria-hidden />More than the victims&apos; money</span>}
               </Row>
             )}
-            {cur.aiText && <Row k="AI suggested">{cur.aiText}</Row>}
+            {cur.aiText && !cur.review && <Row k="AI suggested">{cur.aiText}</Row>}
             {cur.officerChoice && <Row k="Officer chose">{cur.officerChoice}</Row>}
             {cur.reason && <Row k="Officer's reason">{cur.reason}{cur.note ? <span className="block text-[13px] muted">&ldquo;{cur.note}&rdquo;</span> : null}</Row>}
-            {cur.score && <Row k="Mule score">{cur.score}</Row>}
+            {cur.score && !cur.review && <Row k="Mule score">{cur.score}</Row>}
             {cur.rules && !cur.review && <Row k="Rules">{cur.rules}</Row>}
           </dl>
           {cur.clash && !cur.review && <p className="mt-4 rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13.5px] text-[var(--warn)]"><b>Evidence clashes:</b> {cur.clash}</p>}
@@ -91,7 +88,7 @@ export function ApprovalBoard({ items }: { items: ApprovalItem[] }) {
                     <input name="note" placeholder="Why (the officer sees this)" className="input flex-1 py-2" />
                   </ActForm>
                 </div>
-              ) : cur.review ? <HoldReview pid={cur.pid!} r={cur.review} /> : (
+              ) : cur.review ? <HoldReview pid={cur.pid!} r={cur.review} ai={{ text: cur.aiText, score: cur.score, clash: cur.clash }} /> : (
                 <div className="flex flex-wrap items-start gap-3">
                   <ActForm action={decideAction} hidden={{ pid: cur.pid!, approve: "yes", note: "" }} label="Approve" testid="approve" />
                   <ActForm action={decideAction} hidden={{ pid: cur.pid!, approve: "no" }} label="Reject" variant="danger" testid="reject" className="flex min-w-[320px] flex-1 items-center gap-2">

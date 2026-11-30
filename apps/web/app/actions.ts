@@ -121,8 +121,9 @@ export async function holderReplyAction(_: Result | null, f: FormData) {
   return run(() => D.holderReply(ref, str(f, "text"), name));
 }
 export async function decideAccountAction(_: Result | null, f: FormData) {
-  const amt = str(f, "amount").trim();
-  return run(async () => D.decideAccount(await me(), str(f, "account"), str(f, "choice") as "HOLD", str(f, "reason"), str(f, "note"), amt ? rupeesToPaise(amt) : null));
+  const amt = str(f, "amount").trim(), firstAmt = str(f, "firstAmount").trim();
+  const first = { choice: str(f, "firstChoice") as "HOLD", amount: firstAmt ? rupeesToPaise(firstAmt) : null };
+  return run(async () => D.decideAccount(await me(), str(f, "account"), str(f, "choice") as "HOLD", str(f, "reason"), str(f, "note"), amt ? rupeesToPaise(amt) : null, first));
 }
 export async function decideClearAction(_: Result | null, f: FormData) {
   return run(async () => D.decideClear(await me(), f.getAll("account").map(String)));

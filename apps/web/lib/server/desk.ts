@@ -46,7 +46,7 @@ export interface TelcoAction { kind: "IMEI" | "MSISDN" | "ROUTE"; value: string;
 export interface SimCheck { msisdn: string; swappedHoursAgo: number | null; at: number; by: string }
 
 /** One person-vs-AI decision on an account. Overruling a confident AI needs the supervisor's sign-off. */
-export interface Decision {
+export interface Decision { changedAfterAi: boolean;
   did: string; account: string; caseId: string; by: string; at: number;
   ai: { suggest: Choice; confidence: number; clash: string | null };
   choice: Choice; reason: string; note: string; agreed: boolean; needsSignoff: boolean; pid?: string;
@@ -162,7 +162,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         break;
       }
       case "DECISION":
-        decisions.set(p.did, { did: p.did, account: p.account, caseId: e.caseId, by: e.actor, at: e.at, ai: p.ai, choice: p.choice, reason: p.reason, note: p.note ?? "", agreed: p.agreed, needsSignoff: p.needsSignoff, pid: p.pid ?? undefined, open: true, trail: p.trail ?? null, amount: p.amount ?? null });
+        decisions.set(p.did, { did: p.did, account: p.account, caseId: e.caseId, by: e.actor, at: e.at, ai: p.ai, choice: p.choice, reason: p.reason, note: p.note ?? "", agreed: p.agreed, needsSignoff: p.needsSignoff, pid: p.pid ?? undefined, open: true, trail: p.trail ?? null, amount: p.amount ?? null, changedAfterAi: Boolean(p.changedAfterAi) });
         break;
       case "SIGNOFF": {
         const dd = decisions.get(p.did);
@@ -442,7 +442,7 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
   return { message: msg };
 }
 
-export async function decideAccount(u: User, account: string, choice: Choice, reason: string, note: string, amount: number | null = null): Promise<ActionResult> {
+export async function decideAccount(u: User, account: string, choice: Choice, reason: string, note: string, amount: number | null = null, first: { choice: Choice; amount: number | null } | null = null): Promise<ActionResult> {
   must(u.role === "officer", "Only the fraud officer decides on accounts.");
   must(["HOLD", "NO_HOLD", "SEND_BACK"].includes(choice), "Pick what to do.");
   must((REASONS as readonly string[]).includes(reason), "Pick a reason.");
@@ -466,10 +466,14 @@ export async function decideAccount(u: User, account: string, choice: Choice, re
   must(choice !== "SEND_BACK" || ai.rules.length > 0 || note.trim().length >= 5, "Say what the police must fix.");
   must(reason !== "Other" || note.trim().length >= 5, "Write a short note for 'Other'.");
   const agreed = choice === ai.suggest;
+  // What she locked before Scalpel's view opened, and whether she moved after seeing it.
+  const locked = first ?? { choice, amount: choice === "HOLD" ? hold : null };
+  must(["HOLD", "NO_HOLD", "SEND_BACK"].includes(locked.choice), "Lock your own call before you see Scalpel's view.");
+  const changedAfterAi = locked.choice !== choice || (choice === "HOLD" && locked.amount !== null && locked.amount !== hold);
   const needsSignoff = !agreed && ai.confidence >= SIGNOFF_AT;
   const did = id("D"), pid = choice === "HOLD" ? id("P") : undefined;
   const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [
-    { at: now, actor: u.id, type: "DECISION", caseId, payload: { did, account, ai: { suggest: ai.suggest, confidence: ai.confidence, clash: ai.clash }, choice, reason, note: note.trim().slice(0, 500), agreed, needsSignoff, pid: pid ?? null, trail: { caseId: tr.caseId, version: tr.version, hash: tr.hash }, amount: choice === "HOLD" ? hold : null } },
+    { at: now, actor: u.id, type: "DECISION", caseId, payload: { did, account, ai: { suggest: ai.suggest, confidence: ai.confidence, clash: ai.clash }, choice, reason, note: note.trim().slice(0, 500), agreed, needsSignoff, first: locked, changedAfterAi, pid: pid ?? null, trail: { caseId: tr.caseId, version: tr.version, hash: tr.hash }, amount: choice === "HOLD" ? hold : null } },
   ];
   if (pid) drafts.push({ at: now, actor: u.id, type: "PROPOSE", caseId, payload: { pid, kind: "HOLD", account, amount: hold, note: `${reason}${note ? `: ${note}` : ""}` } });
   await s.append(drafts, (c) => {

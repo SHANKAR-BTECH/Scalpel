@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CallerCheck } from "@/components/CallerCheck";
 import { ChevronLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/server/auth";
@@ -178,12 +179,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
                 );
               })}
             </ul>
-            {c.shownCallers.filter((s) => s.spoofed).map((s) => (
-              <div key={s.msisdn} className="mt-3 rounded-xl border border-[#f1b8b1] bg-[var(--bad-tint)] p-3 text-[13px]" data-testid="spoof-note">
-                <p className="font-semibold text-[var(--bad)]">Do not block {s.msisdn}</p>
-                <p className="mt-1">Victims saw this number, but the network shows the calls came from the SIMs above. {s.protected ? "It is a registered 1600-series business number (" + (s.owner ?? "a business") + ")." : `It belongs to an innocent customer${s.owner ? ` (${s.owner})` : ""} whose phone made no such call.`} Blocking it would punish the wrong person.</p>
-              </div>
-            ))}
+            {c.shownCallers.map((s) => <CallerCheck key={s.msisdn} msisdn={s.msisdn} calls={s.calls} spoofed={s.spoofed} isProtected={s.protected} owner={s.owner} />)}
             {linked.length > 0 && <p className="mt-3 text-[13px]">The same phone is behind {linked.map((l, i) => <span key={l}>{i > 0 && ", "}<Link className="link" href={`/case/${l}`}>{l}</Link></span>)}.</p>}
           </div>
 

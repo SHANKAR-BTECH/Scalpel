@@ -9,6 +9,21 @@ async function as(browser: Browser, who: string): Promise<Page> {
   return p;
 }
 
+/** Priya's card, commit first: she locks her own call, Scalpel's view opens, and (here) she goes with it. Returns the AI's pick. */
+async function lockThenAgree(card: import("@playwright/test").Locator): Promise<string> {
+  const id = (await card.getAttribute("data-account"))!;
+  await card.getByTestId("pick-NO_HOLD").check();
+  await card.getByTestId(`lock-${id}`).click();
+  const view = card.getByTestId("ai-view");
+  await expect(view).toBeVisible();
+  const pick = (await view.getAttribute("data-ai-pick"))!;
+  await card.getByTestId(`pick-${pick}`).check();
+  if (pick === "HOLD") await card.getByTestId("hold-amount").fill((await view.getAttribute("data-ai-amount"))!);
+  await card.getByTestId("reason").selectOption({ index: 1 });
+  await card.getByTestId(`decide-${id}`).click();
+  return pick;
+}
+
 /** Priya builds her money trail on CASE-001 the way she would by hand: pin each victim's payment, open the account
  *  that received it, select the payments out after the victim's credit, pin them, and save. */
 async function buildTrail(p: Page, upto = 6) {
@@ -67,9 +82,7 @@ test("officer proposes, supervisor is notified live and approves, holder explain
     const card = priya.getByTestId("decision-card");
     await expect(card).toBeVisible({ timeout: 30_000 });
     const id = (await card.getAttribute("data-account"))!;
-    const hold = (await card.getByTestId("hold-amount").count()) > 0;
-    if (hold && !(await card.getByTestId("hold-amount").inputValue())) await card.getByTestId("use-ai-amount").click();
-    await card.getByTestId(`decide-${id}`).click();
+    const hold = (await lockThenAgree(card)) === "HOLD";
     await expect(priya.getByTestId("flash")).toBeVisible();
     await expect(priya.locator(`[data-testid=decision-card][data-account=${id}]`)).toHaveCount(0, { timeout: 10_000 });
     if (hold) acct = id;
@@ -188,6 +201,7 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await expect(imran.getByTestId("call-ok")).toBeVisible();
   await imran.getByTestId("t-reason").selectOption("Would cut off genuine customers");
   await imran.getByTestId("t-ceir").check();
+  await imran.getByTestId("t-report").check();
   if (await imran.getByTestId("t-second").count()) await imran.getByTestId("t-second").selectOption({ index: 1 });
   await imran.getByTestId("telco-decide").click();
   await expect(imran.getByTestId("telco-decided")).toContainText("Overruled the AI", { timeout: 10_000 });
@@ -226,8 +240,7 @@ test("evidence file downloads and verifies; a changed file is caught", async ({ 
   await priya.goto("/case/CASE-001");
   const card = priya.getByTestId("decision-card");
   await expect(card).toBeVisible({ timeout: 30_000 });
-  if (await card.getByTestId("use-ai-amount").count()) await card.getByTestId("use-ai-amount").click();
-  await card.getByTestId(`decide-${await card.getAttribute("data-account")}`).click();
+  await lockThenAgree(card);
   await expect(priya.locator("[data-testid=decided-chip],[data-testid=pending-chip]").first()).toBeVisible({ timeout: 10_000 });
   const meera = await as(browser, "meera");
   const dl = meera.waitForEvent("download");
@@ -278,13 +291,15 @@ test("officer and AI decide together; an overrule goes to the supervisor, who se
   await buildTrail(priya);
   const card = priya.getByTestId("decision-card").first();
   await expect(card).toBeVisible({ timeout: 30_000 });
-  await card.getByTestId("why-toggle").click();
-  await expect(card.getByTestId("why").locator("li")).toHaveCount(6);
+  // Scalpel's view stays shut until she locks her own call.
+  await expect(card.getByTestId("ai-view")).toHaveCount(0);
   // Unsure cards (grey-zone score) come first and need no sign-off; overruling a confident AI does.
   let acct = "";
   for (let i = 0; i < 6; i++) {
     acct = (await card.getAttribute("data-account"))!;
-    await card.getByText("Don't hold, keep watching").click();
+    await card.getByTestId("pick-NO_HOLD").check();
+    await card.getByTestId(`lock-${acct}`).click();
+    if (i === 0) { await card.getByTestId("why-toggle").click(); await expect(card.getByTestId("why").locator("li")).toHaveCount(6); }
     if (await card.getByTestId("needs-signoff").count()) break;
     await card.locator("select[name=reason]").selectOption({ index: 2 });
     await card.getByTestId(`decide-${acct}`).click();
@@ -442,9 +457,7 @@ test("Meera's proof: freeze-as-asked against the team, a sampled line re-checked
     const card = priya.getByTestId("decision-card");
     await expect(card).toBeVisible({ timeout: 30_000 });
     const id = (await card.getAttribute("data-account"))!;
-    const hold = (await card.getByTestId("hold-amount").count()) > 0;
-    if (hold && !(await card.getByTestId("hold-amount").inputValue())) await card.getByTestId("use-ai-amount").click();
-    await card.getByTestId(`decide-${id}`).click();
+    const hold = (await lockThenAgree(card)) === "HOLD";
     await expect(priya.locator(`[data-testid=decision-card][data-account=${id}]`)).toHaveCount(0, { timeout: 10_000 });
     if (hold) acct = id;
   }
@@ -531,6 +544,7 @@ test("ABUSE-1: real papers tempt a clear; Imran cites the reports, answers his o
   await row.getByTestId("answer").selectOption({ index: 1 });
   await expect(imran.getByTestId("call-ok")).toBeVisible();
   await expect(imran.getByTestId("t-second")).toBeVisible();
+  await imran.getByTestId("t-reason").selectOption({ index: 1 });
   await imran.getByTestId("telco-decide").click();
   await expect(imran.getByTestId("telco-decide-result")).toContainText(/second person/);
   await imran.getByTestId("t-second").selectOption("Arjun Nair, senior analyst");

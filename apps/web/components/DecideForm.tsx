@@ -10,8 +10,8 @@ import { ActForm } from "./ActForm";
 import { callCheckAction, telcoDecideAction } from "@/app/actions";
 import type { BlastView, LinkedView, TraceSummary } from "./NumberTrace";
 
-export function DecideForm({ alert, aiPick, options, trace, labels, reasons, blasts, peers, ceirOffer, linked, reportable, Steps, BlastLine }: {
-  alert: string; aiPick: TAction; options: TAction[]; trace: TraceSummary & { meanings: PinMeaning[] }; labels: Record<TAction, string>; reasons: readonly string[];
+export function DecideForm({ alert, options, trace, labels, reasons, blasts, peers, ceirOffer, linked, reportable, Steps, BlastLine }: {
+  alert: string; options: TAction[]; trace: TraceSummary & { meanings: PinMeaning[] }; labels: Record<TAction, string>; reasons: readonly string[];
   blasts: Partial<Record<TAction, BlastView>>; peers: readonly string[]; ceirOffer: boolean; linked: LinkedView[]; reportable: boolean;
   Steps: React.ComponentType<{ x: TraceSummary["actions"][number]; alert: string; prefix: string }>;
   BlastLine: React.ComponentType<{ b?: BlastView; action: TAction }>;
@@ -44,7 +44,7 @@ export function DecideForm({ alert, aiPick, options, trace, labels, reasons, bla
         {trace.actions.filter((x) => options.includes(x.action)).map((x) => (
           <label key={x.action} data-ready={x.ready ? "yes" : "no"} data-testid={`opt-${x.action}`} className={`flex items-start gap-2.5 rounded-xl px-2.5 py-2 text-[14px] transition-colors ${x.ready ? "cursor-pointer hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" : "opacity-60"}`}>
             <input type="radio" name="action" value={x.action} disabled={!x.ready} checked={act === x.action} onChange={() => { setAct(x.action); setAnswers({}); }} className="mt-1 accent-[var(--phone)]" data-testid={`t-option-${x.action}`} />
-            <span>{labels[x.action]}{x.action === aiPick && <span className="chip chip-phone ml-1.5">AI</span>}
+            <span>{labels[x.action]}
               {!x.ready && <Steps x={x} alert={alert} prefix="Still missing" />}
               <BlastLine b={blasts[x.action]} action={x.action} />
             </span>
@@ -118,7 +118,8 @@ export function DecideForm({ alert, aiPick, options, trace, labels, reasons, bla
       )}
 
       <label className="block"><span className="label">Reason</span>
-        <select name="reason" className="input mt-1" defaultValue={reasons[0]} data-testid="t-reason">
+        <select name="reason" className="input mt-1" defaultValue="" required data-testid="t-reason">
+          <option value="" disabled>Pick a reason</option>
           {reasons.map((r) => <option key={r}>{r}</option>)}
         </select>
       </label>
@@ -140,7 +141,7 @@ export function DecideForm({ alert, aiPick, options, trace, labels, reasons, bla
       )}
       {reportable && linked.length > 0 && (
         <label className="flex items-start gap-3 rounded-2xl bg-[var(--phone-tint)] px-3.5 py-3 text-[13px]">
-          <input type="checkbox" name="report" defaultChecked className="switch mt-0.5" data-testid="t-report" />
+          <input type="checkbox" name="report" className="switch mt-0.5" data-testid="t-report" />
           <span><b>Report to DoT</b> (through DIP). These phones were activated through the same retailer the same week and sit on mule accounts:
             <span className="mt-1 block mono text-[12px]">{linked.map((l) => `${l.msisdn} (${l.name}, now ${l.band})`).join(" · ")}</span>
             <span className="mt-1 block muted">DoT can raise their fraud-risk rating to High. Banks see only that rating.</span>

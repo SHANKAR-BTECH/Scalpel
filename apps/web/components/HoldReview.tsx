@@ -19,7 +19,7 @@ const CHECKS: { key: "path" | "amount" | "police" | "impact"; title: string; ask
   { key: "impact", title: "Holder impact", ask: "What does the hold leave the holder to live on?" },
 ];
 
-export function HoldReview({ pid, r }: { pid: string; r: Review }) {
+export function HoldReview({ pid, r, ai }: { pid: string; r: Review; ai?: { text: string | null; score: string | null; clash: string | null } }) {
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
   const [done, setDone] = useState<Set<string>>(new Set());
@@ -35,11 +35,7 @@ export function HoldReview({ pid, r }: { pid: string; r: Review }) {
 
   return (
     <div className="mt-4 space-y-3" data-testid="hold-review">
-      {r.flags.length > 0 && (
-        <ul className="space-y-1 rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13.5px] text-[var(--warn)]" data-testid="review-flags">
-          {r.flags.map((f) => <li key={f} className="flex gap-2"><TriangleAlert size={15} className="mt-0.5 shrink-0" aria-hidden />{f}</li>)}
-        </ul>
-      )}
+      {done.size < 4 && <p className="text-[13px] muted" data-testid="ai-later">Open and check all four yourself. The officer&apos;s AI view and the warnings open after that, so your read comes first.</p>}
 
       {CHECKS.map((c) => (
         <div key={c.key} className="rounded-xl border border-[var(--line)]" data-testid={`check-${c.key}`}>
@@ -64,6 +60,18 @@ export function HoldReview({ pid, r }: { pid: string; r: Review }) {
       ))}
 
       <div className="flex flex-wrap items-start gap-3 border-t border-[var(--line)] pt-4">
+        {done.size === 4 && (
+          <div className="mb-1 w-full basis-full space-y-2" data-testid="review-ai">
+            {ai?.text && <p className="text-[13.5px]"><span className="label block">AI suggested</span>{ai.text}</p>}
+            {ai?.score && <p className="text-[13.5px]"><span className="label block">Mule score</span>{ai.score}</p>}
+            {ai?.clash && <p className="rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13.5px] text-[var(--warn)]"><b>Evidence clashes:</b> {ai.clash}</p>}
+            {r.flags.length > 0 && (
+              <ul className="space-y-1 rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13.5px] text-[var(--warn)]" data-testid="review-flags">
+                {r.flags.map((f) => <li key={f} className="flex gap-2"><TriangleAlert size={15} className="mt-0.5 shrink-0" aria-hidden />{f}</li>)}
+              </ul>
+            )}
+          </div>
+        )}
         <ActForm action={decideAction} hidden={{ pid, approve: "yes", seconds: secs }} label={ready ? "Approve" : `Approve (${left ? `${left} check${left === 1 ? "" : "s"} left` : "spot-check left"})`} testid="approve" disabled={!ready} className="flex flex-wrap items-center gap-2">
           {[...done].map((k) => <input key={k} type="hidden" name="check" value={k} />)}
           <input type="hidden" name="spot" value={spot} />

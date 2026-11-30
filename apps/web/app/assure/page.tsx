@@ -61,7 +61,7 @@ export default async function Assure() {
       <section className="mt-6 card p-4" data-testid="ledger">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2>Person and AI: every decision</h2>
-          <p className="text-[13px] muted">{d.decisions.length} decisions · {d.decisions.filter((x) => x.agreed).length} agreed with the AI · {d.decisions.filter((x) => !x.agreed).length} overruled</p>
+          <p className="text-[13px] muted">{d.decisions.length} decisions · {d.decisions.filter((x) => x.agreed).length} agreed with the AI · {d.decisions.filter((x) => !x.agreed).length} overruled · <span data-testid="changed-after-ai">{d.decisions.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>
         </div>
         {d.decisions.length === 0 ? <p className="mt-2 text-[13.5px] muted">No decisions yet. They appear here as the fraud officer works cases.</p> : (
           <>

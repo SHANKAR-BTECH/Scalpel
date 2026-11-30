@@ -114,7 +114,7 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
               <span className="ml-2 text-[12.5px] muted">Opens when your saved trace supports an option.</span>
             </div>
           ) : (
-            <DecideForm alert={a.id} aiPick={a.ai.suggest} options={a.options} trace={trace} labels={labels} reasons={reasons} blasts={blasts} peers={peers}
+            <DecideForm alert={a.id} options={a.options} trace={trace} labels={labels} reasons={reasons} blasts={blasts} peers={peers}
               ceirOffer={a.options.includes("BAR_IMEI")} linked={linked} reportable={a.reportable} Steps={Steps} BlastLine={BlastLine} />
           )}
         </section>
@@ -200,12 +200,13 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
         ) : <>
         <section className="card p-5" data-testid="signals">
           <h2>Network counters</h2>
+          <p className="mt-1 text-[12.5px] muted">Raw counts from the switch. What they mean for this alert is your call.</p>
           <ul className="mt-3 space-y-3">
             {a.gauges.map((g, i) => (
               <li key={g.label} data-testid="gauge">
                 <div className="flex items-baseline justify-between gap-3 text-[13.5px]"><span>{g.label}</span><span className="font-medium">{g.text}</span></div>
                 <div className="thread mt-1.5" style={{ height: 5 }}>
-                  <div className="thread-fill" style={{ width: `${g.level * 100}%`, transitionDelay: `${i * 120}ms`, background: g.bad ? "var(--warn)" : "var(--good)" }} />
+                  <div className="thread-fill" style={{ width: `${g.level * 100}%`, transitionDelay: `${i * 120}ms`, background: "var(--phone)" }} />
                 </div>
               </li>
             ))}
