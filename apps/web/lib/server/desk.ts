@@ -616,7 +616,9 @@ export async function runTrace(u: User, caseId: string): Promise<ActionResult> {
   const chk = checkTrail(caseId, pins, {});
   await s.append([{ at: now, actor: u.id, type: "TRAIL_SAVED", caseId, payload: { caseId, version, hash, pins, holds: {}, note: "Traced by Scalpel.", reached: chk.reached, source: "scalpel" } }],
     (ch) => must((fold(ch, now).trails.get(caseId)?.version ?? 0) === version - 1, "Someone saved this trail at the same time. Reload and try again."));
-  return { message: `Traced: ${chk.reached.length} accounts reached. Scalpel's draft plan is ready for your review.` };
+  // Count as the case page does: this case's accounts at our bank (the trail also passes accounts of other cases).
+  const here = chk.reached.filter((a) => c.accounts.includes(a)).length;
+  return { message: `Traced: ${here} accounts of this case reached. Scalpel's draft plan is ready for your review.` };
 }
 
 export interface PlanAnswer { account: string; verdict: "agree" | "change" | ""; choice?: string; amount?: number | null; reason?: string; note?: string }

@@ -36,6 +36,12 @@ export default async function Approvals() {
     return { by: userById(x.by)?.name ?? x.by, draft: x.draft ? say(x.draft.choice, x.draft.amount) : null, final: say(x.choice, x.amount), changed: x.changedAfterAi,
       reviewed: x.reviewed, reason: x.reason, note: x.note || null };
   };
+  // What the officer did with Scalpel's draft, as one more answer for Vikram's Ask Scalpel (first, so it wins ties).
+  const officerAnswer = (w: PriyaWork | null) => ({ id: "officer", q: "What did the officer change?", keys: ["priya", "officer", "change", "changed", "overrule", "overruled", "edit", "edited", "agreed", "differ"],
+    a: !w ? "The officer's review isn't on record for this hold."
+      : !w.draft ? `${w.by} proposed ${w.final} without a Scalpel draft.`
+      : w.changed ? `Scalpel drafted ${w.draft}; ${w.by} changed it to ${w.final}. Their reason: ${w.reason || "none given"}${w.note ? ` (${w.note})` : ""}. Check that the payments back the change.`
+      : `${w.by} agreed with Scalpel's draft (${w.draft})${w.reason ? `: ${w.reason}` : ""}${w.reviewed ? ", after opening the evidence" : ""}.` });
   const done = d.proposals.filter((p) => p.status !== "pending").sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0)).slice(0, 8);
   const items: ApprovalItem[] = [
     ...overrules.map((x): ApprovalItem => {
@@ -60,7 +66,7 @@ export default async function Approvals() {
         officerChoice: null, reason: x?.reason ?? null, note: (x ? x.note : p.note) || null,
         review: p.kind === "HOLD" ? hideTrap(holdReview(d, p.pid)) : null, seed: Boolean(p.seed),
         split: p.kind === "RETURN" ? (p.split ?? []).map((l) => ({ name: l.name, complaint: l.complaint, amount: inr(l.amount) })) : null, order: p.order ? p.order.ref : null,
-        brief: p.kind === "HOLD" ? briefOf(p.pid) : null, ask: p.kind === "HOLD" ? answersFor(v, p.caseId, { choice: "HOLD", amount: p.amount }) : null, saved: p.kind === "HOLD" ? savedOf(p.pid) : null, priya: p.kind === "HOLD" ? priyaOf(p.pid) : null,
+        brief: p.kind === "HOLD" ? briefOf(p.pid) : null, ask: p.kind === "HOLD" ? [officerAnswer(priyaOf(p.pid)), ...answersFor(v, p.caseId, { choice: "HOLD", amount: p.amount }, d.now)] : null, saved: p.kind === "HOLD" ? savedOf(p.pid) : null, priya: p.kind === "HOLD" ? priyaOf(p.pid) : null,
       };
     }),
   ];

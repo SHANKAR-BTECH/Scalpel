@@ -12,10 +12,13 @@ import { userById } from "@/lib/users";
 import { LearningPanel } from "@/components/LearningPanel";
 import { learningView } from "@/lib/server/coworker";
 import { alertById, ACTION_LABEL } from "@/lib/server/telco";
-import { GROUP_LABEL } from "@/lib/server/desk";
+import { GROUP_LABEL, type Decision } from "@/lib/server/desk";
 import { returnById, outcomeLabel, RETURN_EXPECTED } from "@/lib/server/returns";
 
 const GROUP: Record<string, string> = { small_shop: "Small shops", salaried: "Salaried", gig_worker: "Gig workers", student: "Students", pensioner: "Pensioners", homemaker: "Homemakers", other: "Others" };
+
+/** Did the person go with the AI? Against Scalpel's draft when there was one (choice and amount), else its suggestion. */
+const withAi = (x: Decision) => x.draft ? x.draft.choice === x.choice && (x.choice !== "HOLD" || x.draft.amount === x.amount) : x.agreed;
 
 export default async function Assure() {
   await requireUser("auditor");
@@ -87,7 +90,7 @@ export default async function Assure() {
       <section className="mt-6 card p-4" data-testid="ledger">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2>Person and AI: every decision</h2>
-          <p className="text-[13px] muted">{count(d.decisions.length, "decisions")} · {d.decisions.filter((x) => x.agreed).length} agreed with the AI · {d.decisions.filter((x) => !x.agreed).length} overruled · <span data-testid="changed-after-ai">{d.decisions.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>
+          <p className="text-[13px] muted">{count(d.decisions.length, "decisions")} · {d.decisions.filter(withAi).length} agreed with the AI · {d.decisions.filter((x) => !withAi(x)).length} overruled · <span data-testid="changed-after-ai">{d.decisions.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>
         </div>
         {d.decisions.length === 0 ? <p className="mt-2 text-[13.5px] muted">No decisions yet. They appear here as the fraud officer works cases.</p> : (
           <>
@@ -102,8 +105,8 @@ export default async function Assure() {
                     <tr key={x.did} data-testid="ledger-row">
                       <td className="whitespace-nowrap muted">{ago(x.at, d.now)}</td>
                       <td>{holderName(m.accounts.get(x.account)!.a)} <span className="mono muted">{x.caseId}</span></td>
-                      <td>{CHOICE_LABEL[x.ai.suggest]} <span className="muted">({Math.round(x.ai.confidence * 100)}%)</span></td>
-                      <td><span className={`chip ${x.agreed ? "chip-good" : "chip-warn"}`}>{CHOICE_LABEL[x.choice]}</span> <span className="muted">by {userById(x.by)?.name ?? x.by}</span></td>
+                      <td>{x.draft ? <>Draft: {CHOICE_LABEL[x.draft.choice]}{x.draft.amount !== null ? ` ${inr(x.draft.amount)}` : ""}</> : <>{CHOICE_LABEL[x.ai.suggest]} <span className="muted">({Math.round(x.ai.confidence * 100)}%)</span></>}</td>
+                      <td><span className={`chip ${withAi(x) ? "chip-good" : "chip-warn"}`}>{CHOICE_LABEL[x.choice]}</span> <span className="muted">by {userById(x.by)?.name ?? x.by}</span></td>
                       <td>{x.reason}{x.note ? <span className="muted">: {x.note}</span> : null}</td>
                       <td>{x.signoff ? (x.signoff.approved ? <span className="text-[var(--good)]">agreed</span> : <span className="text-[var(--bad)]">sent back: {x.signoff.note}</span>) : x.needsSignoff || x.pid ? <span className="muted">waiting</span> : <span className="muted">not needed</span>}{(() => {
                         const rv = x.pid ? d.proposals.find((q) => q.pid === x.pid)?.review : undefined;

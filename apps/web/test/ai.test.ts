@@ -21,6 +21,12 @@ describe("Ask Scalpel (rule-based)", () => {
     expect(matchAnswer("Is the police request ok", ans)?.id).toBe("police");
     expect(matchAnswer("what's the weather in Pune", ans)).toBeNull();
   });
+  it("the police answer follows the demo clock: no magistrate proof after 24 hours means not usable", () => {
+    const v = c1.accounts.map((a) => m.accounts.get(a)!).find((x) => x.traced > 0 && !x.request.magistrateIntimatedAt && x.gate.checks.every((k) => k.ok))!;
+    expect(v).toBeTruthy();
+    const late = answersFor(v, c1.id, { choice: "HOLD", amount: v.suggested }, W.now + 30 * 86_400_000).find((x) => x.id === "police")!.a;
+    expect(late).toMatch(/^Not as it stands: No proof the magistrate was told within 24 hours/);
+  });
   it("answers from the record: payment ids and the traced amount appear", () => {
     const why = ans.find((x) => x.id === "why")!.a;
     expect(why).toMatch(/TX|T\d|P\d/);

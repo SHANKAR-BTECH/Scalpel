@@ -1,5 +1,5 @@
 /** Lays out one case as a picture: phones → victims → accounts by layer → where the money left. */
-import { model, exitLabel, holderName, W, type CaseView } from "./world";
+import { model, exitLabel, holderName, W, GATEWAY, type CaseView } from "./world";
 import type { Desk } from "./desk";
 
 export interface GNode {
@@ -31,7 +31,9 @@ export function caseGraph(c: CaseView, d: Desk, only?: Set<string>, gone?: Set<s
     const pid = rig ? `PH:${rig.id}` : `PH:${call.realSim}`;
     if (!nodes.has(pid)) nodes.set(pid, rig
       ? { id: pid, col: 0, kind: "phone", label: rig.kind === "simbox" ? `SIM box, ${rig.sims.length} SIMs` : `Handset, ${rig.sims.length} SIMs`, sub: `IMEI ${rig.imei.slice(0, 6)}…${rig.imei.slice(-4)}`, amount: 0, tip: `${rig.cell} (${rig.state})` }
-      : { id: pid, col: 0, kind: "phone", label: "One SIM", sub: call.realSim, amount: 0, tip: "SIM swapped shortly before the calls" });
+      : call.realSim === GATEWAY.pilot
+        ? { id: pid, col: 0, kind: "phone", label: "Internet calling line", sub: `SIP trunk ${GATEWAY.trunk}`, amount: 0, tip: `Rented by ${GATEWAY.company}; shows other people's numbers` }
+        : { id: pid, col: 0, kind: "phone", label: "One SIM", sub: call.realSim, amount: 0, tip: "SIM swapped shortly before the calls" });
     const v = [...m.victimById.values()].find((x) => x.phone === call.to);
     if (!v) continue;
     const e = edges.find((x) => x.from === pid && x.to === `V:${v.id}`);

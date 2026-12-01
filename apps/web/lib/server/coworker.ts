@@ -14,6 +14,7 @@ import { party } from "./bank";
 import { inr, when } from "@/lib/format";
 import type { Desk } from "./desk";
 import { answersFor, whatIf, type Answer, type WhatIf } from "./ask";
+import { magistrateState } from "./findings";
 
 export const AGREE_REASONS = ["The payments match the draft", "Score and history fit the draft", "Police request checks out"] as const;
 
@@ -136,6 +137,7 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
     const flag = back?.signoff ? `Sent back by ${returnedBy(back.signoff.by)}: "${back.signoff.note}"`
       : dr.wrong ? "I leaned on the salary credits here. Check whether victims' money came in too."
       : dr.learnt ? `I changed how I read salary after ${L.salary} catches by people. Check that the trace backs this hold.`
+      : dr.choice === "HOLD" && magistrateState(v, d.now).late ? "The police haven't shown the magistrate was told within 24 hours. Vikram's brief will flag it; ask the police for proof."
       : score !== null && score >= 0.2 && score < 0.8 ? `The mule-score model is unsure (${Math.round(score * 100)}/100). Check the payments.`
       : swap ? "The SIM was swapped just before the money arrived. The real owner may have lost control of this account."
       : null;
@@ -146,7 +148,7 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
       choice: dr.choice, amount: dr.amount, strong: flag === null && (score === null || score >= 0.8 || score < 0.2),
       headline: dr.headline, why: v.a.score?.reasons ?? [], clash: ai.clash, rules: ai.rules,
       flag, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
-      evidence: ev, answers: answersFor(v, caseId, dr), whyBars: v.a.score?.why ?? [], whatIf: whatIf(v),
+      evidence: ev, answers: answersFor(v, caseId, dr, d.now), whyBars: v.a.score?.why ?? [], whatIf: whatIf(v),
       returned: back?.signoff ? { by: returnedBy(back.signoff.by), note: back.signoff.note } : null,
     };
   });

@@ -9,6 +9,7 @@ import { party } from "./bank";
 import { moneyIn } from "./review";
 import type { Choice } from "./judge";
 import { inr, when } from "@/lib/format";
+import { magistrateState } from "./findings";
 
 export interface Answer { id: string; q: string; keys: string[]; a: string }
 export interface WhatIf { clue: string; push: number; without: number; flips: boolean }
@@ -47,7 +48,7 @@ function changeMind(v: AccountView, choice: Choice): string {
 }
 
 /** All the answers for one account, worked out from the record. */
-export function answersFor(v: AccountView, caseId: string, d: { choice: Choice; amount: number }): Answer[] {
+export function answersFor(v: AccountView, caseId: string, d: { choice: Choice; amount: number }, now = W.now): Answer[] {
   const m = model();
   const c = m.cases.find((x) => x.id === caseId)!;
   const vs = new Set(c.complaints.map((x) => x.victim));
@@ -56,7 +57,9 @@ export function answersFor(v: AccountView, caseId: string, d: { choice: Choice; 
   const ids = ins.slice(0, 4).map((x) => x.id).join(", ") || "none";
   const own = W.txns.filter((t) => t.to === v.a.id && (t.from === "EXT-EMPLOYER" || t.from === "EXT-PENSION"));
   const outs = W.txns.filter((t) => t.from === v.a.id).sort((a, b) => b.amount - a.amount);
+  const mag = magistrateState(v, now);
   const failed = v.gate.checks.filter((x) => !x.ok).map((x) => x.note);
+  if (mag.late) failed.unshift(mag.told ? "The magistrate was told more than 24 hours after the seizure (s.106(3) BNSS)." : `No proof the magistrate was told within 24 hours (due by ${when(mag.due)}, s.106(3) BNSS). Ask the police for it before the hold is approved.`);
   const r = v.request;
   const asked = "amount" in v.asked ? inr(v.asked.amount) : "the whole account";
   const s = v.a.score;
@@ -80,7 +83,7 @@ export function answersFor(v: AccountView, caseId: string, d: { choice: Choice; 
       : "No salary or pension credits come into this account in the statement." },
     { id: "police", q: "Is the police request usable?", keys: ["police", "request", "magistrate", "signed", "notice", "requisition", "bnss", "legal", "valid"], a: failed.length
       ? `Not as it stands: ${failed.join(" ")}`
-      : `Yes. From ${r.issuer.name} (${r.issuer.rank}, ${r.issuer.station}). Signed: ${r.signed ? "yes" : "no"}. Magistrate told: ${r.magistrateIntimatedAt ? "yes" : `not yet (it must be within 24 hours, by ${when((r.signedAt ?? r.receivedAt) + DAY)})`}. It asks for ${asked}.` },
+      : `Yes. From ${r.issuer.name} (${r.issuer.rank}, ${r.issuer.station}). Signed: ${r.signed ? "yes" : "no"}. Magistrate told: ${mag.told ? "yes" : `not yet (it must be within 24 hours, by ${when(mag.due)})`}. It asks for ${asked}.` },
     { id: "score", q: "What does the mule score say?", keys: ["score", "model", "mule", "sure", "confident", "clue", "probability", "ai"], a: s
       ? `${Math.round(s.muleScore * 100)}/100. The clues that moved it most: ${s.why.slice(0, 4).map((w) => `${w.clue} (${w.push >= 0 ? "towards" : "away from"} mule, ${Math.abs(w.push).toFixed(1)})`).join("; ")}. The score only says how this account looks; who did wrong comes from the case, never from the score.`
       : "This account has no mule score: the model only scores accounts on a money trail." },

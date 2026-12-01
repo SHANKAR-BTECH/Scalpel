@@ -4,8 +4,17 @@
  * where the two disagree. It never tells him what to decide.
  */
 import { model, policyNow, W } from "./world";
-const magistrateHours = () => policyNow(W.now).requisition.magistrate_intimation_hours;
 import type { Desk } from "./desk";
+import type { AccountView } from "./world";
+const magistrateHours = () => policyNow(W.now).requisition.magistrate_intimation_hours;
+
+/** s.106(3) BNSS: when the magistrate must be told, and whether that time has passed with no proof, at `now`. */
+export function magistrateState(v: AccountView, now: number) {
+  const rq = v.request;
+  const due = (rq.signedAt ?? rq.receivedAt) + magistrateHours() * 3_600_000;
+  const late = rq.magistrateIntimatedAt ? rq.magistrateIntimatedAt > due : now > due;
+  return { due, late, told: Boolean(rq.magistrateIntimatedAt) };
+}
 
 export type PathVerdict = "reaches" | "broken";
 export type AmountVerdict = "within" | "too-much";
@@ -55,8 +64,7 @@ export function recordView(d: Desk, pid: string, path: { from: string; kind: str
   // s.106(3) BNSS: the police report a seizure to the magistrate forthwith (the policy allows 24 hours). The world's
   // rule check ran when the request arrived; the demo clock moves on, so look again now.
   const rq = v.request;
-  const magistrateDue = (rq.signedAt ?? rq.receivedAt) + magistrateHours() * 3_600_000;
-  const magistrateLate = rq.magistrateIntimatedAt ? rq.magistrateIntimatedAt > magistrateDue : d.now > magistrateDue;
+  const { due: magistrateDue, late: magistrateLate } = magistrateState(v, d.now);
   const failed = v.gate.checks.filter((c) => !c.ok).map((c) => c.note);
   if (magistrateLate) failed.unshift(rq.magistrateIntimatedAt ? "The magistrate was told more than 24 hours after the seizure (s.106(3) BNSS: report forthwith)" : "No proof the magistrate was told within 24 hours (s.106(3) BNSS: report forthwith)");
   return {
