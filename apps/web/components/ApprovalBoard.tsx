@@ -107,7 +107,7 @@ export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; 
           {cur.kind === "RETURN" && cur.split && (
             <div className="mt-4 rounded-xl border border-[var(--line)] p-3" data-testid="return-split">
               <p className="text-[13.5px]"><b>Order:</b> {cur.order}</p>
-              <p className="mt-2 label">Scalpel&apos;s split, by each victim&apos;s money still in the account</p>
+              <p className="mt-2 label">Scalpel&apos;s split, by each victim&apos;s money here</p>
               <ul className="mt-1 divide-y divide-[var(--line)] text-[13.5px]">
                 {cur.split.map((l) => <li key={l.complaint} className="flex justify-between gap-3 py-1"><span>{l.name} <span className="mono text-[12px] muted">{l.complaint}</span></span><span className="money">{l.amount}</span></li>)}
               </ul>

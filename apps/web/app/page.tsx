@@ -33,7 +33,7 @@ export default async function Home() {
             <div><dt className="label">Fraud complaints</dt><dd className="money text-[30px]"><CountUp value={h.complaints} /></dd></div>
             <div><dt className="label">Linked into cases</dt><dd className="money text-[30px]"><CountUp value={h.cases} /></dd></div>
             <div><dt className="label">Victims reported</dt><dd className="money text-[30px]"><CountUp value={reported} format="inrShort" /></dd></div>
-            <div><dt className="label">Still in accounts</dt><dd className="money text-[30px]"><CountUp value={catchable} format="inrShort" /></dd></div>
+            <div><dt className="label">Victims&apos; money here</dt><dd className="money text-[30px]"><CountUp value={catchable} format="inrShort" /></dd></div>
           </dl>
           <div className="mt-4 grid grid-cols-2 gap-4 border-t border-[var(--line)] pt-3" data-testid="live-headline">
             <div><p className="label">Victims&apos; money held</p><p className="money text-[22px]" data-testid="live-held">{inr(held)}</p></div>

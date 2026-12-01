@@ -8,7 +8,7 @@ import { ago, inr, inrShort, count } from "@/lib/format";
 import { SortSelect } from "@/components/SortSelect";
 
 const SORTS = {
-  money: { label: "Most money still in accounts", fn: (a: S, b: S) => b.catchable - a.catchable },
+  money: { label: "Most victims' money here", fn: (a: S, b: S) => b.catchable - a.catchable },
   urgent: { label: "Most urgent (money × victims ÷ minutes)", fn: (a: S, b: S) => b.priority - a.priority },
   newest: { label: "Newest complaint", fn: (a: S, b: S) => b.lastReportAt - a.lastReportAt },
   victims: { label: "Most victims", fn: (a: S, b: S) => b.complaints.length - a.complaints.length },
@@ -39,7 +39,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
         </div>
       </div>
       <Stagger className="card board mt-5" data-testid="case-list">
-        <div className="inbox-grid board-head"><span>Case</span><span className="text-right">Reported lost</span><span className="text-right">Still in accounts</span><span>Accounts held</span><span /></div>
+        <div className="inbox-grid board-head"><span>Case</span><span className="text-right">Reported lost</span><span className="text-right">Victims&apos; money here</span><span>Accounts held</span><span /></div>
         {cases.map((c) => {
           const h = held(c);
           const withMoney = c.accounts.filter((a) => (m.accounts.get(a)?.traced ?? 0) > 0);

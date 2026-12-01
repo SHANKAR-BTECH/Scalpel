@@ -115,7 +115,7 @@ export function TrailGraph({ g, reveal, pulse = true, showChain = true, legend =
                 strokeWidth={held || pending || chained || n.kind === "mule" ? 1.6 : 1} strokeDasharray={n.kind === "group" ? "3 3" : undefined} />
               {n.kind === "mule" && <circle cx={W - 12} cy={12} r={4} fill="var(--bad)"><title>Likely mule (mule score high)</title></circle>}
               <text x="10" y="20" fontSize="12.5" fontWeight="600" fill={n.kind === "phone" ? "var(--phone)" : "var(--fg)"}>{n.label.length > 18 ? n.label.slice(0, 17) + "…" : n.label}</text>
-              <text x="10" y="37" fontSize="11" fill={held ? "var(--accent-ink)" : "var(--muted)"}>{held ? `HELD · ${n.sub.replace("still here ", "")}` : pending ? `waiting approval · ${n.sub.replace("still here ", "")}` : n.sub}</text>
+              <text x="10" y="37" fontSize="11" fill={held ? "var(--accent-ink)" : "var(--muted)"}>{held ? `HELD · ${n.sub.replace("victims' money ", "")}` : pending ? `waiting approval · ${n.sub.replace("victims' money ", "")}` : n.sub}</text>
               {n.tip && <title>{n.tip}</title>}
             </g>
           );

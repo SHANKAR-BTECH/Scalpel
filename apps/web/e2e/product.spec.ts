@@ -303,6 +303,16 @@ test("Scalpel drafts, the officer reviews; a missed draft mistake goes to the su
   await row.getByTestId("open-row").click();
   await row.getByTestId("ask-q").first().click();
   await expect(row.getByTestId("ask-a")).toContainText("TP");
+  // Typed questions: Hinglish, a typo, a single word, and one it can't answer (3 closest offered).
+  for (const [q, want] of [["paisa kisne bheja", "came in from"], ["salry?", "salary"], ["why", "victims' money"]] as const) {
+    await row.getByTestId("ask-input").fill(q);
+    await row.getByTestId("ask-send").click();
+    await expect(row.getByTestId("ask-a")).toContainText(want);
+  }
+  await row.getByTestId("ask-input").fill("tell me a joke");
+  await row.getByTestId("ask-send").click();
+  await expect(row.getByTestId("ask-a")).toContainText("can't answer");
+  await expect(row.getByTestId("ask-closest")).toHaveCount(3);
   // She agrees with everything, including the salary row: Scalpel's mistake slips past her.
   await traceAndSendRest(priya);
 

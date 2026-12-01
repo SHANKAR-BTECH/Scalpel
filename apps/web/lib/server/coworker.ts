@@ -23,6 +23,8 @@ export interface DraftRow {
   account: string; name: string; sub: string; hop: number | null;
   choice: Choice; amount: number; strong: boolean; headline: string;
   why: string[]; clash: string | null; rules: string[];
+  /** Named money-network rules that fired (one of them may be "Early warning"). */
+  network: string[];
   /** Why Scalpel wants her eye on this row; null if it is sure. */
   flag: string | null;
   /** The assumption this draft leans on, so one correction can ripple to the other rows that share it. */
@@ -159,10 +161,11 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
     return {
       account: v.a.id, name: holderName(v.a), hop: v.hop,
       sub: `${TYPE[v.a.type] ?? v.a.type}, ${v.a.holder.city}, opened ${age > YEAR ? `${Math.floor(age / YEAR)} yr ago` : `${Math.max(1, Math.round(age / 86_400_000))} days ago`}`,
-      choice: dr.choice, amount: dr.amount, strong: flag === null && (score === null || score >= 0.8 || score < 0.2),
-      headline: dr.headline, why: v.a.score?.reasons ?? [], clash: ai.clash, rules: ai.rules,
+      // "Strong" comes from the same verdict as the sentence: sure, unflagged, and not leaning on the salary carve-out.
+      choice: dr.choice, amount: dr.amount, strong: flag === null && !dr.wrong && ai.confidence >= 0.85,
+      headline: dr.headline, why: ai.clues ?? [], clash: ai.clash, rules: ai.rules, network: (ai.network ?? []).map((x) => x.label),
       flag, lean: dr.wrong ? "salary" : null, fix: dr.ai.suggest === "HOLD" ? dr.ai.amount : 0, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
-      evidence: ev, answers: answersFor(v, caseId, dr, { now: d.now, lessons: { ...L, after: LEARN_AFTER }, carve: dr.carve ?? undefined }), whyBars: v.a.score?.why ?? [], whatIf: whatIf(v),
+      evidence: ev, answers: answersFor(v, caseId, dr, { now: d.now, lessons: { ...L, after: LEARN_AFTER }, carve: dr.carve ?? undefined, ids: ev.filter((e) => e.kind === "victim" || e.kind === "move").map((e) => e.id), network: (ai.network ?? []).map((x) => x.label), clues: ai.clues, clash: ai.clash }), whyBars: v.a.score?.why ?? [], whatIf: whatIf(v),
       returned: back?.signoff ? { by: returnedBy(back.signoff.by), note: back.signoff.note } : null,
     };
   });

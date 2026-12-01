@@ -99,7 +99,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone }:
             {info && <li className="pop-in">Read {info.txnsRead.toLocaleString("en-IN")} payments and followed {info.flows} money movements in <b>{info.ms} ms</b>.</li>}
             {info && (reveal ?? 99) >= 1 && <li className="pop-in">{phone ? <>Telco-A: one {phone.device} called {phone.victims} victims ({phone.calls} calls). Rating shared: <b className="text-[var(--phone)]">{phone.band}</b>.</> : <>{count(graph.nodes.filter((n) => n.col === 1).length, "victims")} called.</>}</li>}
             {hopsShown.map((h) => <li key={h.hop} className="pop-in">{h.hop === 4 ? "Layer 4+" : h.hop === 1 ? "First accounts" : `Layer ${h.hop}`}: {h.accounts} accounts, <b className="money">{inrShort(h.money)}</b> of victims&apos; money still there.</li>)}
-            {info && !playing && <li className="pop-in">{inrShort(info.movedOut)} already left the bank. {inrShort(info.catchable)} can still be held.</li>}
+            {info && !playing && <li className="pop-in">{inrShort(info.movedOut)} already left the bank. {inrShort(info.catchable)} is victims&apos; money here, which can be held.</li>}
           </ol>
         </div>
       </section>
@@ -291,6 +291,15 @@ function Plan({ caseId, version, rows }: { caseId: string; version: number; rows
                         {r.whatIf[0] && <p className="mt-1.5 text-[12.5px]" data-testid="what-if">{r.whatIf.find((w) => w.flips)
                           ? <>With &ldquo;{r.whatIf.find((w) => w.flips)!.clue}&rdquo; at its usual value the score would be about {Math.round(r.whatIf.find((w) => w.flips)!.without * 100)}/100: that clue tips it.</>
                           : <>No single clue tips it: with the biggest one at its usual value it is still about {Math.round(r.whatIf[0].without * 100)}/100.</>}</p>}
+                      </div>
+                    )}
+                    {(r.network.length > 0 || r.why.length > 0) && (
+                      <div data-testid="reasons">
+                        <p className="label">Why Scalpel thinks so</p>
+                        <ul className="mt-1 flex flex-wrap gap-1.5">
+                          {r.network.map((x) => <li key={x} className={`chip ${x.startsWith("Early warning") ? "chip-warn" : "chip-blue"}`} data-testid={x.startsWith("Early warning") ? "early-chip" : "network-chip"}>{x}</li>)}
+                          {r.why.map((x) => <li key={x} className="chip chip-grey" data-testid="clue-chip">{x}</li>)}
+                        </ul>
                       </div>
                     )}
                     {r.clash && <p className="text-[var(--warn)]"><b>Evidence clashes:</b> {r.clash}</p>}

@@ -21,7 +21,7 @@ export function suggestion(v: AccountView): { text: string; tone: "blue" | "warn
   if (g.decision === "DENY") return { text: g.checks.filter((c) => !c.ok).map((c) => c.note).join(" "), tone: "bad", canHold: false };
   const fallback = g.flags.includes("Bank-initiated fallback hold");
   const base = v.suggested < (askedAmt ?? Infinity)
-    ? `Hold ${inr(v.suggested)}, not ${asked}: that is the victims' money still here.`
+    ? `Hold ${inr(v.suggested)}, not ${asked}: that is the victims' money here.`
     : `Hold ${inr(v.suggested)} as asked.`;
   return { text: fallback ? `${base} Police alone can't freeze here, so the bank holds it under its own (draft RBI) power.` : base, tone: "blue", canHold: v.suggested > 0 };
 }

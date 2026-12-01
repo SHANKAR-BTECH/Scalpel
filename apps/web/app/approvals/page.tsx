@@ -7,7 +7,7 @@ import { LearningPanel } from "@/components/LearningPanel";
 import { model, holderName } from "@/lib/server/world";
 import { ApprovalBoard, type ApprovalItem } from "@/components/ApprovalBoard";
 import { suggestion } from "@/components/AccountRow";
-import { CHOICE_LABEL } from "@/lib/server/judge";
+import { CHOICE_LABEL, muleClues, aiView } from "@/lib/server/judge";
 import { ago, inr } from "@/lib/format";
 import { userById } from "@/lib/users";
 import { holdReview } from "@/lib/server/review";
@@ -51,7 +51,7 @@ export default async function Approvals() {
         key: x.did, did: x.did, kind: "OVERRULE", name: holderName(v.a), account: x.account, caseId: x.caseId, amount: null, amountText: null,
         by: userById(x.by)?.name ?? x.by, ago: ago(x.at, d.now), mine: false, agreed: false,
         aiText: `${CHOICE_LABEL[x.ai.suggest]} · ${Math.round(x.ai.confidence * 100)}% sure`, clash: x.ai.clash, traced: inr(v.traced), withinTraced: null,
-        rules: null, score: v.a.score ? `${Math.round(v.a.score.muleScore * 100)}/100: ${v.a.score.reasons.join(" · ")}` : null,
+        rules: null, score: v.a.score ? `${Math.round(v.a.score.muleScore * 100)}/100: ${muleClues(v, d.now).join(" · ")}` : null,
         officerChoice: CHOICE_LABEL[x.choice], reason: x.reason, note: x.note || null,
       };
     }),
@@ -63,11 +63,11 @@ export default async function Approvals() {
         by: userById(p.by)?.name ?? p.by, ago: ago(p.at, d.now), mine: p.by === u.id,
         agreed: x ? x.agreed : null, aiText: x ? `${CHOICE_LABEL[x.ai.suggest]} · ${Math.round(x.ai.confidence * 100)}% sure` : null, clash: x?.ai.clash ?? null,
         traced: inr(v.traced), withinTraced: p.amount <= v.traced, rules: p.kind === "HOLD" ? suggestion(v).text : null,
-        score: v.a.score ? `${Math.round(v.a.score.muleScore * 100)}/100: ${v.a.score.reasons.join(" · ")}` : null,
+        score: v.a.score ? `${Math.round(v.a.score.muleScore * 100)}/100: ${muleClues(v, d.now).join(" · ")}` : null,
         officerChoice: null, reason: x?.reason ?? null, note: (x ? x.note : p.note) || null,
         review: p.kind === "HOLD" ? hideTrap(holdReview(d, p.pid)) : null, seed: Boolean(p.seed),
         split: p.kind === "RETURN" ? (p.split ?? []).map((l) => ({ name: l.name, complaint: l.complaint, amount: inr(l.amount) })) : null, order: p.order ? p.order.ref : null,
-        brief: p.kind === "HOLD" ? briefOf(p.pid) : null, ask: p.kind === "HOLD" ? [officerAnswer(priyaOf(p.pid)), ...answersFor(v, p.caseId, { choice: "HOLD", amount: p.amount }, { now: d.now, lessons: { ...lessonsOf(d), after: LEARN_AFTER }, brief: true })] : null, saved: p.kind === "HOLD" ? savedOf(p.pid) : null, priya: p.kind === "HOLD" ? priyaOf(p.pid) : null,
+        brief: p.kind === "HOLD" ? briefOf(p.pid) : null, ask: p.kind === "HOLD" ? [officerAnswer(priyaOf(p.pid)), ...answersFor(v, p.caseId, { choice: "HOLD", amount: p.amount }, { now: d.now, lessons: { ...lessonsOf(d), after: LEARN_AFTER }, brief: true, ...(() => { const ai = aiView(v, d.now, d.fri.get(v.phone?.msisdn ?? "")?.band); return { network: (ai.network ?? []).map((x) => x.label), clues: ai.clues, clash: ai.clash }; })() })] : null, saved: p.kind === "HOLD" ? savedOf(p.pid) : null, priya: p.kind === "HOLD" ? priyaOf(p.pid) : null,
       };
     }),
   ];

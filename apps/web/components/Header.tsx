@@ -30,7 +30,7 @@ export async function Header() {
   const d = u && u.role !== "victim" ? await desk() : null;
   const s = await store();
   const badge: Record<string, number> = {};
-  if (d && u?.role === "supervisor") badge["/approvals"] = d.proposals.filter((p) => p.status === "pending").length;
+  if (d && u?.role === "supervisor") badge["/approvals"] = d.proposals.filter((p) => p.status === "pending").length + d.decisions.filter((x) => x.open && x.needsSignoff && !x.signoff && !x.pid).length;
   if (d && u?.role === "telco") badge["/telco"] = d.asks.filter((a) => !a.done).length + alerts().filter((a) => alertShown(a, d.telcoByAlert) && !d.telcoByAlert.has(a.id)).length + returnItems().filter((r) => returnShown(r, d.telcoByAlert) && !d.returnByItem.has(r.id)).length;
   if (d && u?.role === "sp") badge["/police"] = d.police.filter((o) => o.status === "pending").length;
   if (d && u?.role === "telco") badge["/telco/police"] = leaRequests().filter((r) => !d.leaByReq.has(r.id)).length;

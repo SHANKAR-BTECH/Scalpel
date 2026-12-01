@@ -11,7 +11,7 @@ export interface MuleRow {
   status: "held" | "pending" | null; ins: Link[]; outs: Link[];
 }
 
-const SORTS = { money: "Most money still in it", score: "Highest score", passed: "Most money passed through", layer: "Closest to the victims" } as const;
+const SORTS = { money: "Most victims' money here", score: "Highest score", passed: "Most money passed through", layer: "Closest to the victims" } as const;
 
 export function MuleBoard({ rows }: { rows: MuleRow[] }) {
   const [q, setQ] = useState("");
@@ -51,7 +51,7 @@ export function MuleBoard({ rows }: { rows: MuleRow[] }) {
                     </div>
                     <div className="text-right">
                       <p className="money text-[16px] text-[var(--accent)]">{inr(r.traced)}</p>
-                      <p className="text-[11.5px] muted">still here</p>
+                      <p className="text-[11.5px] muted">victims&apos; money here</p>
                     </div>
                   </div>
                   <div className="mt-2 flex items-center gap-2">
@@ -86,7 +86,7 @@ export function MuleBoard({ rows }: { rows: MuleRow[] }) {
             </ul>
             <dl className="mt-4 grid grid-cols-3 gap-3">
               <div className="panel p-3"><dt className="text-[12px] muted">Victims&apos; money in</dt><dd className="money text-[18px]"><CountUp value={cur.received} format="inrShort" ms={800} /></dd></div>
-              <div className="panel p-3"><dt className="text-[12px] muted">Still here</dt><dd className="money text-[18px] text-[var(--accent)]"><CountUp value={cur.traced} format="inrShort" ms={800} /></dd></div>
+              <div className="panel p-3"><dt className="text-[12px] muted">Victims&apos; money here</dt><dd className="money text-[18px] text-[var(--accent)]"><CountUp value={cur.traced} format="inrShort" ms={800} /></dd></div>
               <div className="panel p-3"><dt className="text-[12px] muted">Balance today</dt><dd className="money text-[18px]"><CountUp value={cur.balance} format="inrShort" ms={800} /></dd></div>
             </dl>
             <p className="mt-4 text-[13px] font-semibold">Where the money came from and where it went next</p>

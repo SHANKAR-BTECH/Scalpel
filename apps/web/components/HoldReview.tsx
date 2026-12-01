@@ -159,11 +159,11 @@ function StatementView({ r }: { r: Review }) {
               <tr key={x.id} data-testid="money-in"><td>{x.from} <span className="mono muted">{x.id}</span></td><td className="money text-right">{inr(x.amount)}</td><td className="money text-right">{inr(x.victims)}</td><td className="money text-right">{inr(x.running)}</td></tr>
             ))}
             <tr className="border-t border-[var(--line)]"><td colSpan={3}>Moved on again ({r.money.outCount} {r.money.outCount === 1 ? "payment" : "payments"} out)</td><td className="money text-right" data-testid="money-out">− {inr(r.money.outTotal)}</td></tr>
-            <tr className="font-semibold"><td colSpan={3}>Still here</td><td className="money text-right" data-testid="money-still">{inr(r.money.still)}</td></tr>
+            <tr className="font-semibold"><td colSpan={3}>Victims&apos; money here</td><td className="money text-right" data-testid="money-still">{inr(r.money.still)}</td></tr>
           </tbody>
         </table>
         <p className={`mt-1 text-[12.5px] ${r.sum.hold <= r.money.still + 100 ? "text-[var(--good)]" : "text-[var(--bad)]"}`} data-testid="money-vs-hold">
-          Hold {inr(r.sum.hold)} {r.sum.hold <= r.money.still + 100 ? "is within" : "is more than"} the {inr(r.money.still)} still here.
+          Hold {inr(r.sum.hold)} {r.sum.hold <= r.money.still + 100 ? "is within" : "is more than"} the {inr(r.money.still)} of victims&apos; money here.
         </p>
       </div>
       {r.rows.length > 0 ? (
