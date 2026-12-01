@@ -1040,3 +1040,22 @@ describe("Vikram approves clean holds together", () => {
     expect(cleanGroup(d, vik.id).spot).toBeNull();
   });
 });
+
+describe("Imran's trace against the AI's draft", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("the record keeps how many of the AI's pins he kept and how many he added", async () => {
+    const { saveTrace } = await import("@/lib/server/desk");
+    const { aiDraftTrace } = await import("@/lib/server/tracecheck");
+    const { alerts, alertShown } = await import("@/lib/server/telco");
+    const imran = userById("imran")!;
+    const a = alerts().find((x) => alertShown(x, new Map()))!;
+    const dr = aiDraftTrace(a.id)!;
+    const extra = { kind: "number" as const, ref: dr.pins[0]!.ref, label: "x" };
+    const pins = [...dr.pins.slice(1), ...(dr.pins.some((p) => p.kind === "number") ? [] : [extra])];
+    const res = await saveTrace(imran, a.id, pins, [], "");
+    const t = (await desk()).traces.get(a.id)!;
+    expect(t.vsAi!.drafted).toBe(dr.pins.length);
+    expect(t.vsAi!.kept).toBe(dr.pins.length - 1);
+    expect(res.message).toMatch(/of the AI's/);
+  });
+});

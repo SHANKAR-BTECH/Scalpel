@@ -18,7 +18,7 @@ import { returnById, returnShown, returnCheck, outcomeLabel, type ReturnOutcome,
 import { dotDraft, checkDraft, REPORTED } from "./drafts";
 import { leaById, officerLookup, LEA_MAX_DAYS, RANK_OK, type LeaOutcome } from "./lea";
 import { subscriber } from "./lookup";
-import { checkTrace, checkCall, cleanPins, traceHash, overlap, type PinRef, type CallCheck } from "./tracecheck";
+import { checkTrace, checkCall, cleanPins, traceHash, overlap, aiDraftTrace, pinKey, type PinRef, type CallCheck } from "./tracecheck";
 import { checkTrail, cleanTrail, reachedOf, trailHash } from "./trailcheck";
 import type { Json } from "@scalpel/engine";
 import { REVIEW_CHECKS, SEND_BACK_CODES, holdReview } from "./review";
@@ -107,7 +107,9 @@ export interface ProofCheck { caseId: string; pid: string; typed: number; ok: bo
 export interface TelcoShop { pos: string; alert: string; outcome: "SUSPENDED" | "REFUSED"; why: string; docs: string[]; by: string; at: number }
 
 /** An engineer's saved trace for one alert (latest version wins; every version stays in the record). */
-export interface SavedTrace { alert: string; version: number; hash: string; pins: PinRef[]; ticks: string[]; note: string; by: string; at: number }
+export interface SavedTrace { alert: string; version: number; hash: string; pins: PinRef[]; ticks: string[]; note: string; by: string; at: number;
+  /** How the saved trace compares with Telco-A's AI draft: its pins he kept, and pins he added himself. */
+  vsAi: { drafted: number; kept: number; added: number } | null }
 
 /** An officer's saved money trail for one case (latest version wins; every version stays in the record). */
 export interface SavedTrail { caseId: string; version: number; hash: string; pins: TrailPin[]; holds: TrailHolds; note: string; by: string; at: number; reached: string[]; source: "scalpel" | "hand" }
@@ -274,7 +276,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         drafts.set(p.alert, { alert: p.alert, lines: p.lines ?? [], removed: p.removed ?? 0, hash: p.hash, by: e.actor, at: e.at });
         break;
       case "TRACE_SAVED":
-        traces.set(p.alert, { alert: p.alert, version: p.version, hash: p.hash, pins: p.pins, ticks: p.ticks ?? [], note: p.note ?? "", by: e.actor, at: e.at });
+        traces.set(p.alert, { alert: p.alert, version: p.version, hash: p.hash, pins: p.pins, ticks: p.ticks ?? [], note: p.note ?? "", by: e.actor, at: e.at, vsAi: p.vsAi ?? null });
         break;
       case "TRAIL_SAVED":
         trails.set(p.caseId, { caseId: p.caseId, version: p.version, hash: p.hash, pins: p.pins, holds: p.holds ?? {}, note: p.note ?? "", by: e.actor, at: e.at, reached: Array.isArray(p.reached) ? p.reached : reachedOf(p.pins), source: p.source === "scalpel" ? "scalpel" : "hand" });
@@ -975,9 +977,13 @@ export async function saveTrace(u: User, alertId: string, rawPins: unknown, tick
   ticks = (Array.isArray(ticks) ? ticks : []).filter((t): t is string => typeof t === "string" && t.length <= 40).slice(0, 10);
   const hash = traceHash(pins);
   must(!prev || prev.hash !== hash || prev.ticks.join() !== ticks.join(), "Nothing changed since your last save.");
-  await s.append([{ at: now, actor: u.id, type: "TRACE_SAVED", caseId: a.cases[0] ?? "TELCO", payload: { alert: a.id, version, hash, pins, ticks: ticks.slice(0, 10), note: note.trim().slice(0, 500) } }],
+  // How his trace compares with the AI's draft, worked out here (the browser can't claim it).
+  const dr = aiDraftTrace(a.id);
+  const drafted = new Set((dr?.pins ?? []).map(pinKey)), mine = new Set(pins.map(pinKey));
+  const vsAi = dr ? { drafted: drafted.size, kept: [...drafted].filter((k) => mine.has(k)).length, added: [...mine].filter((k) => !drafted.has(k)).length } : null;
+  await s.append([{ at: now, actor: u.id, type: "TRACE_SAVED", caseId: a.cases[0] ?? "TELCO", payload: { alert: a.id, version, hash, pins, ticks: ticks.slice(0, 10), note: note.trim().slice(0, 500), vsAi } }],
     (c) => { const f = fold(c, now); must(!f.telcoByAlert.has(a.id), "This alert was just decided, so its trace is locked."); must((f.traces.get(a.id)?.version ?? 0) === version - 1, "Someone saved this trace at the same time. Reload and try again."); });
-  return { message: `Trace saved (version ${version}, ${pins.length} pins).`, version };
+  return { message: `Trace saved (version ${version}, ${pins.length} pins${vsAi ? `: ${vsAi.kept} of the AI's ${vsAi.drafted} kept, ${vsAi.added} added by you` : ""}).`, version };
 }
 
 /** Priya saves her money trail for a case. Pins are references; the check is worked out again on the server. */

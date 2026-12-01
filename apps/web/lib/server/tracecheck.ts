@@ -177,6 +177,58 @@ function needs(s: Scope, inPins: PinRef[]): Record<TAction, Need[]> {
   };
 }
 
+/** Telco-A's AI drafts a trace for an alert: it pins the records its own suggestion rests on, and nothing else.
+ *  It never pins who else shares a gateway, and it never runs the "before you record" checks (police letter,
+ *  company papers): those stay with the engineer, who edits the draft and makes the call. */
+export interface AiTraceDraft { action: TAction; label: string; pins: PinRef[]; why: string }
+export function aiDraftTrace(alertId: string): AiTraceDraft | null {
+  const s = scope(alertId);
+  if (!s) return null;
+  const action = s.a.ai.suggest;
+  const imei = s.a.kind === "IMEI" ? s.a.value : [...s.imeis][0] ?? "";
+  const num = s.a.kind === "MSISDN" ? s.a.value : T.attach.find((x) => x.imei === imei)?.msisdn ?? "";
+  const pins: PinRef[] = [];
+  const pin = (p: PinRef) => { if (belongs(p, s) && holds(p) && !pins.some((x) => pinKey(x) === pinKey(p))) pins.push(p); };
+  const stats = (key: string) => {
+    if (!key) return;
+    const r = callRecords(key, null, null);
+    pin({ kind: "stats", ref: `${key}||`, label: `${r.by} ${r.key}, all days: ${Math.round(r.stats.inRatio * 100)}% incoming, ${r.stats.perDay}/day, ${r.stats.towers.length} tower(s)` });
+    return r;
+  };
+  const sub = num ? subscriber(num) : null;
+  const number = () => { if (sub?.found) pin({ kind: "number", ref: sub.msisdn, label: `${sub.msisdn} · ${sub.kycName ?? ""}` }); };
+  const hs = () => {
+    const h = imei ? handset(imei) : null;
+    if (!h?.found) return;
+    pin({ kind: "handset", ref: h.imei, label: `${h.imei} · ${h.model ?? ""}` });
+    if (h.sims.length > 1) pin({ kind: "sims", ref: h.imei, label: `${h.sims.length} SIMs in ${h.imei}` });
+  };
+  const spoof = () => { if (num) pin({ kind: "spoof", ref: num, label: `${num}: ${switchLog(num).rows.filter((x) => !x.matches).length} calls showed another number` }); };
+  switch (action) {
+    case "BAR_IMEI": {
+      hs();
+      const r = stats(imei);
+      const t = r?.stats.towers[0];
+      if (t) pin({ kind: "tower", ref: t, label: `${t} · ${tower(t).district ?? ""}` });
+      break;
+    }
+    case "BLOCK_ROUTE": case "SUSPEND_TRUNK":
+      if (action === "SUSPEND_TRUNK") number();
+      spoof(); stats(imei || num);
+      break;
+    default:
+      number(); stats(num || imei);
+      if (sub?.found) {
+        if (sub.swaps?.length) pin({ kind: "swap", ref: sub.msisdn, label: `${sub.msisdn} swapped` });
+        if (sub.forwarding) pin({ kind: "forwarding", ref: sub.msisdn, label: `forwards to ${sub.forwarding}` });
+        if ((sub.chakshu ?? 0) > 0) pin({ kind: "chakshu", ref: sub.msisdn, label: `${sub.chakshu} reports: ${sub.chakshuKind ?? ""}` });
+      }
+      spoof();
+  }
+  return { action, label: ACTION_LABEL[action], pins,
+    why: `Drafted from ${pins.length} record${pins.length === 1 ? "" : "s"} the suggestion rests on. It has not looked at who else uses a gateway or route, and it has not checked for a police letter or company papers.` };
+}
+
 export function checkTrace(alertId: string, pins: PinRef[]): TraceCheck {
   const s = scope(alertId);
   if (!s) return { shows: [], offAlert: [], empty: [], signals: [], actions: [], pins: [] };

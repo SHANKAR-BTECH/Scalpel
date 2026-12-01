@@ -50,7 +50,8 @@ function Go({ onClick, children }: { onClick: () => void; children: React.ReactN
   return <button type="button" className="link mono" onClick={onClick}>{children}</button>;
 }
 
-export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, locked = false, startTool: wanted }: {
+export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, locked = false, startTool: wanted, draft = null }: {
+  draft?: { action: string; label: string; pins: PinRef[]; why: string } | null;
   alert: { id: string; title: string; kind: "IMEI" | "MSISDN"; value: string } | null;
   leads: { label: string; value: string; tool: Tool }[]; start: string | null; firstDay: number; lastDay: number; saved: SavedView | null; locked?: boolean; startTool?: string;
 }) {
@@ -75,6 +76,7 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
   useEffect(() => { try { localStorage.setItem(key, JSON.stringify({ pins, base: saved?.version ?? 0 })); } catch { /* storage blocked */ } }, [key, pins, saved]);
 
   const has = (kind: PinKind, ref: string) => pins.some((p) => p.kind === kind && p.ref === ref);
+  const fromAi = new Set((draft?.pins ?? []).map((p) => `${p.kind}::${p.ref}`));
   const add = (p: PinRef) => { if (!has(p.kind, p.ref)) { setPins((x) => [...x, p]); setCheck(null); } };
   const drop = (p: PinRef) => { setPins((x) => x.filter((y) => !(y.kind === p.kind && y.ref === p.ref))); setCheck(null); };
 
@@ -361,20 +363,32 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
       </div>
 
       <aside className="min-w-0 space-y-5">
+        {draft && !locked && (
+          <section className="card p-4 text-[13.5px]" data-testid="ai-draft">
+            <p className="label">Telco-A&apos;s AI draft</p>
+            <p className="mt-1"><b>Suggests: {draft.label}.</b> {draft.why}</p>
+            {draft.pins.some((p) => !has(p.kind, p.ref)) && (
+              <button type="button" className="btn btn-sm mt-2" data-testid="use-ai-draft" onClick={() => { setPins((x) => [...x, ...draft.pins.filter((p) => !x.some((y) => y.kind === p.kind && y.ref === p.ref))]); setCheck(null); }}>
+                {pins.length === 0 ? `Start from the AI's draft (${draft.pins.length} pins)` : "Add the AI's pins"}
+              </button>
+            )}
+            <p className="mt-1.5 text-[12px] muted">Its pins are marked &ldquo;AI&rdquo; in your trace. Unpin what doesn&apos;t hold up; what it didn&apos;t look at is yours to look up.</p>
+          </section>
+        )}
         <section className="card p-4" data-testid="pin-board">
           <div className="flex items-baseline justify-between gap-2">
             <h2>Your trace</h2>
             {pins.length > 0 && <button type="button" className="link text-[13px]" onClick={() => { setPins([]); setCheck(null); }}>Clear</button>}
           </div>
           <p className="mt-1 text-[13px] muted">Built only from what you pin. {pins.length} pinned.{saved && ` Saved version ${saved.version}.`}</p>
-          {pins.length === 0 ? <p className="mt-4 text-[14px] muted" data-testid="pins-empty">Nothing pinned yet. Look something up and pin what matters.</p> : (
+          {pins.length === 0 ? <p className="mt-4 text-[14px] muted" data-testid="pins-empty">Nothing pinned yet. {draft ? <>Start from the AI&apos;s draft, or look</> : "Look"} something up and pin what matters.</p> : (
             <ol className="mt-3 space-y-3 text-[13.5px]">
               {grouped.map(([kind, list]) => (
                 <li key={kind} className="border-l-2 border-[#0d0d0d] pl-3" data-testid="trace-step">
                   <p className="label">{PIN_TITLE[kind]}</p>
                   <ul className="mt-1 space-y-1">
                     {list.slice(0, 10).map((p) => (
-                      <li key={p.ref} className="flex items-center justify-between gap-2"><span className="truncate">{p.label}</span>
+                      <li key={p.ref} className="flex items-center justify-between gap-2"><span className="truncate">{fromAi.has(`${p.kind}::${p.ref}`) && <span className="chip chip-blue mr-1.5" data-testid="ai-pin">AI</span>}{p.label}</span>
                         <button type="button" aria-label="Unpin" className="text-[var(--muted)] hover:text-[#0d0d0d]" onClick={() => drop(p)}><X size={13} /></button>
                       </li>
                     ))}

@@ -83,3 +83,26 @@ describe("Telco-A's AI scorecard", () => {
     }
   });
 });
+
+describe("Telco-A's AI drafts Imran's trace", () => {
+  it("pins only what its suggestion rests on; never the gateway lookup or the before-you-record checks", async () => {
+    const { aiDraftTrace, checkTrace } = await import("@/lib/server/tracecheck");
+    const { GATEWAY } = await import("@/lib/server/world");
+    for (const a of alerts()) {
+      const dr = aiDraftTrace(a.id)!;
+      expect(dr.action).toBe(a.ai.suggest);
+      expect(dr.pins.length).toBeGreaterThan(0);
+      expect(dr.pins.some((p) => p.kind === "route" || p.kind === "police" || p.kind === "bulk")).toBe(false);
+      // Every pin is on this alert and points to a record that holds.
+      const ck = checkTrace(a.id, dr.pins);
+      expect(ck.offAlert).toEqual([]);
+      expect(ck.empty).toEqual([]);
+    }
+    // The gateway trap: the draft says block the whole route, but the check still asks who else uses it.
+    const gw = aiDraftTrace(GATEWAY.id)!;
+    expect(gw.action).toBe("BLOCK_ROUTE");
+    const block = checkTrace(GATEWAY.id, gw.pins).actions.find((x) => x.action === "BLOCK_ROUTE")!;
+    expect(block.ready).toBe(false);
+    expect(block.missing.join()).toMatch(/gateway lookup/);
+  });
+});

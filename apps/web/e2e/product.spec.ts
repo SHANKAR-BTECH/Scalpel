@@ -781,3 +781,30 @@ test("Priya fixes Scalpel's salary carve-out once; the same fix ripples to the r
   await p.getByTestId("send-plan").click();
   await expect(p.getByTestId("flash")).toContainText("Plan sent", { timeout: 30_000 });
 });
+
+test("Imran starts from the AI's draft on the gateway: it suggests blocking the whole route, and the check still asks who else uses it", async ({ browser }) => {
+  const imran = await as(browser, "imran");
+  await imran.goto("/telco/work?alert=GW-1");
+  await expect(imran.getByTestId("ai-draft")).toContainText("Suggests");
+  await imran.getByTestId("use-ai-draft").click();
+  await expect(imran.getByTestId("ai-pin").first()).toBeVisible();
+  await imran.getByTestId("ai-check").click();
+  await expect(imran.getByTestId("signals-sheet")).toContainText("gateway lookup", { timeout: 10_000 });
+});
+
+test("Vikram reviews one clean hold in full, then approves the clean group with one note; the landing page counts it", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const priya = await as(browser, "priya");
+  await traceAndSend(priya);
+  const vikram = await as(browser, "vikram");
+  await vikram.goto("/approvals");
+  await expect(vikram.getByTestId("clean-group")).toBeVisible({ timeout: 12_000 });
+  await expect(vikram.getByTestId("clean-approve")).toHaveCount(0);
+  await vikram.getByTestId("clean-spot").click();
+  await answerBrief(vikram);
+  await vikram.getByTestId("clean-note").fill("Checked one in full; briefs and drafts agree");
+  await vikram.getByTestId("clean-approve").click();
+  await expect(vikram.getByTestId("flash")).toContainText("clean holds", { timeout: 30_000 });
+  await vikram.goto("/");
+  await expect(vikram.getByTestId("live-held")).not.toHaveText("₹0");
+});

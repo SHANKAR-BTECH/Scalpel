@@ -6,8 +6,10 @@ import { W } from "@/lib/server/world";
 import { alerts, alertById, alertShown, ACTION_LABEL } from "@/lib/server/telco";
 import { userById } from "@/lib/users";
 import { SimWorkbench } from "@/components/SimWorkbench";
+import { aiDraftTrace } from "@/lib/server/tracecheck";
 
-/** Imran's SIM trace workbench: he looks things up and builds the trace himself; the AI only checks his pins. */
+/** Imran's SIM trace workbench: Telco-A's AI drafts the pins its suggestion rests on; he looks things up, edits
+ *  the trace, and asks the AI to check it. The call is his. */
 export default async function Workbench({ searchParams }: { searchParams: Promise<{ n?: string; alert?: string; tool?: string; q?: string }> }) {
   await requireUser("telco");
   const { n, alert: alertId, tool, q } = await searchParams;
@@ -28,8 +30,8 @@ export default async function Workbench({ searchParams }: { searchParams: Promis
       {al?.after && d.telcoByAlert.get(al.after.alert) && (
         <p className="mt-2 inline-flex chip chip-warn" data-testid="work-seen-before">Seen before: this follows {al.after.alert}, where you chose &ldquo;{ACTION_LABEL[d.telcoByAlert.get(al.after.alert)!.action].charAt(0).toLowerCase() + ACTION_LABEL[d.telcoByAlert.get(al.after.alert)!.action].slice(1)}&rdquo;. Whether it is the same gang is yours to show.</p>
       )}
-      <p className="mt-1 max-w-[780px] muted">Look up a number, read its call records, look up the handset it was used in, and pin what matters. Your trace is built only from your pins. When you are ready, ask the AI to check it: it tells you what your evidence supports and what is still missing.</p>
-      <SimWorkbench alert={al ? { id: al.id, title: al.title, kind: al.kind, value: al.value } : null} saved={saved} locked={al ? d.telcoByAlert.has(al.id) : false} leads={leads} start={q ?? n ?? (al ? al.value : null)} startTool={tool} firstDay={Math.min(...ts)} lastDay={Math.max(...ts)} />
+      <p className="mt-1 max-w-[780px] muted">Telco-A&apos;s AI drafts a trace: the records its suggestion rests on. Start from it or from nothing, look things up, and pin or unpin what matters. The trace is what you save. Ask the AI to check it: it tells you what the evidence supports and what is still missing.</p>
+      <SimWorkbench draft={al ? aiDraftTrace(al.id) : null} alert={al ? { id: al.id, title: al.title, kind: al.kind, value: al.value } : null} saved={saved} locked={al ? d.telcoByAlert.has(al.id) : false} leads={leads} start={q ?? n ?? (al ? al.value : null)} startTool={tool} firstDay={Math.min(...ts)} lastDay={Math.max(...ts)} />
     </div>
   );
 }
