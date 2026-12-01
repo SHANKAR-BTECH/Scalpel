@@ -9,6 +9,8 @@ import { tamperAction, closeCaseAction } from "@/app/actions";
 import { CHOICE_LABEL, REASONS } from "@/lib/server/judge";
 import { holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
+import { LearningPanel } from "@/components/LearningPanel";
+import { learningView } from "@/lib/server/coworker";
 import { alertById, ACTION_LABEL } from "@/lib/server/telco";
 import { GROUP_LABEL } from "@/lib/server/desk";
 import { returnById, outcomeLabel, RETURN_EXPECTED } from "@/lib/server/returns";
@@ -139,10 +141,12 @@ export default async function Assure() {
               <div><dt className="label">Officer: draft mistakes caught</dt><dd className={`money text-[20px] ${pWrong.length > pCaught.length ? "text-[var(--bad)]" : ""}`} data-testid="cw-p-caught">{pCaught.length} of {pWrong.length}</dd></div>
               <div><dt className="label">Supervisor: brief mistakes caught</dt><dd className={`money text-[20px] ${vWrong > vCaught ? "text-[var(--bad)]" : ""}`} data-testid="cw-v-caught">{vCaught} of {vWrong}</dd></div>
             </dl>
-            <p className="mt-2 text-[12px] muted">Scalpel has two known blind spots, listed on the admin page: it reads salary credits as a sign of an innocent account or an ordinary transfer, and it checks a police request&apos;s signature, not the state&apos;s court rule. A mistake counts as caught when the person changed the draft (officer) or disagreed with that check (supervisor).</p>
+            <p className="mt-2 text-[12px] muted">Scalpel has two known blind spots, listed on the admin page: it reads salary credits as a sign of an innocent account or an ordinary transfer, and it checks a police request&apos;s signature, not the state&apos;s court rule. Each is dropped once people have caught it twice (below). A mistake counts as caught when the person changed the draft (officer) or disagreed with that check (supervisor).</p>
           </section>
         );
       })()}
+
+      <LearningPanel view={learningView(d)} />
 
       {(() => {
         // The supervisor as a reviewer: decided holds with his locked findings, against what the record shows.

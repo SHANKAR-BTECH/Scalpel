@@ -1,4 +1,5 @@
 "use client";
+import { AskScalpel, type AskAnswer } from "./AskScalpel";
 /**
  * The supervisor's review of one hold, with Scalpel as co-worker. Scalpel's brief comes first: four checks, each
  * passed or flagged, each with its key fact on one line and the evidence one click away. He answers Agree or
@@ -21,7 +22,7 @@ const VIEW: Record<BriefKey, "path" | "amount" | "police" | "impact"> = { path: 
 export interface SavedReview { answers: Record<string, { verdict: string; note: string }>; problem: boolean; findings: Findings; revised: number }
 export interface PriyaWork { by: string; draft: string | null; final: string; changed: boolean; reviewed: string | null; reason: string; note: string | null }
 
-export function HoldReview({ pid, r, brief, saved, priya }: { pid: string; r: Review; brief: BriefCheck[]; saved: SavedReview | null; priya: PriyaWork | null }) {
+export function HoldReview({ pid, r, brief, saved, priya, ask }: { pid: string; r: Review; brief: BriefCheck[]; saved: SavedReview | null; priya: PriyaWork | null; ask?: AskAnswer[] | null }) {
   const [open, setOpen] = useState<string | null>(null);
   const [seen, setSeen] = useState<Set<string>>(new Set());
   const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(brief.map((c) => [c.key, saved?.answers[c.key]?.verdict ?? ""])));
@@ -92,6 +93,7 @@ export function HoldReview({ pid, r, brief, saved, priya }: { pid: string; r: Re
         </ActForm>
         {saved && !editing && <p className="px-3 pb-3 text-[12.5px]"><button type="button" className="link" onClick={() => setEditing(true)} data-testid="revise">Change my answers</button>{saved.revised > 0 && <span className="chip chip-warn ml-2" data-testid="revised-chip">changed {saved.revised}×</span>}</p>}
       </div>
+      {ask && ask.length > 0 && <AskScalpel answers={ask} testid="vikram-ask" />}
 
       <div className="space-y-3 border-t border-[var(--line)] pt-4" data-testid="decide-area">
         {!saved ? <p className="text-[13px] muted" data-testid="decide-locked">Approve and send back open once your review is saved.</p> : (

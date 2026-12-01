@@ -47,7 +47,7 @@ export interface TraceCall { id: string; at: number; to: string; toName: string 
 export interface Linked { msisdn: string; account: string; name: string; caseId: string | null }
 export interface Alert {
   id: string; kind: "IMEI" | "MSISDN"; value: string; title: string; sub: string; rule: string; tone: "fraud" | "lookalike";
-  gauges: Gauge[]; ai: { suggest: TAction; confidence: number; drivers: string[] }; options: TAction[];
+  gauges: Gauge[]; ai: TelcoAi; options: TAction[];
   facts: string[]; clash: string | null; cases: string[]; sims: TraceSim[]; calls: TraceCall[]; linked: Linked[]; reportable: boolean;
   /** Shown only once an earlier alert got this decision (the watch Telco-A sets after a bar). */
   after?: { alert: string; actions: TAction[] };
@@ -61,6 +61,18 @@ const gap = (d: number) => { const h = Math.max(1, Math.round(d * 24)), n = Math
 const rec = (v: string) => callRecords(v, null, null).stats;
 const g = (label: string, text: string, level: number, bad: boolean): Gauge => ({ label, text, level: Math.max(0.04, Math.min(1, level)), bad });
 
+/** Telco-A's AI on one alert: what it suggests, its scorecard (0.45 plus 0.6 times the weights that fired, at most 0.97),
+ *  and every counter that added weight, biggest first. It is a fixed rule-based scorecard, not a trained model. */
+export interface TelcoAi { suggest: TAction; confidence: number; drivers: string[]; why: { clue: string; push: number }[] }
+const card = (w: number) => Math.round(Math.min(0.97, 0.45 + w * 0.6) * 100) / 100;
+function scorecard(suggest: TAction, hits: [number, string][]): TelcoAi {
+  const sorted = [...hits].sort((a, b) => b[0] - a[0]);
+  const w = sorted.reduce((t, [x]) => t + x, 0);
+  return { suggest, confidence: card(w), drivers: sorted.slice(0, 3).map(([, t]) => t), why: sorted.map(([x, t]) => ({ clue: t, push: x })) };
+}
+/** The scorecard without one counter: what the AI's number would be if that counter had not fired. */
+export const withoutClue = (ai: TelcoAi, clue: string) => card(ai.why.filter((x) => x.clue !== clue).reduce((t, x) => t + x.push, 0));
+
 /** The scorecard. Each counter that looks like a SIM box or a fraud line adds weight; the top ones are the drivers. */
 function score(s: { sims: number; inRatio: number; cells: number; distinctPerDay: number; avgSec: number; reports: number; swappedDays: number | null; forwarding: boolean; route: string | null }) {
   const hits: [number, string][] = [];
@@ -71,10 +83,7 @@ function score(s: { sims: number; inRatio: number; cells: number; distinctPerDay
   if (s.reports >= 5) hits.push([0.2, `${s.reports} citizen spam reports (Chakshu)`]);
   if (s.swappedDays !== null && s.swappedDays < 7) hits.push([0.3, `SIM swapped ${gap(s.swappedDays)} before the calls`]);
   if (s.forwarding) hits.push([0.3, "call forwarding to an unknown number"]);
-  const w = hits.reduce((a, [x]) => a + x, 0);
-  const confidence = Math.min(0.97, 0.45 + w * 0.6);
-  const drivers = hits.sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, t]) => t);
-  return { confidence: Math.round(confidence * 100) / 100, drivers };
+  return hits;
 }
 
 let cache: Alert[] | null = null;
@@ -140,7 +149,7 @@ export function alerts(): Alert[] {
         g("SIMs activated within", `${spread} days, one retailer`, 1 - spread / 60, spread < 30),
         g("Data and SMS use", "none", 0.05, true),
       ],
-      ai: { suggest, confidence: sc.confidence, drivers: sc.drivers }, options: r.route ? ["BLOCK_ROUTE", "BAR_IMEI", "KEEP_LIVE"] : ["BAR_IMEI", "KEEP_LIVE"],
+      ai: scorecard(suggest, sc), options: r.route ? ["BLOCK_ROUTE", "BAR_IMEI", "KEEP_LIVE"] : ["BAR_IMEI", "KEEP_LIVE"],
       facts: [`${calls.length} of its calls reached ${victims} people who later reported fraud, ${avg >= 120 ? `${Math.round(avg / 60)} min` : `${avg} s`} on average`, `Linked to bank cases ${cases.join(", ") || "none"}`, r.route ? `Calls leave through ${r.route}` : "No gateway route"],
       clash, cases, sims: r.sims.map((s) => ({ msisdn: s.msisdn, kycName: s.kycName, activatedAt: s.activatedAt, calls: calls.filter((c) => c.realSim === s.msisdn).length })),
       calls: traceCalls(calls), linked: linkedFor(cases), reportable: true,
@@ -168,7 +177,7 @@ export function alerts(): Alert[] {
         g("Trunk rented", `${before} days before the calls`, 1 - before / 90, before < 60),
         g("Genuine lines on the same gateway", `${genuine}`, genuine / 5, false),
       ],
-      ai: { suggest: "BLOCK_ROUTE", confidence: 0.9, drivers: [`${calls.length} calls carried someone else's caller ID`, `almost no incoming calls (${pct(st.inRatio)})`, `trunk rented ${before} days before the calls`] },
+      ai: scorecard("BLOCK_ROUTE", [[0.3, `${calls.length} calls carried someone else's caller ID`], [0.18, `almost no incoming calls (${pct(st.inRatio)})`], [0.15, `trunk rented ${before} days before the calls`]]),
       options: ["BLOCK_ROUTE", "SUSPEND_TRUNK", "KEEP_LIVE"],
       facts: [
         `${calls.length} calls reached ${victims} people who later reported fraud`, `Linked to bank cases ${cases.join(", ") || "none"}`,
@@ -196,7 +205,7 @@ export function alerts(): Alert[] {
         g("Cell towers seen", `${st.towers.length}`, Math.min(1, st.towers.length / 12), st.towers.length <= 1),
         g("Victims called", `${new Set(calls.map((c) => c.to)).size}`, calls.length / 50, true),
       ],
-      ai: { suggest: "DISCONNECT", confidence: sc.confidence, drivers: sc.drivers }, options: ["DISCONNECT", "REVERIFY", "KEEP_LIVE"],
+      ai: scorecard("DISCONNECT", sc), options: ["DISCONNECT", "REVERIFY", "KEEP_LIVE"],
       facts: [`${calls.length} calls, showing ${calls.every((c) => c.shownCaller === s.msisdn) ? "its own number" : "other numbers"}`, `Linked to bank cases ${cases.join(", ") || "none"}`],
       clash: longOwner ? "The same person has owned this number for 9 years. The swap was made at a different retailer two days before the calls. This looks like the owner lost the SIM to the scammers: disconnecting punishes a victim." : null,
       cases, sims: [{ msisdn: s.msisdn, kycName: "(owner on record)", activatedAt: s.swappedAt, calls: calls.length }], calls: traceCalls(calls), linked: [], reportable: true,
@@ -219,7 +228,7 @@ export function alerts(): Alert[] {
         g("Incoming calls", pct(st.inRatio), st.inRatio, st.inRatio < 0.12),
         g("Cell towers seen", `${st.towers.length}`, Math.min(1, st.towers.length / 12), st.towers.length <= 1),
       ],
-      ai: { suggest: "DISCONNECT", confidence: sc.confidence, drivers: sc.drivers }, options: ["DISCONNECT", "KEEP_LIVE"],
+      ai: scorecard("DISCONNECT", sc), options: ["DISCONNECT", "KEEP_LIVE"],
       facts: [`Registered to the holder of account ${mulePhone.account} at Bharat Demo Bank`, caseId ? `That account is on ${caseId}` : "No bank case yet", "Police letter on file: keep the line live, the gang is being traced through it"],
       clash: "The investigating officer's letter asks Telco-A to keep this line live while they trace who it forwards to. Disconnecting now warns the gang.",
       cases: caseId ? [caseId] : [], sims: [], calls: [], linked: [{ msisdn: mulePhone.msisdn, account: mulePhone.account, name: v.a.holder.name, caseId }], reportable: true,
@@ -238,7 +247,7 @@ export function alerts(): Alert[] {
       g("SIMs registered to", "one company (enterprise KYC)", 0.9, false),
       g("Data and SMS use", "SMS with registered header", 0.7, false),
     ],
-    ai: { suggest: "BAR_IMEI", confidence: 0.86, drivers: ["24 SIMs used in one handset", `almost no incoming calls (${pct(biz.inRatio)})`, `${bizDay} different numbers called a day`] },
+    ai: scorecard("BAR_IMEI", [[0.22, "24 SIMs used in one handset"], [0.18, `almost no incoming calls (${pct(biz.inRatio)})`], [0.12, `${bizDay} different numbers called a day`], [0.12, "never moves from one cell tower"]]),
     options: ["BAR_IMEI", "GENUINE", "REVERIFY"],
     facts: ["SIMs registered under enterprise KYC to Swift Parcel Logistics Pvt Ltd, Bengaluru", "Messages go out under a registered DLT header (SWFTPL)", "Called numbers are customers with a delivery that day; 0 fraud complaints"],
     clash: "Every counter looks like a SIM box, but this is a delivery company's call centre calling its own customers, on SIMs registered to the company. Barring it stops deliveries, not fraud.",
@@ -253,7 +262,7 @@ export function alerts(): Alert[] {
       g("Average call", `${spam.avgSec} s`, 0.3, false),
       g("Registered sender", "yes, transactional (DLT)", 0.9, false),
     ],
-    ai: { suggest: "LABEL_SPAM", confidence: 0.74, drivers: ["14 citizen spam reports (Chakshu)", `${spamDay} different numbers called a day`] },
+    ai: scorecard("LABEL_SPAM", [[0.2, "14 citizen spam reports (Chakshu)"], [0.12, `${spamDay} different numbers called a day`]]),
     options: ["LABEL_SPAM", "CLEAR_REPORT"],
     facts: ["Registered to City Care Hospital as a transactional sender", "Calls are appointment reminders to patients on the hospital's list", "Reports started after a reminder campaign for a vaccination drive"],
     clash: "Citizens reported it, but it is a registered hospital line sending appointment reminders. Labelling it spam means patients ignore real reminders.",
@@ -274,7 +283,7 @@ export function alerts(): Alert[] {
         g("Different numbers a day", `${day}`, Math.min(1, day / 160), true),
         g("Average call", `${st.avgSec} s`, Math.min(1, st.avgSec / 300), true),
       ],
-      ai: { suggest: "DISCONNECT", confidence: sc.confidence, drivers: sc.drivers },
+      ai: scorecard("DISCONNECT", sc),
       options: ["DISCONNECT", "LABEL_SPAM", "CLEAR_REPORT", "GENUINE"],
       facts: ["Registered to QuickRupee Finserv Pvt Ltd under enterprise KYC 19 days ago, with a promotional sender registration", "Citizens reported the caller pretending to be a bank's KYC desk and asking for an OTP", "Two per cent of its calls come in; it calls about a hundred new people a day for several minutes each"],
       clash: "The papers are real: the company is registered and so is its sender ID. But registration says who owns the line, not what the calls do. The reports describe bank impersonation, so the AI was right and clearing it would leave a fraud line open.",
@@ -296,7 +305,7 @@ export function alerts(): Alert[] {
         g("Different numbers a day", `${day}`, Math.min(1, day / 120), true),
         g("Incoming calls", pct(st.inRatio), st.inRatio, false),
       ],
-      ai: { suggest: "BAR_IMEI", confidence: 0.81, drivers: [`${cab.length} SIMs used in one handset`, "never moves from one cell tower", `${day} different numbers called a day`] },
+      ai: scorecard("BAR_IMEI", [[0.22, `${cab.length} SIMs used in one handset`], [0.12, "never moves from one cell tower"], [0.12, `${day} different numbers called a day`]]),
       options: ["BAR_IMEI", "GENUINE", "REVERIFY"],
       facts: ["SIMs registered under enterprise KYC to Metro Cabs Pvt Ltd; company papers and the authorised signatory were checked at the enterprise desk", "No business sender registration: dispatch calls to its own drivers are not commercial messages", "About a third of the calls come in: drivers calling the dispatch desk back"],
       clash: "It looks like a SIM box and has no sender registration, so the easy rule says bar it. But its company papers are checked and its drivers call back. Barring it strands a cab fleet, not a gang.",
@@ -321,7 +330,7 @@ export function alerts(): Alert[] {
         g("Different numbers a day", `${day}`, day / 120, day > 40),
         g("First seen", "2 days ago", 0.9, true),
       ],
-      ai: { suggest: "BAR_IMEI", confidence: sc.confidence, drivers: sc.drivers },
+      ai: scorecard("BAR_IMEI", sc),
       options: ["BAR_IMEI", "KEEP_LIVE"],
       facts: [`Appeared on tower ${r1.cell} two days ago`, "Its SIMs were activated four days ago", "No bank complaints match its calls yet: it is new"],
       clash: null, cases: [], sims: backSims.map((n) => ({ msisdn: n, kycName: T.subscribers.find((y) => y.msisdn === n)?.kycName ?? "", activatedAt: T.subscribers.find((y) => y.msisdn === n)?.activatedAt ?? 0, calls: 0 })),
@@ -340,7 +349,7 @@ export function alerts(): Alert[] {
         g("Incoming calls", pct(st.inRatio), st.inRatio * 2, st.inRatio < 0.12),
         g("Different numbers a day", `${day}`, Math.min(1, day / 120), false),
       ],
-      ai: { suggest: "BAR_IMEI", confidence: 0.62, drivers: ["SIMs sold by a shop on Telco-A's watch list", "SIMs activated in the last two weeks"] },
+      ai: scorecard("BAR_IMEI", [[0.15, "SIMs sold by a shop on Telco-A's watch list"], [0.1, "SIMs activated in the last two weeks"]]),
       options: ["BAR_IMEI", "CLOSE"],
       facts: ["Both SIMs were activated at Sai Mobile Point, Gaya, the shop that sold RIG-1's SIMs", "The handset sits on a Gaya tower", "No bank complaints match its calls"],
       clash: "The shop matches, and that is all the scorecard knows. A shop sells to everyone in town: what ties a new device to a gang is the same ID documents, or the same tower and shop together.",

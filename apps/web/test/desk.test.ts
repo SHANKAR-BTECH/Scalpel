@@ -869,7 +869,7 @@ describe("mid-demo state at reset", () => {
 });
 
 import { runTrace, sendPlan, reviewBrief, briefFor } from "@/lib/server/desk";
-import { draftPlan, blindSpot, aiWrong } from "@/lib/server/coworker";
+import { draftPlan, blindSpot, aiWrong, lessonsOf } from "@/lib/server/coworker";
 describe("Scalpel as co-worker: Priya", () => {
   beforeEach(() => useStore(new MemoryStore()));
   const c1 = () => model().cases[0]!;
@@ -923,7 +923,7 @@ describe("Scalpel as co-worker: Vikram", () => {
     const d = await desk();
     for (const p of d.proposals.filter((x) => x.seed && x.status === "pending")) {
       const b = briefFor(d, p.pid)!;
-      const wrong = aiWrong(b.rec);
+      const wrong = aiWrong(b.rec, lessonsOf(d));
       expect(wrong).toEqual(p.seed === "salary" ? ["path"] : p.seed === "police" ? ["police"] : []);
       expect(b.checks.filter((c) => c.spot).length).toBe(b.checks.some((c) => c.pass) ? 1 : 0);
       if (p.seed === "salary") expect(b.checks.find((c) => c.key === "path")!.fact).toMatch(/Employer \(salary\)/);
@@ -970,5 +970,30 @@ describe("magistrate rule matches /legal", () => {
     expect(police.fact).toMatch(/24 hours have passed/);
     expect(b.rec.usable).toBe(false);
     expect(briefFor(d, clean.pid)!.checks.find((c) => c.key === "police")!.pass).toBe(true);
+  });
+});
+
+describe("Scalpel stops a blind spot after people catch it twice", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  const c1 = () => model().cases[0]!;
+  const name = (x: string) => x;
+  it("Vikram's salary catch plus Priya's: the salary brief is no longer wrong, and the panel says learned", async () => {
+    const { lessonsOf: L, learningView } = await import("@/lib/server/coworker");
+    const all = (v: string) => Object.fromEntries(["path", "amount", "income", "police"].map((k) => [k, { verdict: v }]));
+    await resetDemo(userById("asha")!, { seeds: true });
+    const sal = (await desk()).proposals.find((x) => x.seed === "salary")!;
+    expect(aiWrong(briefFor(await desk(), sal.pid)!.rec, L(await desk()))).toEqual(["path"]);
+    await reviewBrief(vikram, sal.pid, { ...all("agree"), path: { verdict: "disagree", note: "salary" } });
+    expect(L(await desk()).salary).toBe(1);
+    await runTrace(priya, c1().id);
+    const rows = draftPlan(await desk(), c1().id, name);
+    const bs = rows.find((r) => blindSpot(model().accounts.get(r.account)!))!;
+    await sendPlan(priya, c1().id, rows.filter((r) => r.must).map((r) => r === bs
+      ? { account: r.account, verdict: "change" as const, choice: "HOLD", amount: Math.floor(r.traced / 100) * 100, reason: "My trail shows victims' money here" }
+      : { account: r.account, verdict: "agree" as const, reason: "The payments match the draft" }));
+    const d = await desk();
+    expect(L(d).salary).toBe(2);
+    expect(aiWrong(briefFor(d, sal.pid)!.rec, L(d))).toEqual([]);
+    expect(learningView(d).lessons.find((l) => l.id === "salary")!.learned).toBe(true);
   });
 });

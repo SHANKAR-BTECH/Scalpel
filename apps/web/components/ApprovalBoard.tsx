@@ -7,6 +7,7 @@ import { Check, ChevronRight, TriangleAlert, X } from "lucide-react";
 import { ActForm } from "./ActForm";
 import { decideAction, signoffAction } from "@/app/actions";
 import { HoldReview, type SavedReview, type PriyaWork } from "./HoldReview";
+import type { AskAnswer } from "./AskScalpel";
 import type { HoldReview as Review } from "@/lib/server/review";
 import type { BriefCheck } from "@/lib/server/coworker";
 
@@ -18,7 +19,7 @@ export interface ApprovalItem {
   traced: string; withinTraced: boolean | null; rules: string | null; score: string | null;
   officerChoice: string | null; reason: string | null; note: string | null;
   split?: { name: string; complaint: string; amount: string }[] | null; order?: string | null;
-  pid?: string; did?: string; review?: Review | null; seed?: boolean; brief?: BriefCheck[] | null; saved?: SavedReview | null; priya?: PriyaWork | null;
+  pid?: string; did?: string; review?: Review | null; seed?: boolean; brief?: BriefCheck[] | null; saved?: SavedReview | null; priya?: PriyaWork | null; ask?: AskAnswer[] | null;
 }
 
 const KIND: Record<ApprovalItem["kind"], string> = { HOLD: "Hold", RELEASE: "Release", RETURN: "Return to victims", OVERRULE: "Overrule" };
@@ -102,7 +103,7 @@ export function ApprovalBoard({ items }: { items: ApprovalItem[] }) {
                     <input name="note" placeholder="Why (the officer sees this)" className="input flex-1 py-2" />
                   </ActForm>
                 </div>
-              ) : cur.review && cur.brief ? <HoldReview key={cur.key} pid={cur.pid!} r={cur.review} brief={cur.brief} saved={cur.saved ?? null} priya={cur.priya ?? null} /> : (
+              ) : cur.review && cur.brief ? <HoldReview key={cur.key} pid={cur.pid!} r={cur.review} brief={cur.brief} saved={cur.saved ?? null} priya={cur.priya ?? null} ask={cur.ask ?? null} /> : (
                 <div className="flex flex-wrap items-start gap-3">
                   <ActForm action={decideAction} hidden={{ pid: cur.pid!, approve: "yes", note: "" }} label="Approve" testid="approve" />
                   <ActForm action={decideAction} hidden={{ pid: cur.pid!, approve: "no" }} label="Reject" variant="danger" testid="reject" className="flex min-w-[320px] flex-1 items-center gap-2">

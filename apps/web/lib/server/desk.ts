@@ -25,7 +25,7 @@ import { REVIEW_CHECKS, SEND_BACK_CODES, holdReview } from "./review";
 import { cleanFindings, findsProblem, recordView, recordProblem, trapOrder, TRAPS, type Findings, type Trap } from "./findings";
 import { sisters, protectedReason, shopAbuse, shopDocCount, blast } from "./telcogroup";
 import { caseProof, pickAnswer, MATCH } from "./proof";
-import { draftPlan, AGREE_REASONS, blindSpot as draftWrong, vikramBrief, aiWrong, BRIEF_KEYS, type BriefKey } from "./coworker";
+import { draftPlan, AGREE_REASONS, blindSpot as draftWrong, vikramBrief, aiWrong, BRIEF_KEYS, lessonsOf, learned, type BriefKey } from "./coworker";
 import { norm as tnorm } from "./telcodata";
 import { returnSplit, ORDER_KINDS, POLICE_RESTORE_BELOW, type OrderKind, type SplitLine, type PoliceOrder } from "./closing";
 const REVIEW_LABEL: Record<string, string> = { path: "money path", amount: "amount", police: "police request", impact: "holder impact" };
@@ -654,8 +654,9 @@ export async function sendPlan(u: User, caseId: string, raw: PlanAnswer[]): Prom
     return { r, verdict, choice: r.choice, amount: r.choice === "HOLD" ? r.amount : null, reason, note };
   });
   let holds = 0, caught = 0;
+  const salaryLearnt = learned(lessonsOf(d).salary);
   for (const x of plan) {
-    const wrong = draftWrong(m.accounts.get(x.r.account)!);
+    const wrong = draftWrong(m.accounts.get(x.r.account)!) && !salaryLearnt;
     if (wrong && x.choice === "HOLD") caught++;
     await decideAccount(u, x.r.account, x.choice, x.reason, x.note, x.amount, { choice: x.r.choice, amount: x.r.choice === "HOLD" ? x.r.amount : null },
       { draft: { choice: x.r.choice, amount: x.r.choice === "HOLD" ? x.r.amount : null }, reviewed: x.verdict || "unopened", flagged: x.r.flag !== null, spot: x.r.spot, draftWrong: wrong, caught: wrong && x.choice === "HOLD" });
@@ -990,7 +991,7 @@ export function briefFor(d: Desk, pid: string) {
   const rec = recordView(d, pid, hr.path.map((x) => ({ from: x.fromId, kind: x.kind })));
   if (!rec) return null;
   const step = hr.path[0] ?? null;
-  return { rec, checks: vikramBrief(pid, rec, step && { from: step.from, to: step.to, amount: step.amount, id: step.id }, { issuer: hr.police.issuer, asked: hr.police.asked }, hr.impact.left) };
+  return { rec, checks: vikramBrief(pid, rec, step && { from: step.from, to: step.to, amount: step.amount, id: step.id }, { issuer: hr.police.issuer, asked: hr.police.asked }, hr.impact.left, lessonsOf(d)) };
 }
 
 /** Vikram answers Scalpel's brief: Agree or Disagree on each flagged check and on the one passed check picked at
@@ -1020,7 +1021,7 @@ export async function reviewBrief(u: User, pid: string, raw: Record<string, { ve
     amount: ok("amount") ? "within" : "too-much", carveOut: !ok("income"),
     police: ok("police") ? "usable" : "not-usable", missing: ok("police") ? [] : ["Other"],
   };
-  const wrong = aiWrong(b.rec);
+  const wrong = aiWrong(b.rec, lessonsOf(d));
   const caught = wrong.filter((k) => ans[k]!.verdict === "disagree");
   const prev = d.findings.get(pid);
   await s.append([{ at: now, actor: u.id, type: "REVIEW_FINDINGS", caseId: p.caseId, payload: { pid, findings: f as unknown as Json, answers: ans as unknown as Json, aiWrong: wrong, caught, afterAssistant: Boolean(prev) } }],

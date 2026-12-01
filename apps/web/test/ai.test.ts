@@ -1,0 +1,65 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { model, W } from "@/lib/server/world";
+import { answersFor, whatIf } from "@/lib/server/ask";
+import { matchAnswer } from "@/components/AskScalpel";
+import { blindSpot, draftOf, lessonsOf, learningView, LEARN_AFTER } from "@/lib/server/coworker";
+import { alerts } from "@/lib/server/telco";
+import type { Desk } from "@/lib/server/desk";
+
+const m = model();
+const c1 = m.cases[0]!;
+const held = c1.accounts.map((a) => m.accounts.get(a)!).find((v) => v.traced > 0 && v.a.score)!;
+
+describe("Ask Scalpel (rule-based)", () => {
+  const ans = answersFor(held, c1.id, { choice: "HOLD", amount: held.suggested });
+  it("matches typed questions to the right answer, and admits when it has none", () => {
+    expect(matchAnswer("why not freeze the whole thing?", ans)?.id).toBe("whole");
+    expect(matchAnswer("is any of this his salary", ans)?.id).toBe("salary");
+    expect(matchAnswer("where did the money go after?", ans)?.id).toBe("out");
+    expect(matchAnswer("what would change your mind", ans)?.id).toBe("mind");
+    expect(matchAnswer("Is the police request ok", ans)?.id).toBe("police");
+    expect(matchAnswer("what's the weather in Pune", ans)).toBeNull();
+  });
+  it("answers from the record: payment ids and the traced amount appear", () => {
+    const why = ans.find((x) => x.id === "why")!.a;
+    expect(why).toMatch(/TX|T\d|P\d/);
+    expect(ans.find((x) => x.id === "amount")!.a).toContain("victims' money");
+  });
+  it("what-if uses the model's own clue weights", () => {
+    const w = whatIf(held);
+    expect(w.length).toBe(held.a.score!.why.length);
+    for (const x of w) expect(x.without).toBeGreaterThanOrEqual(0);
+    // Removing a clue that pushes towards mule never raises the score.
+    for (const x of w.filter((y) => y.push > 0)) expect(x.without).toBeLessThanOrEqual(held.a.score!.muleScore + 1e-9);
+  });
+});
+
+describe("Scalpel learns from people's catches", () => {
+  const fake = (salaryCatches: number, policeCatches: number) => ({
+    decisions: Array.from({ length: salaryCatches }, () => ({ draftWrong: true, caught: true, by: "priya", draft: { choice: "NO_HOLD", amount: null }, choice: "HOLD", amount: 1 })),
+    findings: new Map(Array.from({ length: policeCatches }, (_, i) => [`P${i}`, { by: "vikram", caught: ["police"] }])),
+  }) as unknown as Desk;
+  const spot = [...m.accounts.values()].find((v) => v.traced >= 1000_00 && blindSpot(v));
+  it("counts only people's catches and stops the salary mistake after enough of them", () => {
+    expect(lessonsOf(fake(1, 0)).salary).toBe(1);
+    expect(learningView(fake(LEARN_AFTER, 1)).lessons.map((l) => l.learned)).toEqual([true, false]);
+    if (spot) {
+      expect(draftOf(spot, W.now, undefined, false).choice).toBe("NO_HOLD");
+      expect(draftOf(spot, W.now, undefined, true).choice).toBe("HOLD");
+    }
+  });
+  it("overrule rates are reported per kind of draft", () => {
+    expect(learningView(fake(2, 0)).kinds).toEqual([{ choice: "NO_HOLD", drafts: 2, overruled: 2 }]);
+  });
+});
+
+describe("Telco-A's AI scorecard", () => {
+  it("every alert lists the counters that fired, and its number follows from their weights", () => {
+    for (const a of alerts()) {
+      expect(a.ai.why.length).toBeGreaterThan(0);
+      const w = a.ai.why.reduce((t, x) => t + x.push, 0);
+      expect(a.ai.confidence).toBeCloseTo(Math.min(0.97, 0.45 + 0.6 * w), 2);
+    }
+  });
+});

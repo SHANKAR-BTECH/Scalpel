@@ -15,6 +15,8 @@ import { draftPlan } from "@/lib/server/coworker";
 import { askTelcoAction } from "@/app/actions";
 import { ago, inr, when, count } from "@/lib/format";
 import { userById } from "@/lib/users";
+import { LearningPanel } from "@/components/LearningPanel";
+import { learningView } from "@/lib/server/coworker";
 import { alerts, ACTION_LABEL } from "@/lib/server/telco";
 
 export default async function CasePage({ params }: { params: Promise<{ id: string }> }) {
@@ -85,6 +87,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
         </dl>
       </div>
 
+      {u.role === "officer" && <div className="mt-4"><LearningPanel view={learningView(d)} compact /></div>}
       <div className="mt-5"><CaseWork caseId={c.id} graph={trail?.source === "hand" && mine ? mine : g} trail={trail ? { version: trail.version, source: trail.source, by: trail.by } : null} rows={rows} done={done} canDecide={u.role === "officer"} phone={phoneHelp} /></div>
 
       <section className="panel mt-5 p-4" data-testid="trail-card">

@@ -1,4 +1,6 @@
 "use client";
+import { AskScalpel } from "./AskScalpel";
+import { WhyBars } from "./WhyBars";
 /** Working a case with Scalpel as a co-worker. She presses "Trace it": the engine traces the money live and the
  *  network graph draws itself, layer by layer. Scalpel then drafts a call for every account, with the payments
  *  behind it, and asks for her eye on a few rows (plus one it was sure of, at random). She reviews those, changes
@@ -196,10 +198,18 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
                       <div><dt className="label">Balance</dt><dd className="money">{inr(r.balance)}</dd></div>
                       <div><dt className="label">Police asked</dt><dd>{r.asked}</dd></div>
                     </dl>
-                    {r.score !== null && <p className="muted">Mule score {Math.round(r.score * 100)}/100{r.why.length ? `: ${r.why.join(" · ")}` : ""}</p>}
+                    {r.score !== null && (
+                      <div className="rounded-xl border border-[var(--line)] p-2.5" data-testid="score-why">
+                        <p className="label">Mule score {Math.round(r.score * 100)}/100: what moved it</p>
+                        <div className="mt-1.5"><WhyBars why={r.whyBars} /></div>
+                        {r.whatIf[0] && <p className="mt-1.5 text-[12.5px]" data-testid="what-if">{r.whatIf.find((w) => w.flips)
+                          ? <>Without &ldquo;{r.whatIf.find((w) => w.flips)!.clue}&rdquo; the score would be about {Math.round(r.whatIf.find((w) => w.flips)!.without * 100)}/100: that one clue decides it.</>
+                          : <>No single clue decides it: without the biggest one it would still be about {Math.round(r.whatIf[0].without * 100)}/100.</>}</p>}
+                      </div>
+                    )}
                     {r.clash && <p className="text-[var(--warn)]"><b>Evidence clashes:</b> {r.clash}</p>}
                     {r.rules.length > 0 && <ul className="list-disc pl-5 text-[var(--warn)]">{r.rules.map((x) => <li key={x}>{x}</li>)}</ul>}
-                    <Ask answers={r.answers} />
+                    <AskScalpel answers={r.answers} />
                   </div>
                   <div className="space-y-3 rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3" data-testid="row-review">
                     <p className="label">Your review</p>
@@ -242,18 +252,5 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
         <p className="text-[13px] muted">{left.length ? `Review ${left.map((r) => r.name).join(", ")} first.` : "Rows you didn't open go as Scalpel drafted them; the record says so."}</p>
       </div>
     </section>
-  );
-}
-
-function Ask({ answers }: { answers: { q: string; a: string }[] }) {
-  const [q, setQ] = useState<number | null>(null);
-  return (
-    <div className="rounded-xl border border-[var(--line)] p-2.5" data-testid="ask">
-      <p className="flex items-center gap-1.5 label"><Bot size={12} aria-hidden />Ask Scalpel (rule-based explainer)</p>
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
-        {answers.map((x, i) => <button key={x.q} type="button" className={`chip ${q === i ? "chip-blue" : "chip-grey"}`} onClick={() => setQ(q === i ? null : i)} data-testid="ask-q">{x.q}</button>)}
-      </div>
-      {q !== null && <p className="mt-2" data-testid="ask-a">{answers[q]!.a}</p>}
-    </div>
   );
 }

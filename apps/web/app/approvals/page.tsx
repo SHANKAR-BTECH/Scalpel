@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/server/auth";
 import { desk, briefFor } from "@/lib/server/desk";
+import { answersFor } from "@/lib/server/ask";
+import { learningView } from "@/lib/server/coworker";
+import { LearningPanel } from "@/components/LearningPanel";
 import { model, holderName } from "@/lib/server/world";
 import { ApprovalBoard, type ApprovalItem } from "@/components/ApprovalBoard";
 import { suggestion } from "@/components/AccountRow";
@@ -57,7 +60,7 @@ export default async function Approvals() {
         officerChoice: null, reason: x?.reason ?? null, note: (x ? x.note : p.note) || null,
         review: p.kind === "HOLD" ? hideTrap(holdReview(d, p.pid)) : null, seed: Boolean(p.seed),
         split: p.kind === "RETURN" ? (p.split ?? []).map((l) => ({ name: l.name, complaint: l.complaint, amount: inr(l.amount) })) : null, order: p.order ? p.order.ref : null,
-        brief: p.kind === "HOLD" ? briefOf(p.pid) : null, saved: p.kind === "HOLD" ? savedOf(p.pid) : null, priya: p.kind === "HOLD" ? priyaOf(p.pid) : null,
+        brief: p.kind === "HOLD" ? briefOf(p.pid) : null, ask: p.kind === "HOLD" ? answersFor(v, p.caseId, { choice: "HOLD", amount: p.amount }) : null, saved: p.kind === "HOLD" ? savedOf(p.pid) : null, priya: p.kind === "HOLD" ? priyaOf(p.pid) : null,
       };
     }),
   ];
@@ -65,6 +68,7 @@ export default async function Approvals() {
     <div>
       <h1>{items.length ? `${items.length} waiting for you` : "Nothing waiting"}</h1>
       <p className="mt-1 max-w-[760px] muted">Nothing is held or released until you approve it, and you can never approve your own proposal. Scalpel prepares a brief on each hold: four checks, each with its key fact. Answer the ones it flags and the one it picked at random, then decide.</p>
+      <div className="mt-4"><LearningPanel view={learningView(d)} compact /></div>
       <div className="mt-5" data-testid="pending-list">{items.length > 0 ? <ApprovalBoard items={items} /> : <p className="sheet p-4 text-[14px] muted">When the officer proposes a hold or overrules the AI, it lands here.</p>}</div>
       {done.length > 0 && (
         <section className="mt-10 max-w-[760px]">

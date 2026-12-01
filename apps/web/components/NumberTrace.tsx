@@ -216,10 +216,18 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
         <section className="card p-5" data-testid="telco-ai">
           <div className="flex items-baseline justify-between gap-3">
             <h2>Telco-A&apos;s AI suggests</h2>
-            <span className="money text-[15px]">{Math.round(a.ai.confidence * 100)}% sure</span>
+            <span className="money text-[15px]" title="0.45 plus 0.6 times the weights that fired, at most 0.97">scorecard {Math.round(a.ai.confidence * 100)}/100</span>
           </div>
           <p className="mt-1 text-[17px] font-semibold">{labels[a.ai.suggest]}</p>
-          <p className="mt-2 text-[13px] muted">Because of: {a.ai.drivers.join("; ")}.</p>
+          <ul className="mt-2 space-y-1 text-[13px]" data-testid="telco-why">
+            {a.ai.why.map((w) => (
+              <li key={w.clue} className="grid grid-cols-[1fr_90px] items-center gap-3">
+                <span>{w.clue}</span>
+                <span className="h-2 rounded-full bg-[var(--line)]"><span className="block h-full rounded-full" style={{ width: `${Math.min(100, (w.push / 0.3) * 100)}%`, background: "var(--phone)" }} /></span>
+              </li>
+            ))}
+          </ul>
+          {a.ai.why[0] && <p className="mt-2 text-[12.5px]" data-testid="telco-what-if">Without &ldquo;{a.ai.why[0].clue}&rdquo; the scorecard would be {Math.round(Math.min(0.97, 0.45 + 0.6 * a.ai.why.slice(1).reduce((t, w) => t + w.push, 0)) * 100)}/100.{a.ai.why.length === 1 ? " Nothing else fired." : ""}</p>}
           <p className="mt-2 text-[12.5px] muted">It reads network counters only. It does not see company registrations, police letters or who owned the number before. That part is your trace.</p>
         </section>
         </>}

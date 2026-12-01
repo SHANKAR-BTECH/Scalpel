@@ -47,7 +47,7 @@ export default async function Admin() {
       </section>
       <section className="mt-4 card p-4" data-testid="answer-key">
         <h2>Answer key for the demo</h2>
-        <p className="mt-1 text-[13.5px] muted">Scalpel has two known blind spots, built in so the demo shows why people still check: it reads salary credits as a sign of an innocent account (or as an ordinary transfer), and on a police request it checks the signature, not the state&apos;s court rule. Only you see this page.</p>
+        <p className="mt-1 text-[13.5px] muted">Scalpel has two known blind spots, built in so the demo shows why people still check: it reads salary credits as a sign of an innocent account (or as an ordinary transfer), and on a police request it checks the signature, not the state&apos;s court rule. Once people have caught the same blind spot twice, Scalpel stops making that mistake (Assure shows the count), so the traps below only work until then. A reset starts it fresh. Only you see this page.</p>
         <h3 className="mt-3 text-[15px] font-semibold">Priya, CASE-001</h3>
         <ul className="mt-1 list-disc pl-5 text-[13.5px]">
           {model().cases[0]!.accounts.map((a) => model().accounts.get(a)!).filter((v) => v.traced >= 1000_00 && blindSpot(v)).map((v) => (
