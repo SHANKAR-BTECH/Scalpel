@@ -214,7 +214,7 @@ export function aiDraftTrace(alertId: string): AiTraceDraft | null {
     }
     case "BLOCK_ROUTE": case "SUSPEND_TRUNK":
       if (action === "SUSPEND_TRUNK") number();
-      spoof(); stats(imei || num);
+      spoof(); stats(s.a.kind === "IMEI" ? imei : num);
       break;
     default:
       number(); stats(num || imei);

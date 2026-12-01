@@ -180,7 +180,7 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
       {corrected.length > 0 && alike.some((r) => ans[r.account]?.verdict !== "change") && !quiet && (
         <div className="mt-4 rounded-xl border border-[var(--warn)] bg-[var(--warn-tint)] p-3 text-[13.5px]" data-testid="ripple">
           <p className="flex items-center gap-1.5 font-semibold"><Bot size={14} aria-hidden />You raised {corrected.map((r) => r.name).join(" and ")} past my salary carve-out.</p>
-          <p className="mt-1">I made the same carve-out on {alike.map((r) => `${r.name} (draft ${r.choice === "HOLD" ? `hold ${inr(r.amount)}` : "don't hold"}; trace ${inr(r.fix)})`).join(", ")}. If you&apos;re right, they hold too little as well.</p>
+          <p className="mt-1">I made the same carve-out on {alike.map((r) => `${r.name} (draft: ${r.choice === "HOLD" ? `hold ${inr(r.amount)}` : "don't hold"}; trace: ${inr(r.fix)})`).join(", ")}. If you&apos;re right, they hold too little as well.</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className="btn btn-sm" data-testid="ripple-mark" onClick={() => setExtra((x) => { const y = new Set(x); alike.forEach((r) => y.add(r.account)); return y; })}>Mark them for my review</button>
             <button type="button" className="btn btn-sm btn-primary" data-testid="ripple-apply" onClick={() => {

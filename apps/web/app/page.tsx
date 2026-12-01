@@ -38,7 +38,7 @@ export default async function Home() {
           <div className="mt-4 grid grid-cols-2 gap-4 border-t border-[var(--line)] pt-3" data-testid="live-headline">
             <div><p className="label">Victims&apos; money held</p><p className="money text-[22px]" data-testid="live-held">{inr(held)}</p></div>
             <div><p className="label">Innocent money not frozen</p><p className="money text-[22px] text-[var(--good)]" data-testid="live-spared">{inr(spared)}</p></div>
-            <p className="col-span-2 text-[12.5px] muted">From the record, on the {placed.length} {placed.length === 1 ? "hold" : "holds"} placed so far: the second figure is what freezing exactly as the police asked would have frozen, minus what was held.</p>
+            <p className="col-span-2 text-[12.5px] muted">{placed.length === 0 ? "No hold placed yet: both figures fill in from the record as holds are approved." : `From the record, on the ${placed.length} ${placed.length === 1 ? "hold" : "holds"} placed so far: the second figure is what freezing exactly as the police asked would have frozen, minus what was held.`}</p>
           </div>
           <p className="mt-3 border-t border-[var(--line)] pt-3 text-[13.5px]">One SIM box with {rig.sims.length} SIMs made the calls behind {m.casesOfRig.get(rig.id)?.length ?? 0} separate cases.</p>
         </div>
