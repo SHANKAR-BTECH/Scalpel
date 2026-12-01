@@ -203,13 +203,13 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
                         <p className="label">Mule score {Math.round(r.score * 100)}/100: what moved it</p>
                         <div className="mt-1.5"><WhyBars why={r.whyBars} /></div>
                         {r.whatIf[0] && <p className="mt-1.5 text-[12.5px]" data-testid="what-if">{r.whatIf.find((w) => w.flips)
-                          ? <>Without &ldquo;{r.whatIf.find((w) => w.flips)!.clue}&rdquo; the score would be about {Math.round(r.whatIf.find((w) => w.flips)!.without * 100)}/100: that one clue decides it.</>
-                          : <>No single clue decides it: without the biggest one it would still be about {Math.round(r.whatIf[0].without * 100)}/100.</>}</p>}
+                          ? <>With &ldquo;{r.whatIf.find((w) => w.flips)!.clue}&rdquo; at its usual value the score would be about {Math.round(r.whatIf.find((w) => w.flips)!.without * 100)}/100: that clue tips it.</>
+                          : <>No single clue tips it: with the biggest one at its usual value it is still about {Math.round(r.whatIf[0].without * 100)}/100.</>}</p>}
                       </div>
                     )}
                     {r.clash && <p className="text-[var(--warn)]"><b>Evidence clashes:</b> {r.clash}</p>}
                     {r.rules.length > 0 && <ul className="list-disc pl-5 text-[var(--warn)]">{r.rules.map((x) => <li key={x}>{x}</li>)}</ul>}
-                    <AskScalpel answers={r.answers} />
+                    <AskScalpel answers={r.answers} self={r.name} others={rows.filter((x) => x.account !== r.account).map((x) => x.name)} />
                   </div>
                   <div className="space-y-3 rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3" data-testid="row-review">
                     <p className="label">Your review</p>

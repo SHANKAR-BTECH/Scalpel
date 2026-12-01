@@ -61,8 +61,8 @@ export const learned = (n: number) => n >= LEARN_AFTER;
 export function learningView(d: Desk) {
   const L = lessonsOf(d);
   const lessons = [
-    { id: "salary", title: "Salary credits don't make victims' money clean", caught: L.salary, learned: learned(L.salary),
-      now: learned(L.salary) ? "Now I go by the trace on salaried accounts, and flag them for a look." : `I still read salary as a sign of an innocent account. ${LEARN_AFTER - L.salary} more catch${LEARN_AFTER - L.salary === 1 ? "" : "es"} and I stop.` },
+    { id: "salary", title: "Salary credits don't decide whose money it is", caught: L.salary, learned: learned(L.salary),
+      now: learned(L.salary) ? "Now I go by the trace on salaried accounts, and flag them for a look." : `I still let salary decide: no hold on a salaried account, and a money trail that starts at an employer passes. ${LEARN_AFTER - L.salary} more catch${LEARN_AFTER - L.salary === 1 ? "" : "es"} and I stop.` },
     { id: "police", title: "A signed police request can still break the state's court rule", caught: L.police, learned: learned(L.police),
       now: learned(L.police) ? "Now I check the state court rule, not just the signature." : `I still pass a signed request. ${LEARN_AFTER - L.police} more catch${LEARN_AFTER - L.police === 1 ? "" : "es"} and I stop.` },
   ];
@@ -135,7 +135,7 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
     const back = d.returned.get(v.a.id);
     const swap = ai.clash?.includes("SIM was swapped") ?? false;
     const flag = back?.signoff ? `Sent back by ${returnedBy(back.signoff.by)}: "${back.signoff.note}"`
-      : dr.wrong ? "I leaned on the salary credits here. Check whether victims' money came in too."
+      : dr.wrong ? `My draft goes against my own score (${score === null ? "no score" : `${Math.round(score * 100)}/100`}) and the trace (${inr(v.traced)} of victims' money here): I leaned on the salary credits. Check them.`
       : dr.learnt ? `I changed how I read salary after ${L.salary} catches by people. Check that the trace backs this hold.`
       : dr.choice === "HOLD" && magistrateState(v, d.now).late ? "The police haven't shown the magistrate was told within 24 hours. Vikram's brief will flag it; ask the police for proof."
       : score !== null && score >= 0.2 && score < 0.8 ? `The mule-score model is unsure (${Math.round(score * 100)}/100). Check the payments.`
@@ -148,7 +148,7 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
       choice: dr.choice, amount: dr.amount, strong: flag === null && (score === null || score >= 0.8 || score < 0.2),
       headline: dr.headline, why: v.a.score?.reasons ?? [], clash: ai.clash, rules: ai.rules,
       flag, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
-      evidence: ev, answers: answersFor(v, caseId, dr, d.now), whyBars: v.a.score?.why ?? [], whatIf: whatIf(v),
+      evidence: ev, answers: answersFor(v, caseId, dr, { now: d.now, lessons: { ...L, after: LEARN_AFTER } }), whyBars: v.a.score?.why ?? [], whatIf: whatIf(v),
       returned: back?.signoff ? { by: returnedBy(back.signoff.by), note: back.signoff.note } : null,
     };
   });
@@ -187,7 +187,7 @@ const truth = (k: BriefKey, r: BriefRecord) => (k === "path" ? r.pathOk : k === 
 /** Checks where Scalpel's pass/flag is wrong on this hold. Server only: never sent to the page. */
 export const aiWrong = (r: BriefRecord, L: Lessons): BriefKey[] => BRIEF_KEYS.filter((k) => aiPass(k, r, L) !== truth(k, r));
 
-export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; to: string; amount: number; id: string } | null, police: { issuer: string; asked: string }, left: number, L: Lessons): BriefCheck[] {
+export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; to: string; amount: number; id: string } | null, police: { issuer: string; asked: string }, left: number, L: Lessons, changed = false): BriefCheck[] {
   const fact: Record<BriefKey, string> = {
     path: step ? `First step: ${step.from} → ${step.to}, ${inr(step.amount)} (${step.id})` : "No pinned payment leads into this account.",
     amount: `Hold ${inr(r.hold)} · victims' money here ${inr(Math.round(r.traced / 100) * 100)}`,
@@ -200,7 +200,7 @@ export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; t
     income: ["The hold doesn't catch the holder's own income.", "The hold catches the holder's own income: a carve-out is needed."],
     police: ["The request is signed and usable.", "The request can't be used as it stands."],
   };
-  const checks = BRIEF_KEYS.map((k) => { const pass = aiPass(k, r, L); return { key: k, title: BRIEF_TITLE[k], pass, says: says[k][pass ? 0 : 1], fact: fact[k], must: !pass, spot: false }; });
+  const checks = BRIEF_KEYS.map((k) => { const pass = aiPass(k, r, L); return { key: k, title: BRIEF_TITLE[k], pass, says: says[k][pass ? 0 : 1], fact: fact[k], must: !pass || (changed && (k === "path" || k === "amount")), spot: false }; });
   const passed = checks.filter((c) => c.pass);
   if (passed.length) {
     const k = parseInt(createHash("sha256").update(`brief:${pid}`).digest("hex").slice(0, 8), 16) % passed.length;

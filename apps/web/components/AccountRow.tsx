@@ -1,4 +1,4 @@
-/** One account on the case board: a one-line status that opens to what the police asked, what Scalpel suggests, and why. */
+/** One account on the case board: a one-line status that opens to what the police asked, what the rules allow, and why. */
 import type { AccountView } from "@/lib/server/world";
 import type { Desk } from "@/lib/server/desk";
 import { holderName } from "@/lib/server/world";
@@ -59,7 +59,7 @@ export function AccountRow({ v, desk }: { v: AccountView; desk: Desk }) {
       </summary>
       <div className="grid gap-4 px-4 pb-4 pt-1 text-[13.5px] md:grid-cols-[1fr_300px]">
         <div className="space-y-2">
-          <p className={s.tone === "blue" ? "" : s.tone === "warn" ? "text-[var(--warn)]" : "text-[var(--bad)]"} data-testid="suggestion"><span className="font-semibold">Scalpel suggests: </span>{s.text}</p>
+          <p className={s.tone === "blue" ? "" : s.tone === "warn" ? "text-[var(--warn)]" : "text-[var(--bad)]"} data-testid="suggestion"><span className="font-semibold">The rules say: </span>{s.text}</p>
           <div className="flex flex-wrap gap-1.5">{badge("allowed", "Allowed")}{badge("sized", "Right amount")}{badge("timed", "Has deadlines")}</div>
           {v.a.score && <p><span className="muted">Mule score {Math.round(score! * 100)}/100 because: </span><span data-testid="reasons">{v.a.score.reasons.join(" · ")}</span></p>}
           {ph && <p className="muted">Phone <span className="mono">{ph.msisdn}</span>{phoneSigns.length > 0 && <span className="text-[var(--phone)]"> · {phoneSigns.join(", ")}</span>}</p>}

@@ -61,10 +61,10 @@ const gap = (d: number) => { const h = Math.max(1, Math.round(d * 24)), n = Math
 const rec = (v: string) => callRecords(v, null, null).stats;
 const g = (label: string, text: string, level: number, bad: boolean): Gauge => ({ label, text, level: Math.max(0.04, Math.min(1, level)), bad });
 
-/** Telco-A's AI on one alert: what it suggests, its scorecard (0.45 plus 0.6 times the weights that fired, at most 0.97),
+/** Telco-A's AI on one alert: what it suggests, its scorecard (0.25 plus 0.75 times the weights that fired, at most 0.97),
  *  and every counter that added weight, biggest first. It is a fixed rule-based scorecard, not a trained model. */
 export interface TelcoAi { suggest: TAction; confidence: number; drivers: string[]; why: { clue: string; push: number }[] }
-const card = (w: number) => Math.round(Math.min(0.97, 0.45 + w * 0.6) * 100) / 100;
+const card = (w: number) => Math.round(Math.min(0.97, 0.25 + w * 0.75) * 100) / 100;
 function scorecard(suggest: TAction, hits: [number, string][]): TelcoAi {
   const sorted = [...hits].sort((a, b) => b[0] - a[0]);
   const w = sorted.reduce((t, [x]) => t + x, 0);

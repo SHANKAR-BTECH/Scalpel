@@ -20,7 +20,7 @@ async function traceAndSend(p: Page, caseId = "CASE-001", catchIt = true) {
     const r = must.nth(i);
     await r.getByTestId("open-row").click();
     await expect(r.getByTestId("row-detail")).toBeVisible();
-    const leaned = (await r.getByTestId("flag-text").count()) > 0 && (await r.getByTestId("flag-text").innerText()).startsWith("I leaned");
+    const leaned = (await r.getByTestId("flag-text").count()) > 0 && (await r.getByTestId("flag-text").innerText()).includes("I leaned on the salary credits");
     if (leaned && catchIt) {
       await r.getByTestId("change").click();
       await r.getByTestId("change-HOLD").check();

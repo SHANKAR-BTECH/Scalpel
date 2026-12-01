@@ -95,7 +95,8 @@ export default async function Assure() {
         {d.decisions.length === 0 ? <p className="mt-2 text-[13.5px] muted">No decisions yet. They appear here as the fraud officer works cases.</p> : (
           <>
             <ul className="mt-3 flex flex-wrap gap-2">
-              {REASONS.map((r) => ({ r, n: d.decisions.filter((x) => x.reason === r).length })).filter((x) => x.n).map((x) => <li key={x.r} className="chip chip-grey">{x.r}: {x.n}</li>)}
+              {REASONS.map((r) => ({ r, n: d.decisions.filter((x) => x.reason === r && x.reviewed !== "unopened").length })).filter((x) => x.n).map((x) => <li key={x.r} className="chip chip-grey">{x.r}: {x.n}</li>)}
+              {d.decisions.some((x) => x.reviewed === "unopened") && <li className="chip chip-warn">Sent as Scalpel drafted, not opened: {d.decisions.filter((x) => x.reviewed === "unopened").length}</li>}
             </ul>
             <div className="mt-3 overflow-x-auto">
               <table className="table">
@@ -107,7 +108,7 @@ export default async function Assure() {
                       <td>{holderName(m.accounts.get(x.account)!.a)} <span className="mono muted">{x.caseId}</span></td>
                       <td>{x.draft ? <>Draft: {CHOICE_LABEL[x.draft.choice]}{x.draft.amount !== null ? ` ${inr(x.draft.amount)}` : ""}</> : <>{CHOICE_LABEL[x.ai.suggest]} <span className="muted">({Math.round(x.ai.confidence * 100)}%)</span></>}</td>
                       <td><span className={`chip ${withAi(x) ? "chip-good" : "chip-warn"}`}>{CHOICE_LABEL[x.choice]}</span> <span className="muted">by {userById(x.by)?.name ?? x.by}</span></td>
-                      <td>{x.reason}{x.note ? <span className="muted">: {x.note}</span> : null}</td>
+                      <td>{x.reviewed === "unopened" ? <span className="text-[var(--warn)]">Not opened: sent as Scalpel drafted</span> : <>{x.reason}{x.note ? <span className="muted">: {x.note}</span> : null}</>}</td>
                       <td>{x.signoff ? (x.signoff.approved ? <span className="text-[var(--good)]">agreed</span> : <span className="text-[var(--bad)]">sent back: {x.signoff.note}</span>) : x.needsSignoff || x.pid ? <span className="muted">waiting</span> : <span className="muted">not needed</span>}{(() => {
                         const rv = x.pid ? d.proposals.find((q) => q.pid === x.pid)?.review : undefined;
                         if (!rv) return null;

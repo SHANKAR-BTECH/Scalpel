@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/server/auth";
 import { desk, briefFor } from "@/lib/server/desk";
 import { answersFor } from "@/lib/server/ask";
-import { learningView } from "@/lib/server/coworker";
+import { learningView, lessonsOf, LEARN_AFTER } from "@/lib/server/coworker";
 import { LearningPanel } from "@/components/LearningPanel";
 import { model, holderName } from "@/lib/server/world";
 import { ApprovalBoard, type ApprovalItem } from "@/components/ApprovalBoard";
@@ -41,7 +41,8 @@ export default async function Approvals() {
     a: !w ? "The officer's review isn't on record for this hold."
       : !w.draft ? `${w.by} proposed ${w.final} without a Scalpel draft.`
       : w.changed ? `Scalpel drafted ${w.draft}; ${w.by} changed it to ${w.final}. Their reason: ${w.reason || "none given"}${w.note ? ` (${w.note})` : ""}. Check that the payments back the change.`
-      : `${w.by} agreed with Scalpel's draft (${w.draft})${w.reason ? `: ${w.reason}` : ""}${w.reviewed ? ", after opening the evidence" : ""}.` });
+      : w.reviewed === "unopened" ? `${w.by} sent Scalpel's draft (${w.draft}) as it was, without opening the row. Nothing on record says the payments were checked: that is yours to do.`
+      : `${w.by} opened the row and agreed with Scalpel's draft (${w.draft})${w.note ? `: ${w.note.replace(/^Agreed with Scalpel's draft: /, "")}` : ""}.` });
   const done = d.proposals.filter((p) => p.status !== "pending").sort((a, b) => (b.decidedAt ?? 0) - (a.decidedAt ?? 0)).slice(0, 8);
   const items: ApprovalItem[] = [
     ...overrules.map((x): ApprovalItem => {
@@ -66,7 +67,7 @@ export default async function Approvals() {
         officerChoice: null, reason: x?.reason ?? null, note: (x ? x.note : p.note) || null,
         review: p.kind === "HOLD" ? hideTrap(holdReview(d, p.pid)) : null, seed: Boolean(p.seed),
         split: p.kind === "RETURN" ? (p.split ?? []).map((l) => ({ name: l.name, complaint: l.complaint, amount: inr(l.amount) })) : null, order: p.order ? p.order.ref : null,
-        brief: p.kind === "HOLD" ? briefOf(p.pid) : null, ask: p.kind === "HOLD" ? [officerAnswer(priyaOf(p.pid)), ...answersFor(v, p.caseId, { choice: "HOLD", amount: p.amount }, d.now)] : null, saved: p.kind === "HOLD" ? savedOf(p.pid) : null, priya: p.kind === "HOLD" ? priyaOf(p.pid) : null,
+        brief: p.kind === "HOLD" ? briefOf(p.pid) : null, ask: p.kind === "HOLD" ? [officerAnswer(priyaOf(p.pid)), ...answersFor(v, p.caseId, { choice: "HOLD", amount: p.amount }, { now: d.now, lessons: { ...lessonsOf(d), after: LEARN_AFTER }, brief: true })] : null, saved: p.kind === "HOLD" ? savedOf(p.pid) : null, priya: p.kind === "HOLD" ? priyaOf(p.pid) : null,
       };
     }),
   ];

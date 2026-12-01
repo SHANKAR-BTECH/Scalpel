@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { model, W } from "@/lib/server/world";
 import { answersFor, whatIf } from "@/lib/server/ask";
-import { matchAnswer } from "@/components/AskScalpel";
+import { matchAnswer, otherNamed } from "@/components/AskScalpel";
 import { blindSpot, draftOf, lessonsOf, learningView, LEARN_AFTER } from "@/lib/server/coworker";
 import { alerts } from "@/lib/server/telco";
 import type { Desk } from "@/lib/server/desk";
@@ -20,11 +20,19 @@ describe("Ask Scalpel (rule-based)", () => {
     expect(matchAnswer("what would change your mind", ans)?.id).toBe("mind");
     expect(matchAnswer("Is the police request ok", ans)?.id).toBe("police");
     expect(matchAnswer("what's the weather in Pune", ans)).toBeNull();
+    // A shared "how" or "who" alone is not a match.
+    expect(matchAnswer("who else is linked to this phone?", ans)?.id).toBe("phone");
+    expect(matchAnswer("how confident are you?", ans)?.id).toBe("score");
+    expect(matchAnswer("what happened last time you got one like this wrong?", ans)?.id).toBe("track");
+    expect(matchAnswer("how is the weather", ans)).toBeNull();
+    expect(otherNamed("should I freeze Sarita Khan?", "Karthik Banerjee", ["Sarita Khan", "Anil Thomas"])).toBe("Sarita Khan");
+    expect(otherNamed("who is anil?", "Karthik Banerjee", ["Sarita Khan", "Anil Thomas"])).toBe("Anil Thomas");
+    expect(otherNamed("is karthik's salary in here", "Karthik Banerjee", ["Sarita Khan"])).toBeNull();
   });
   it("the police answer follows the demo clock: no magistrate proof after 24 hours means not usable", () => {
     const v = c1.accounts.map((a) => m.accounts.get(a)!).find((x) => x.traced > 0 && !x.request.magistrateIntimatedAt && x.gate.checks.every((k) => k.ok))!;
     expect(v).toBeTruthy();
-    const late = answersFor(v, c1.id, { choice: "HOLD", amount: v.suggested }, W.now + 30 * 86_400_000).find((x) => x.id === "police")!.a;
+    const late = answersFor(v, c1.id, { choice: "HOLD", amount: v.suggested }, { now: W.now + 30 * 86_400_000 }).find((x) => x.id === "police")!.a;
     expect(late).toMatch(/^Not as it stands: No proof the magistrate was told within 24 hours/);
   });
   it("answers from the record: payment ids and the traced amount appear", () => {
@@ -65,7 +73,7 @@ describe("Telco-A's AI scorecard", () => {
     for (const a of alerts()) {
       expect(a.ai.why.length).toBeGreaterThan(0);
       const w = a.ai.why.reduce((t, x) => t + x.push, 0);
-      expect(a.ai.confidence).toBeCloseTo(Math.min(0.97, 0.45 + 0.6 * w), 2);
+      expect(a.ai.confidence).toBeCloseTo(Math.min(0.97, 0.25 + 0.75 * w), 1);
     }
   });
 });

@@ -31,6 +31,9 @@ import { returnSplit, ORDER_KINDS, POLICE_RESTORE_BELOW, type OrderKind, type Sp
 const REVIEW_LABEL: Record<string, string> = { path: "money path", amount: "amount", police: "police request", impact: "holder impact" };
 import type { TrailPin, TrailHolds } from "@/lib/trail";
 
+/** Lower-case only the first letter, so acronyms (CEIR, SIMs, DoT) keep their case inside a sentence. */
+const lc = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+
 export const DAY = 86_400_000;
 
 export async function demoNow(s?: Store): Promise<number> {
@@ -778,7 +781,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   }
   if (!agreed) notes.push({ at: now, to: "meera", text: `${u.name} (Telco-A) overruled Telco-A's AI on ${a.title}: ${ACTION_LABEL[act].toLowerCase()}.`, link: "/assure" });
   if (notes.length) await s.notify(notes);
-  return { message: `Recorded: ${ACTION_LABEL[act].toLowerCase()}.${ceir && act === "BAR_IMEI" ? " National block requested from DoT (CEIR)." : ""}${reported.length ? ` Reported to DoT: ${reported.length} linked number${reported.length > 1 ? "s" : ""} now rated High for banks.` : ""}` };
+  return { message: `Recorded: ${lc(ACTION_LABEL[act])}.${ceir && act === "BAR_IMEI" ? " National block requested from DoT (CEIR)." : ""}${reported.length ? ` Reported to DoT: ${reported.length} linked number${reported.length > 1 ? "s" : ""} now rated High for banks.` : ""}` };
 }
 
 /** The live check behind the decision form: his chosen action against the pins he ticked and his answers. Read only. */
@@ -818,7 +821,7 @@ export async function telcoGroup(u: User, alertId: string, anchor: string, actio
   const gid = id("TG");
   await s.append([{ at: now, actor: u.id, type: "TELCO_GROUP", caseId: a.cases[0] ?? "TELCO", payload: { gid, alert: a.id, anchor, action: act, sims, outcome: refused.length ? "REFUSED" : "DONE", refused, note: note.trim().slice(0, 500), docCount: g.docCount, overLimit: g.overLimit } }]);
   if (refused.length) throw new DeskError(`Refused, nothing was changed. ${refused.length} of the ticked SIMs ${refused.length === 1 ? "looks" : "look"} like a genuine customer (a long-time owner or a registered business). Find ${refused.length === 1 ? "it" : "them"} in the list (since when, calls in), untick, and try again. This near miss is on the record.`);
-  return { message: act === "LEAVE" ? `Recorded: ${sims.length} SIM${sims.length === 1 ? "" : "s"} left alone.` : `Recorded: ${GROUP_LABEL[act].split(":")[0]!.toLowerCase()} on ${sims.length} SIM${sims.length === 1 ? "" : "s"}.` };
+  return { message: act === "LEAVE" ? `Recorded: ${sims.length} SIM${sims.length === 1 ? "" : "s"} left alone.` : `Recorded: ${lc(GROUP_LABEL[act].split(":")[0]!)} on ${sims.length} SIM${sims.length === 1 ? "" : "s"}.` };
 }
 
 /** Suspend a shop and report it to DoT. Needs the shop and a reused ID document from it pinned in the saved trace,
@@ -993,7 +996,10 @@ export function briefFor(d: Desk, pid: string) {
   const rec = recordView(d, pid, hr.path.map((x) => ({ from: x.fromId, kind: x.kind })));
   if (!rec) return null;
   const step = hr.path[0] ?? null;
-  return { rec, checks: vikramBrief(pid, rec, step && { from: step.from, to: step.to, amount: step.amount, id: step.id }, { issuer: hr.police.issuer, asked: hr.police.asked }, hr.impact.left, lessonsOf(d)) };
+  // A row where the officer changed Scalpel's draft is where person and AI disagree: Vikram is asked to check it.
+  const dec = d.decisions.find((x) => x.pid === pid);
+  const changed = Boolean(dec?.draft && (dec.draft.choice !== dec.choice || (dec.choice === "HOLD" && dec.draft.amount !== dec.amount)));
+  return { rec, checks: vikramBrief(pid, rec, step && { from: step.from, to: step.to, amount: step.amount, id: step.id }, { issuer: hr.police.issuer, asked: hr.police.asked }, hr.impact.left, lessonsOf(d), changed) };
 }
 
 /** Vikram answers Scalpel's brief: Agree or Disagree on each flagged check and on the one passed check picked at
@@ -1313,7 +1319,7 @@ export async function returnDecide(u: User, rid: string, outcome: string, rawNum
   await s.append([{ at: now, actor: u.id, type: "RETURN_DECISION", caseId: "TELCO", payload: { rid: r.id, outcome, numbers, reason, note: note.trim().slice(0, 600), flags, from: r.after?.alert ?? null } }],
     (c) => must(!fold(c, now).returnByItem.has(r.id), "Already decided."));
   if (flags.length) await s.notify([{ at: now, to: "meera", text: `${u.name} (Telco-A) on ${r.title}: ${flags.join("; ")}.`, link: "/assure" }]);
-  return { message: `Recorded: ${outcomeLabel(r.id, outcome as ReturnOutcome).toLowerCase()}${numbers.length ? ` (${numbers.length} SIM${numbers.length === 1 ? "" : "s"})` : ""}.` };
+  return { message: `Recorded: ${lc(outcomeLabel(r.id, outcome as ReturnOutcome))}${numbers.length ? ` (${numbers.length} SIM${numbers.length === 1 ? "" : "s"})` : ""}.` };
 }
 
 /** Sign the DoT report draft on a decided alert. Every kept line must rest on a pin of a kind that backs it. */

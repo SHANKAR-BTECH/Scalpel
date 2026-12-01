@@ -216,7 +216,7 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
         <section className="card p-5" data-testid="telco-ai">
           <div className="flex items-baseline justify-between gap-3">
             <h2>Telco-A&apos;s AI suggests</h2>
-            <span className="money text-[15px]" title="0.45 plus 0.6 times the weights that fired, at most 0.97">scorecard {Math.round(a.ai.confidence * 100)}/100</span>
+            <span className="money text-[15px]" title="0.25 plus 0.75 times the weights that fired, at most 0.97">scorecard {Math.round(a.ai.confidence * 100)}/100</span>
           </div>
           <p className="mt-1 text-[17px] font-semibold">{labels[a.ai.suggest]}</p>
           <ul className="mt-2 space-y-1 text-[13px]" data-testid="telco-why">

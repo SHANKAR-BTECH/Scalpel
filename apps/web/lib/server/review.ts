@@ -85,14 +85,18 @@ export function holdReview(d: Desk, pid: string): HoldReview | null {
   const pins = new Set((tr?.pins ?? []).map((x) => x.ref));
 
   // The money path: walk back from this account over her pinned payments, biggest first, to a victim's payment.
+  // Each step back must have happened before the step after it (money can't pass on before it arrives); only if no
+  // pinned payment fits in time does it fall back to the biggest.
   const path: ReviewStep[] = [];
   let cur = p.account;
+  let notAfter = Infinity;
   const seen = new Set<string>();
   for (let i = 0; i < 8 && !seen.has(cur); i++) {
     seen.add(cur);
     const ins = (tr?.pins ?? []).filter((x) => x.kind === "payment" || x.kind === "move").map((x) => txById.get(x.ref)).filter((t) => t && t.to === cur).sort((a, b) => b!.amount - a!.amount);
-    const t = ins[0];
+    const t = ins.find((x) => x!.at <= notAfter) ?? ins[0];
     if (!t) break;
+    notAfter = t.at;
     const isPay = !m.accounts.has(t.from);
     path.unshift({ id: t.id, at: t.at, from: party(t.from).name, fromId: t.from, to: holderName(m.accounts.get(t.to)!.a), amount: t.amount, kind: isPay ? "payment" : "move" });
     if (isPay) break;
