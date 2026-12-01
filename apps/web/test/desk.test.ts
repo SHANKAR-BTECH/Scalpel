@@ -883,10 +883,15 @@ describe("Scalpel as co-worker: Priya", () => {
     expect(rows.length).toBeGreaterThan(5);
     expect(rows.filter((r) => r.must && !r.spot).length).toBeLessThanOrEqual(3);
     expect(rows.filter((r) => r.spot).length).toBe(1);
-    // The known blind spot: a high-scoring account with salary in is drafted "don't hold", and flagged.
-    const bs = rows.find((r) => blindSpot(model().accounts.get(r.account)!))!;
-    expect(bs.choice).toBe("NO_HOLD");
+    // The known blind spot: on salaried accounts it keeps the latest salary out of the hold. Only the biggest is flagged.
+    const leans = rows.filter((r) => r.lean === "salary").sort((a, b) => b.fix - a.fix);
+    expect(leans.length).toBeGreaterThanOrEqual(2);
+    for (const r of leans) expect(r.choice === "NO_HOLD" || r.amount < r.fix).toBe(true);
+    const bs = leans[0]!;
     expect(bs.must).toBe(true);
+    expect(bs.flag).toMatch(/kept the latest salary/);
+    expect(leans.slice(1).every((r) => !r.flag?.startsWith("Salary comes in here"))).toBe(true);
+    expect(blindSpot(model().accounts.get(bs.account)!)).toBe(true);
     // Its evidence shows the victims' money and the salary, with payment ids.
     expect(bs.evidence.some((e) => e.kind === "salary")).toBe(true);
     expect(bs.evidence.some((e) => e.kind === "victim" || e.kind === "move")).toBe(true);
@@ -896,18 +901,19 @@ describe("Scalpel as co-worker: Priya", () => {
     await runTrace(priya, c1().id);
     const rows = draftPlan(await desk(), c1().id, name);
     await expect(sendPlan(priya, c1().id, [])).rejects.toThrow(/Review/);
-    const bs = rows.find((r) => blindSpot(model().accounts.get(r.account)!))!;
+    const bs = rows.filter((r) => r.lean === "salary").sort((a, b) => b.fix - a.fix)[0]!;
     const answers = rows.filter((r) => r.must).map((r) => r === bs
-      ? { account: r.account, verdict: "change" as const, choice: "HOLD", amount: Math.floor(r.traced / 100) * 100, reason: "My trail shows victims' money here" }
+      ? { account: r.account, verdict: "change" as const, choice: "HOLD", amount: bs.fix, reason: "My trail shows victims' money here" }
       : { account: r.account, verdict: "agree" as const, reason: "The payments match the draft" });
-    await expect(sendPlan(priya, c1().id, answers.map((a) => a.account === bs.account ? { ...a, amount: bs.traced + 1000_00 } : a))).rejects.toThrow(/more than this account may hold/);
+    await expect(sendPlan(priya, c1().id, answers.map((a) => a.account === bs.account ? { ...a, amount: bs.fix + 1000_00 } : a))).rejects.toThrow(/more than this account may hold/);
     const res = await sendPlan(priya, c1().id, answers);
     expect(res.message).toMatch(/caught 1 mistake/);
     const d = await desk();
     expect(draftPlan(d, c1().id, name)).toEqual([]);
     const dec = d.decisionByAccount.get(bs.account)!;
-    expect(dec.draft!.choice).toBe("NO_HOLD");
+    expect(dec.draft!.amount ?? 0).toBeLessThan(bs.fix);
     expect(dec.choice).toBe("HOLD");
+    expect(dec.amount).toBe(bs.fix);
     expect(dec.changedAfterAi).toBe(true);
     expect(dec.caught).toBe(true);
     expect(d.decisions.filter((x) => x.reviewed === "unopened").length).toBe(rows.filter((r) => !r.must).length);
@@ -987,9 +993,9 @@ describe("Scalpel stops a blind spot after people catch it twice", () => {
     expect(L(await desk()).salary).toBe(1);
     await runTrace(priya, c1().id);
     const rows = draftPlan(await desk(), c1().id, name);
-    const bs = rows.find((r) => blindSpot(model().accounts.get(r.account)!))!;
+    const bs = rows.filter((r) => r.lean === "salary").sort((a, b) => b.fix - a.fix)[0]!;
     await sendPlan(priya, c1().id, rows.filter((r) => r.must).map((r) => r === bs
-      ? { account: r.account, verdict: "change" as const, choice: "HOLD", amount: Math.floor(r.traced / 100) * 100, reason: "My trail shows victims' money here" }
+      ? { account: r.account, verdict: "change" as const, choice: "HOLD", amount: bs.fix, reason: "My trail shows victims' money here" }
       : { account: r.account, verdict: "agree" as const, reason: "The payments match the draft" }));
     const d = await desk();
     expect(L(d).salary).toBe(2);

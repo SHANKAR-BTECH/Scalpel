@@ -20,18 +20,25 @@ async function traceAndSend(p: Page, caseId = "CASE-001", catchIt = true) {
     const r = must.nth(i);
     await r.getByTestId("open-row").click();
     await expect(r.getByTestId("row-detail")).toBeVisible();
-    const leaned = (await r.getByTestId("flag-text").count()) > 0 && (await r.getByTestId("flag-text").innerText()).includes("I leaned on the salary credits");
+    const leaned = (await r.getAttribute("data-lean")) === "salary";
     if (leaned && catchIt) {
       await r.getByTestId("change").click();
       await r.getByTestId("change-HOLD").check();
+      await r.getByTestId("change-amount").fill(String(Math.round(Number(await r.getAttribute("data-fix")) / 100)));
       await r.getByTestId("change-reason").selectOption("My trail shows victims' money here");
     } else {
       await r.getByTestId("agree").click();
       await r.getByTestId("agree-reason").first().click();
     }
   }
+  await confirmUnopened(p);
   await p.getByTestId("send-plan").click();
   await expect(p.getByTestId("flash")).toContainText("Plan sent", { timeout: 30_000 });
+}
+
+/** Tick "send the unopened rows as drafted" when it is asked. */
+async function confirmUnopened(p: Page) {
+  if (await p.getByTestId("unopened-ok").count()) await p.getByTestId("unopened-ok").check();
 }
 
 /** Finish a plan already on screen, agreeing with every asked-for row. */
@@ -43,6 +50,7 @@ async function traceAndSendRest(p: Page) {
     await r.getByTestId("agree").click();
     await r.getByTestId("agree-reason").first().click();
   }
+  await confirmUnopened(p);
   await p.getByTestId("send-plan").click();
   await expect(p.getByTestId("flash")).toContainText("Plan sent", { timeout: 30_000 });
 }
@@ -58,6 +66,8 @@ async function answerBrief(p: Page, verdict: (k: string) => "agree" | "disagree"
   await expect(d.getByTestId("draft-decision")).toBeVisible({ timeout: 10_000 });
 }
 async function reviewAndApprove(p: Page) {
+  // An unflagged carve-out row may also wait as an overrule; open the first hold.
+  await p.getByTestId("pending-item").first().click();
   await expect(p.getByTestId("approve")).toBeDisabled();
   await answerBrief(p);
   await expect(p.getByTestId("approve")).toBeEnabled();
@@ -736,4 +746,38 @@ test("police desk: the officer orders a refund, the SP approves, the bank carrie
   await expect(vikram.getByTestId("flash")).toContainText("returned to", { timeout: 15_000 });
   await io.reload();
   await expect(io.getByTestId("police-log")).toContainText("Refunded");
+});
+
+test("Priya fixes Scalpel's salary carve-out once; the same fix ripples to the rows with the same carve-out; unopened rows need a tick", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const p = await as(browser, "priya");
+  await p.goto("/case/CASE-001");
+  await p.getByTestId("trace-it").click();
+  await expect(p.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
+  const leans = p.locator("[data-testid=plan-row][data-lean=salary]");
+  expect(await leans.count()).toBeGreaterThanOrEqual(2);
+  const first = p.locator("[data-testid=plan-row][data-lean=salary][data-must=yes]").first();
+  await first.getByTestId("open-row").click();
+  await expect(p.getByTestId("ripple")).toHaveCount(0);
+  await first.getByTestId("change").click();
+  await first.getByTestId("change-HOLD").check();
+  await first.getByTestId("change-amount").fill(String(Math.round(Number(await first.getAttribute("data-fix")) / 100)));
+  await first.getByTestId("change-reason").selectOption("My trail shows victims' money here");
+  await expect(p.getByTestId("ripple")).toBeVisible();
+  await p.getByTestId("ripple-apply").click();
+  await expect(p.getByTestId("ripple")).toHaveCount(0);
+  await expect(p.getByTestId("ripple-chip").first()).toBeVisible();
+  // The rest of the asked-for rows: agree.
+  const must = p.locator("[data-testid=plan-row][data-must=yes]:not([data-lean=salary])");
+  for (let i = 0; i < await must.count(); i++) {
+    const r = must.nth(i);
+    if (!(await r.getByTestId("row-detail").count())) await r.getByTestId("open-row").click();
+    await r.getByTestId("agree").click();
+    await r.getByTestId("agree-reason").first().click();
+  }
+  await expect(p.getByTestId("send-plan")).toBeDisabled();
+  await expect(p.getByTestId("unopened-confirm")).toContainText("not opened");
+  await p.getByTestId("unopened-ok").check();
+  await p.getByTestId("send-plan").click();
+  await expect(p.getByTestId("flash")).toContainText("Plan sent", { timeout: 30_000 });
 });

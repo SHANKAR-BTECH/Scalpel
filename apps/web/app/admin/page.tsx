@@ -2,12 +2,12 @@ import Link from "next/link";
 import { requireUser } from "@/lib/server/auth";
 import { desk, seedPlan } from "@/lib/server/desk";
 import { model, holderName } from "@/lib/server/world";
-import { blindSpot } from "@/lib/server/coworker";
+import { draftOf } from "@/lib/server/coworker";
 import { store } from "@/lib/server/store";
 import { ActForm } from "@/components/ActForm";
 import { clockAction, resetAction } from "@/app/actions";
 import { START } from "@/lib/server/world";
-import { when } from "@/lib/format";
+import { when, inr } from "@/lib/format";
 import { trapOrder, TRAP_LABEL } from "@/lib/server/findings";
 import { USERS } from "@/lib/users";
 
@@ -47,11 +47,11 @@ export default async function Admin() {
       </section>
       <section className="mt-4 card p-4" data-testid="answer-key">
         <h2>Answer key for the demo</h2>
-        <p className="mt-1 text-[13.5px] muted">Scalpel has two known blind spots, built in so the demo shows why people still check: it reads salary credits as a sign of an innocent account (or as an ordinary transfer), and on a police request it checks the signature, not the state&apos;s court rule. Once people have caught the same blind spot twice, Scalpel stops making that mistake (Assure shows the count), so the traps below only work until then. A reset starts it fresh. Only you see this page.</p>
+        <p className="mt-1 text-[13.5px] muted">Scalpel has two known blind spots, built in so the demo shows why people still check: on a salaried account it keeps the latest salary out of the hold, which counts the holder's own money twice (and Vikram's brief passes a money trail that starts at a salary credit), and on a police request it checks the signature, not the state&apos;s court rule. Once people have caught the same blind spot twice, Scalpel stops making that mistake (Assure shows the count), so the traps below only work until then. A reset starts it fresh. Only you see this page.</p>
         <h3 className="mt-3 text-[15px] font-semibold">Priya, CASE-001</h3>
         <ul className="mt-1 list-disc pl-5 text-[13.5px]">
-          {model().cases[0]!.accounts.map((a) => model().accounts.get(a)!).filter((v) => v.traced >= 1000_00 && blindSpot(v)).map((v) => (
-            <li key={v.a.id} data-testid="key-priya"><b>{holderName(v.a)}</b> (<span className="mono">{v.a.id}</span>): Scalpel drafts &ldquo;don&apos;t hold&rdquo; because of the salary credits, but the payments show victims&apos; money arriving. Right answer: <b>Change</b> to a hold.</li>
+          {model().cases[0]!.accounts.map((a) => model().accounts.get(a)!).map((v) => ({ v, dr: draftOf(v, d.now, undefined, false) })).filter((x) => x.dr.wrong).sort((x, y) => y.v.suggested - x.v.suggested).map(({ v, dr }, i) => (
+            <li key={v.a.id} data-testid="key-priya"><b>{holderName(v.a)}</b> (<span className="mono">{v.a.id}</span>): Scalpel drafts {dr.choice === "HOLD" ? <>a hold of {inr(dr.amount)}</> : <>&ldquo;don&apos;t hold&rdquo;</>}, keeping the latest salary ({inr(dr.carve!.amount)}) out. The trace already keeps the holder&apos;s own money out. Right answer: <b>Change</b> to hold {inr(v.suggested)}.{i === 0 ? " Scalpel flags only this one; fixing it offers the same fix for the others." : " Not flagged: the ripple from the first fix brings it up."}</li>
           ))}
         </ul>
         <h3 className="mt-3 text-[15px] font-semibold">Vikram, the four demo-seed holds</h3>

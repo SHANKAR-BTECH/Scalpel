@@ -14,7 +14,7 @@ import { magistrateState } from "./findings";
 export interface Answer { id: string; q: string; keys: string[]; a: string }
 /** What people have taught Scalpel so far, and whether this answer speaks for Vikram's brief (which shares the
  *  police blind spot until it is learned). */
-export interface AskContext { now?: number; lessons?: { salary: number; police: number; after: number }; brief?: boolean }
+export interface AskContext { now?: number; lessons?: { salary: number; police: number; after: number }; brief?: boolean; carve?: { id: string; amount: number } }
 export interface WhatIf { clue: string; push: number; without: number; flips: boolean }
 
 const DAY = 86_400_000, YEAR = 365 * DAY;
@@ -32,7 +32,7 @@ export function whatIf(v: AccountView): WhatIf[] {
     .sort((a, b) => Math.abs(b.push) - Math.abs(a.push));
 }
 
-function changeMind(v: AccountView, choice: Choice): string {
+function changeMind(v: AccountView, choice: Choice, carve?: { id: string; amount: number }): string {
   const s = v.a.score;
   const parts: string[] = [];
   if (choice === "SEND_BACK") {
@@ -46,7 +46,8 @@ function changeMind(v: AccountView, choice: Choice): string {
     else if (w[0]) parts.push(`No single clue tips the score: with the biggest, "${w[0].clue}", at its usual value it is still about ${Math.round(w[0].without * 100)}/100.`);
   }
   const own = W.txns.filter((t) => t.to === v.a.id && (t.from === "EXT-EMPLOYER" || t.from === "EXT-PENSION"));
-  if (choice === "HOLD") parts.push(`The hold itself rests on the trace, not the score: it would change only if the payments that brought victims' money here (${inr(v.traced)} still here) turned out to be something else, for example a refund or the holder's own money.`);
+  if (carve) parts.push(`On the amount: I kept the latest salary (${inr(carve.amount)}, ${carve.id}) out of the hold. If the trace already keeps the holder's own money out (it shares every payment that left between the victims and the holder), that counts the salary twice, and the hold should be the trace's figure, ${inr(v.suggested)}.`);
+  else if (choice === "HOLD") parts.push(`The hold itself rests on the trace, not the score: it would change only if the payments that brought victims' money here (${inr(v.traced)} still here) turned out to be something else, for example a refund or the holder's own money.`);
   else if (own.length && v.traced > 0) parts.push(`I drafted no hold because of the salary or pension credits (${own.slice(0, 3).map((t) => t.id).join(", ")}). That is only right if they are the money here, but the trace puts ${inr(v.traced)} of victims' money here too. If you read the payments that way, hold ${inr(v.traced)}: I may be wrong on this one.`);
   else parts.push(`If the trace showed victims' money still here (it shows ${inr(v.traced)}), I would draft a hold of that amount.`);
   return parts.join(" ");
@@ -79,7 +80,9 @@ export function answersFor(v: AccountView, caseId: string, d: { choice: Choice; 
   const fast = outs.length && first ? Math.round((Math.min(...outs.map((t) => t.at)) - first.at) / 60_000) : null;
 
   const list: Answer[] = [
-    { id: "why", q: "Why this draft?", keys: ["why", "draft", "suggest", "decision", "reason", "recommend"], a: d.choice === "HOLD"
+    { id: "why", q: "Why this draft?", keys: ["why", "draft", "suggest", "decision", "reason", "recommend"], a: ctx.carve
+      ? `The trace puts ${inr(v.traced)} of victims' money here, arriving in ${ids}. Salary comes in too, so I kept the latest salary (${inr(ctx.carve.amount)}, ${ctx.carve.id}) out of it for the holder to live on: ${d.choice === "HOLD" ? `hold ${inr(d.amount)}` : "what is left is too small to hold"}.`
+      : d.choice === "HOLD"
       ? `The trace puts ${inr(v.traced)} of victims' money here, arriving in ${ids}. The draft holds the smaller of that and what the police asked (${asked}), so ${inr(d.amount)}.`
       : d.choice === "SEND_BACK"
         ? `The police request fails the rule checks: ${failed.join(" ") || "see the request"}. Nothing can be held on it as it stands.`
@@ -89,7 +92,7 @@ export function answersFor(v: AccountView, caseId: string, d: { choice: Choice; 
     { id: "whole", q: "Why not freeze the whole account?", keys: ["whole", "entire", "full", "freeze", "everything", "all"], a:
       `A whole-account hold is the last resort: it needs a mule score of 85/100 or more, two warning signs and the officer's own confirmation (rule R2), and the High Courts have said a lien must stay within the disputed amount (Ritesh Yadav, Allahabad, Aug 2026). Here the score is ${s ? `${Math.round(s.muleScore * 100)}/100` : "not available"} and, with ${d.choice === "HOLD" ? `this hold of ${inr(d.amount)}` : "no hold"}, the holder keeps ${inr(Math.max(0, v.balance - (d.choice === "HOLD" ? d.amount : 0)))} of the balance.` },
     { id: "salary", q: "Could this be salary or pension?", keys: ["salary", "pension", "income", "wage", "own", "employer", "job"], a: own.length
-      ? `Yes, some of it: ${own.slice(0, 3).map((t) => `${t.from === "EXT-EMPLOYER" ? "Salary" : "Pension"} ${inr(t.amount)} on ${when(t.at)} (${t.id})`).join(", ")}. That money is the holder's own. The victims' money is the payments in ${ids}.`
+      ? `Yes, some of it: ${own.slice(0, 3).map((t) => `${t.from === "EXT-EMPLOYER" ? "Salary" : "Pension"} ${inr(t.amount)} on ${when(t.at)} (${t.id})`).join(", ")}. That money is the holder's own. The victims' money is the payments in ${ids}.${ctx.carve ? ` I kept the latest salary (${inr(ctx.carve.amount)}) out of the hold as well.` : ""}`
       : "No salary or pension credits come into this account in the statement." },
     { id: "police", q: "Is the police request usable?", keys: ["police", "request", "magistrate", "signed", "notice", "requisition", "bnss", "legal", "valid"], a: policeBlind
       ? `Yes, by my check: it is signed by ${r.issuer.name} (${r.issuer.rank}, ${r.issuer.station}, ${r.issuer.state}) and the magistrate's time is in order. I check the signature and the magistrate, not each state's court rule (a known blind spot), so check the state's rule yourself.`
@@ -99,7 +102,7 @@ export function answersFor(v: AccountView, caseId: string, d: { choice: Choice; 
     { id: "score", q: "What does the mule score say?", keys: ["score", "model", "mule", "sure", "confident", "clue", "probability", "ai"], a: s
       ? `${Math.round(s.muleScore * 100)}/100. The clues that moved it most: ${s.why.slice(0, 4).map((w) => `${w.clue} (${w.push >= 0 ? "towards" : "away from"} mule, ${Math.abs(w.push).toFixed(1)})`).join("; ")}. The score only says how this account looks; who did wrong comes from the case, never from the score.`
       : "This account has no mule score: the model only scores accounts on a money trail." },
-    { id: "mind", q: "What would change your mind?", keys: ["change", "mind", "flip", "if", "unsure", "doubt"], a: changeMind(v, d.choice) },
+    { id: "mind", q: "What would change your mind?", keys: ["change", "mind", "flip", "if", "unsure", "doubt"], a: changeMind(v, d.choice, ctx.carve) },
     { id: "track", q: "Where have you been wrong before?", keys: ["wrong", "mistake", "mistakes", "learn", "learned", "learnt", "caught", "last", "before", "blind", "trust", "reliable"], a:
       `I have two known blind spots, listed on the admin page. I let salary credits decide (I draft no hold on a salaried account, and I pass a money trail that starts with an employer credit), and on a police request I check the signature and the magistrate, not each state's court rule.${ctx.lessons ? ` People have caught the first ${ctx.lessons.salary} time${ctx.lessons.salary === 1 ? "" : "s"} and the second ${ctx.lessons.police} time${ctx.lessons.police === 1 ? "" : "s"}; after ${ctx.lessons.after} catches I stop making that mistake.` : ""} Anything else I get wrong only people can catch, so open the payments before you agree.` },
     { id: "path", q: "Where did the money come from?", keys: ["where", "from", "came", "path", "trail", "trace", "source", "hop", "victim", "victims"], a: victims.length

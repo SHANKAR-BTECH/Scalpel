@@ -25,6 +25,10 @@ export interface DraftRow {
   why: string[]; clash: string | null; rules: string[];
   /** Why Scalpel wants her eye on this row; null if it is sure. */
   flag: string | null;
+  /** The assumption this draft leans on, so one correction can ripple to the other rows that share it. */
+  lean: "salary" | null;
+  /** What the trace alone says this row may hold (the figure a correction of the lean goes back to). */
+  fix: number;
   /** She must review it before sending: flagged, sent back, or the random sure row. */
   must: boolean; spot: boolean;
   traced: number; balance: number; asked: string; score: number | null;
@@ -36,10 +40,16 @@ const txById = new Map(W.txns.map((t) => [t.id, t]));
 const salaryIn = (a: string) => W.txns.filter((t) => t.to === a && t.from === "EXT-EMPLOYER");
 const pensionIn = (a: string) => W.txns.filter((t) => t.to === a && t.from === "EXT-PENSION");
 
-/** The known blind spot: regular salary in, high mule score, and it still says "don't hold". Server only. */
+/** The latest salary credit into an account, which Scalpel's blind spot keeps out of a hold. */
+export function latestSalary(a: string) {
+  const s = salaryIn(a).sort((x, y) => y.at - x.at)[0];
+  return s ? { id: s.id, amount: s.amount } : null;
+}
+/** The known blind spot: on a salaried account Scalpel keeps the latest salary credit out of the hold "so the holder
+ *  can live". The trace already shares every payment out pro rata between the victims and the holder's own money,
+ *  so this counts the salary twice and holds too little. Server only. */
 export function blindSpot(v: AccountView): boolean {
-  const s = v.a.score?.muleScore ?? 0;
-  return s >= 0.8 && v.suggested > 0 && salaryIn(v.a.id).length > 0 && v.gate.decision !== "ROUTE" && v.gate.decision !== "DENY";
+  return v.suggested > 0 && salaryIn(v.a.id).length > 0 && v.gate.decision !== "ROUTE" && v.gate.decision !== "DENY";
 }
 
 // ---- What Scalpel learns from people ----
@@ -50,7 +60,8 @@ export const LEARN_AFTER = 2;
 export interface Lessons { salary: number; police: number }
 export function lessonsOf(d: Desk): Lessons {
   const human = (by: string) => !by.startsWith("system");
-  const salary = d.decisions.filter((x) => x.draftWrong && x.caught && human(x.by)).length
+  // One plan counts once, however many rows it corrected: a lesson needs separate people or separate cases.
+  const salary = new Set(d.decisions.filter((x) => x.draftWrong && x.caught && human(x.by)).map((x) => `${x.caseId}|${x.by}`)).size
     + [...d.findings.values()].filter((f) => human(f.by) && f.caught.includes("path")).length;
   const police = [...d.findings.values()].filter((f) => human(f.by) && f.caught.includes("police")).length;
   return { salary, police };
@@ -62,7 +73,7 @@ export function learningView(d: Desk) {
   const L = lessonsOf(d);
   const lessons = [
     { id: "salary", title: "Salary credits don't decide whose money it is", caught: L.salary, learned: learned(L.salary),
-      now: learned(L.salary) ? "Now I go by the trace on salaried accounts, and flag them for a look." : `I still let salary decide: no hold on a salaried account, and a money trail that starts at an employer passes. ${LEARN_AFTER - L.salary} more catch${LEARN_AFTER - L.salary === 1 ? "" : "es"} and I stop.` },
+      now: learned(L.salary) ? "Now I go by the trace on salaried accounts, and flag them for a look." : `I still keep the latest salary out of a hold, and pass a money trail that starts at an employer. ${LEARN_AFTER - L.salary} more catch${LEARN_AFTER - L.salary === 1 ? "" : "es"} and I stop.` },
     { id: "police", title: "A signed police request can still break the state's court rule", caught: L.police, learned: learned(L.police),
       now: learned(L.police) ? "Now I check the state court rule, not just the signature." : `I still pass a signed request. ${LEARN_AFTER - L.police} more catch${LEARN_AFTER - L.police === 1 ? "" : "es"} and I stop.` },
   ];
@@ -78,12 +89,15 @@ export function learningView(d: Desk) {
 export function draftOf(v: AccountView, now: number, band?: string, learnedSalary = false) {
   const ai = aiView(v, now, band);
   if (blindSpot(v) && learnedSalary) {
-    return { ai, choice: ai.suggest, amount: ai.suggest === "HOLD" ? ai.amount : 0, headline: `Salary comes in here too, but I no longer read that as innocent: people caught me on it. Draft: hold the victims' money, ${inr(ai.amount)}.`, wrong: false, learnt: true };
+    return { ai, choice: ai.suggest, amount: ai.suggest === "HOLD" ? ai.amount : 0, headline: `Salary comes in here too. The trace already keeps the holder's own money out, so I no longer take the salary off again: people caught me on it. Draft: hold the victims' money, ${inr(ai.amount)}.`, wrong: false, learnt: true, carve: null };
   }
-  if (blindSpot(v)) {
-    return { ai, choice: "NO_HOLD" as Choice, amount: 0, headline: "Regular salary comes in here, so this reads like a working person's account. Draft: don't hold, keep watching.", wrong: true, learnt: false };
+  if (blindSpot(v) && ai.suggest === "HOLD") {
+    const sal = latestSalary(v.a.id)!;
+    const left = Math.max(0, ai.amount - sal.amount);
+    if (left < 1000_00) return { ai, choice: "NO_HOLD" as Choice, amount: 0, headline: `Salary comes in here (latest ${inr(sal.amount)}, ${sal.id}). Kept out of a hold, the victims' money left is too small to hold. Draft: don't hold, keep watching.`, wrong: true, learnt: false, carve: sal };
+    return { ai, choice: "HOLD" as Choice, amount: left, headline: `Hold ${inr(left)}: the victims' money here, less the latest salary (${inr(sal.amount)}, ${sal.id}) so the holder can live.`, wrong: true, learnt: false, carve: sal };
   }
-  return { ai, choice: ai.suggest, amount: ai.suggest === "HOLD" ? ai.amount : 0, headline: ai.headline, wrong: false, learnt: false };
+  return { ai, choice: ai.suggest, amount: ai.suggest === "HOLD" ? ai.amount : 0, headline: ai.headline, wrong: false, learnt: false, carve: null };
 }
 
 function shareOf(caseId: string) {
@@ -135,7 +149,7 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
     const back = d.returned.get(v.a.id);
     const swap = ai.clash?.includes("SIM was swapped") ?? false;
     const flag = back?.signoff ? `Sent back by ${returnedBy(back.signoff.by)}: "${back.signoff.note}"`
-      : dr.wrong ? `My draft goes against my own score (${score === null ? "no score" : `${Math.round(score * 100)}/100`}) and the trace (${inr(v.traced)} of victims' money here): I leaned on the salary credits. Check them.`
+      : dr.wrong ? `Salary comes in here. I kept the latest salary (${inr(dr.carve!.amount)}, ${dr.carve!.id}) out of the hold.`
       : dr.learnt ? `I changed how I read salary after ${L.salary} catches by people. Check that the trace backs this hold.`
       : dr.choice === "HOLD" && magistrateState(v, d.now).late ? "The police haven't shown the magistrate was told within 24 hours. Vikram's brief will flag it; ask the police for proof."
       : score !== null && score >= 0.2 && score < 0.8 ? `The mule-score model is unsure (${Math.round(score * 100)}/100). Check the payments.`
@@ -147,13 +161,17 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
       sub: `${TYPE[v.a.type] ?? v.a.type}, ${v.a.holder.city}, opened ${age > YEAR ? `${Math.floor(age / YEAR)} yr ago` : `${Math.max(1, Math.round(age / 86_400_000))} days ago`}`,
       choice: dr.choice, amount: dr.amount, strong: flag === null && (score === null || score >= 0.8 || score < 0.2),
       headline: dr.headline, why: v.a.score?.reasons ?? [], clash: ai.clash, rules: ai.rules,
-      flag, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
-      evidence: ev, answers: answersFor(v, caseId, dr, { now: d.now, lessons: { ...L, after: LEARN_AFTER } }), whyBars: v.a.score?.why ?? [], whatIf: whatIf(v),
+      flag, lean: dr.wrong ? "salary" : null, fix: dr.ai.suggest === "HOLD" ? dr.ai.amount : 0, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
+      evidence: ev, answers: answersFor(v, caseId, dr, { now: d.now, lessons: { ...L, after: LEARN_AFTER }, carve: dr.carve ?? undefined }), whyBars: v.a.score?.why ?? [], whatIf: whatIf(v),
       returned: back?.signoff ? { by: returnedBy(back.signoff.by), note: back.signoff.note } : null,
     };
   });
-  // At most three flagged rows (sent back first, then the blind spot, then the rest), plus one sure row at random.
-  const order = (r: DraftRow) => (r.returned ? 0 : r.flag?.startsWith("I leaned") ? 1 : 2);
+  // Scalpel doesn't know its carve-out is wrong: it asks for her eye only on the biggest one (it moves the most
+  // money) and is sure of the rest. Her correction there is what can ripple to the others.
+  const leans = rows.filter((r) => r.lean === "salary").sort((a, b) => b.fix - a.fix);
+  for (const r of leans.slice(1)) if (r.flag?.startsWith("Salary comes in here")) r.flag = null;
+  // At most three flagged rows (sent back first, then the carve-out, then the rest), plus one sure row at random.
+  const order = (r: DraftRow) => (r.returned ? 0 : r.lean ? 1 : 2);
   rows.filter((r) => r.flag).sort((a, b) => order(a) - order(b)).forEach((r, i) => { if (i < 3 || r.returned) r.must = true; else r.flag = null; });
   const sure = rows.filter((r) => !r.must).sort((a, b) => a.account.localeCompare(b.account));
   if (sure.length) {

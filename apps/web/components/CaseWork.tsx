@@ -136,6 +136,10 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const [ans, setAns] = useState<Record<string, Answer>>({});
   const [seen, setSeen] = useState<Set<string>>(new Set());
+  // Rows she asked to review after correcting one assumption (the ripple), and whether she dismissed the strip.
+  const [extra, setExtra] = useState<Set<string>>(new Set());
+  const [quiet, setQuiet] = useState(false);
+  const [sure, setSure] = useState(false);
   const get = (r: DraftRow): Answer => ans[r.account] ?? { verdict: "", reason: "", choice: r.choice, amount: r.choice === "HOLD" ? String(Math.round(r.amount / 100)) : "", note: "" };
   const set = (r: DraftRow, x: Partial<Answer>) => setAns((a) => ({ ...a, [r.account]: { ...get(r), ...x } }));
   const ok = (r: DraftRow) => {
@@ -144,7 +148,14 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
     if (a.verdict === "change") return a.reason !== "" && (a.choice !== "HOLD" || a.amount.trim() !== "") && (a.reason !== "Other" || a.note.trim().length >= 5);
     return false;
   };
-  const must = rows.filter((r) => r.must);
+  const needs = (r: DraftRow) => r.must || extra.has(r.account);
+  const must = rows.filter(needs);
+  // The ripple: she held a salary row back up to the trace's figure, so Scalpel's carve-out was wrong there. The
+  // other rows that lean on the same carve-out are named, and she can review them or apply the same fix.
+  const rupees = (x: string) => Math.round(Number(x.replace(/[₹,\s]/g, "")) * 100) || 0;
+  const corrected = rows.filter((r) => { const a = ans[r.account]; return r.lean === "salary" && a?.verdict === "change" && a.choice === "HOLD" && rupees(a.amount) > (r.choice === "HOLD" ? r.amount : 0); });
+  const alike = rows.filter((r) => r.lean === "salary" && !corrected.includes(r));
+  const fixOf = corrected[0] ? ans[corrected[0].account]! : null;
   const left = must.filter((r) => !ok(r));
   const plan = useMemo(() => JSON.stringify(rows.map((r) => {
     const a = ans[r.account];
@@ -152,6 +163,7 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
     return { account: r.account, verdict: a.verdict, reason: a.reason, note: a.note, choice: a.verdict === "change" ? a.choice : r.choice,
       amount: a.verdict === "change" && a.choice === "HOLD" ? Math.round(Number(a.amount.replace(/[₹,\s]/g, "")) * 100) : null };
   })), [ans, rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const unopened = rows.filter((r) => !seen.has(r.account) && !ans[r.account]?.verdict);
   const holds = rows.reduce((s, r) => { const a = ans[r.account]; const c = a?.verdict === "change" ? a.choice : r.choice; return s + (c === "HOLD" ? (a?.verdict === "change" ? Math.round(Number(a.amount.replace(/[₹,\s]/g, "")) * 100) || 0 : r.amount) : 0); }, 0);
 
   return (
@@ -165,11 +177,28 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
         <p className="chip chip-blue" data-testid="reviews-left">{must.length - left.length} of {count(must.length, "reviews")} done</p>
       </div>
 
+      {corrected.length > 0 && alike.some((r) => ans[r.account]?.verdict !== "change") && !quiet && (
+        <div className="mt-4 rounded-xl border border-[var(--warn)] bg-[var(--warn-tint)] p-3 text-[13.5px]" data-testid="ripple">
+          <p className="flex items-center gap-1.5 font-semibold"><Bot size={14} aria-hidden />You raised {corrected.map((r) => r.name).join(" and ")} past my salary carve-out.</p>
+          <p className="mt-1">I made the same carve-out on {alike.map((r) => `${r.name} (draft ${r.choice === "HOLD" ? `hold ${inr(r.amount)}` : "don't hold"}; trace ${inr(r.fix)})`).join(", ")}. If you&apos;re right, they hold too little as well.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" className="btn btn-sm" data-testid="ripple-mark" onClick={() => setExtra((x) => { const y = new Set(x); alike.forEach((r) => y.add(r.account)); return y; })}>Mark them for my review</button>
+            <button type="button" className="btn btn-sm btn-primary" data-testid="ripple-apply" onClick={() => {
+              setExtra((x) => { const y = new Set(x); alike.forEach((r) => y.add(r.account)); return y; });
+              setSeen((x) => { const y = new Set(x); alike.forEach((r) => y.add(r.account)); return y; });
+              setAns((cur) => { const n = { ...cur }; for (const r of alike) n[r.account] = { verdict: "change", choice: "HOLD", amount: (r.fix / 100).toFixed(2), reason: fixOf!.reason, note: `Same fix as ${corrected[0]!.name}: the trace already keeps the holder's own money out.` }; return n; });
+            }}>Apply the same fix to {alike.length === 1 ? "it" : `all ${alike.length}`}</button>
+            <button type="button" className="btn btn-sm btn-ghost" data-testid="ripple-dismiss" onClick={() => setQuiet(true)}>Not the same case</button>
+          </div>
+          <p className="mt-1.5 text-[12px] muted">Applying fills in each row as a change you can still open and edit. Nothing is sent until you send the plan.</p>
+        </div>
+      )}
+
       <ul className="mt-4 space-y-2">
         {rows.map((r) => {
           const a = get(r), isOpen = open === r.account, answered = ok(r);
           return (
-            <li key={r.account} className={`rounded-xl border ${r.must && !answered ? "border-[var(--accent)]" : "border-[var(--line)]"}`} data-testid="plan-row" data-account={r.account} data-must={r.must ? "yes" : "no"} data-draft={r.choice}>
+            <li key={r.account} className={`rounded-xl border ${needs(r) && !answered ? "border-[var(--accent)]" : "border-[var(--line)]"}`} data-testid="plan-row" data-account={r.account} data-must={r.must ? "yes" : "no"} data-draft={r.choice} data-lean={r.lean ?? ""} data-fix={r.fix}>
               <button type="button" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-left" aria-expanded={isOpen} data-testid="open-row"
                 onClick={() => { setOpen(isOpen ? null : r.account); setSeen((s) => new Set(s).add(r.account)); }}>
                 <span className="min-w-[180px] flex-1"><span className="font-semibold">{r.name}</span><span className="block text-[12px] muted"><span className="mono">{r.account}</span> · layer {r.hop ?? "?"} · {r.sub}</span></span>
@@ -178,6 +207,7 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
                 {r.must && !r.spot && <span className="chip chip-warn inline-flex items-center gap-1" data-testid="flag-chip"><Eye size={12} aria-hidden />Needs your eye</span>}
                 {r.spot && <span className="chip chip-blue inline-flex items-center gap-1" data-testid="spot-chip"><Shuffle size={12} aria-hidden />Random check</span>}
                 {a.verdict && answered && <span className={`chip ${a.verdict === "agree" ? "chip-good" : "chip-warn"}`} data-testid="row-status">{a.verdict === "agree" ? "Agreed" : `Changed: ${a.choice === "HOLD" ? `hold ₹${Number(a.amount).toLocaleString("en-IN")}` : CHOICE[a.choice].toLowerCase()}`}</span>}
+                {extra.has(r.account) && !r.must && <span className="chip chip-warn inline-flex items-center gap-1" data-testid="ripple-chip"><Eye size={12} aria-hidden />Same carve-out</span>}
                 <ChevronDown size={16} className={`transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
               </button>
               {isOpen && (
@@ -227,7 +257,7 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
                         {a.verdict === "change" && (
                           <div className="space-y-2" data-testid="change-form">
                             {(["HOLD", "NO_HOLD", "SEND_BACK"] as Choice[]).map((c) => (
-                              <label key={c} className="flex items-center gap-2"><input type="radio" checked={a.choice === c} onChange={() => set(r, { choice: c, amount: c === "HOLD" && !a.amount ? String(Math.round(r.traced / 100)) : a.amount })} data-testid={`change-${c}`} />{CHOICE[c]}</label>
+                              <label key={c} className="flex items-center gap-2"><input type="radio" checked={a.choice === c} onChange={() => set(r, { choice: c, amount: c === "HOLD" && !a.amount ? (Math.min(r.traced, r.fix || r.traced) / 100).toFixed(2) : a.amount })} data-testid={`change-${c}`} />{CHOICE[c]}</label>
                             ))}
                             {a.choice === "HOLD" && <label className="block">Hold amount (₹)<input className="input mono mt-1" inputMode="decimal" value={a.amount} onChange={(e) => set(r, { amount: e.target.value })} data-testid="change-amount" /></label>}
                             <select className="input" value={a.reason} onChange={(e) => set(r, { reason: e.target.value })} data-testid="change-reason">
@@ -248,8 +278,11 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
       </ul>
 
       <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[var(--line)] pt-4">
-        <ActForm action={sendPlanAction} hidden={{ case: caseId, plan }} label="Send the plan to Vikram" testid="send-plan" disabled={left.length > 0} pendingLabel="Sending…" />
-        <p className="text-[13px] muted">{left.length ? `Review ${left.map((r) => r.name).join(", ")} first.` : "Rows you didn't open go as Scalpel drafted them; the record says so."}</p>
+        <ActForm action={sendPlanAction} hidden={{ case: caseId, plan }} label="Send the plan to Vikram" testid="send-plan" disabled={left.length > 0 || (unopened.length > 0 && !sure)} pendingLabel="Sending…" />
+        {left.length ? <p className="text-[13px] muted">Review {left.map((r) => r.name).join(", ")} first.</p>
+          : unopened.length > 0 ? <label className="flex items-center gap-2 text-[13px]" data-testid="unopened-confirm"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} data-testid="unopened-ok" />
+              {count(unopened.length, "rows")} go as Scalpel drafted, unopened ({inr(unopened.reduce((t, r) => t + (r.choice === "HOLD" ? r.amount : 0), 0))} of holds). Vikram and Meera will see &ldquo;not opened&rdquo;.</label>
+          : <p className="text-[13px] muted">Every row was opened.</p>}
       </div>
     </section>
   );

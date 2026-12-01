@@ -661,10 +661,12 @@ export async function sendPlan(u: User, caseId: string, raw: PlanAnswer[]): Prom
   let holds = 0, caught = 0;
   const salaryLearnt = learned(lessonsOf(d).salary);
   for (const x of plan) {
-    const wrong = draftWrong(m.accounts.get(x.r.account)!) && !salaryLearnt;
-    if (wrong && x.choice === "HOLD") caught++;
+    const wrong = draftWrong(m.accounts.get(x.r.account)!) && x.r.lean === "salary" && !salaryLearnt;
+    // Caught: she held more than the carve-out left (back towards the trace's figure).
+    const fixed = wrong && x.choice === "HOLD" && (x.amount ?? 0) > (x.r.choice === "HOLD" ? x.r.amount : 0);
+    if (fixed) caught++;
     await decideAccount(u, x.r.account, x.choice, x.reason, x.note, x.amount, { choice: x.r.choice, amount: x.r.choice === "HOLD" ? x.r.amount : null },
-      { draft: { choice: x.r.choice, amount: x.r.choice === "HOLD" ? x.r.amount : null }, reviewed: x.verdict || "unopened", flagged: x.r.flag !== null, spot: x.r.spot, draftWrong: wrong, caught: wrong && x.choice === "HOLD" });
+      { draft: { choice: x.r.choice, amount: x.r.choice === "HOLD" ? x.r.amount : null }, reviewed: x.verdict || "unopened", flagged: x.r.flag !== null, spot: x.r.spot, draftWrong: wrong, caught: fixed });
     if (x.choice === "HOLD") holds++;
   }
   return { message: `Plan sent: ${plan.length} account${plan.length === 1 ? "" : "s"} decided, ${holds} hold${holds === 1 ? "" : "s"} with Vikram.${caught ? ` You caught ${caught} mistake${caught === 1 ? "" : "s"} in Scalpel's draft.` : ""}` };

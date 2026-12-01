@@ -51,16 +51,22 @@ describe("Ask Scalpel (rule-based)", () => {
 
 describe("Scalpel learns from people's catches", () => {
   const fake = (salaryCatches: number, policeCatches: number) => ({
-    decisions: Array.from({ length: salaryCatches }, () => ({ draftWrong: true, caught: true, by: "priya", draft: { choice: "NO_HOLD", amount: null }, choice: "HOLD", amount: 1 })),
+    decisions: Array.from({ length: salaryCatches }, (_, i) => ({ caseId: `CASE-${i}`, draftWrong: true, caught: true, by: "priya", draft: { choice: "NO_HOLD", amount: null }, choice: "HOLD", amount: 1 })),
     findings: new Map(Array.from({ length: policeCatches }, (_, i) => [`P${i}`, { by: "vikram", caught: ["police"] }])),
   }) as unknown as Desk;
   const spot = [...m.accounts.values()].find((v) => v.traced >= 1000_00 && blindSpot(v));
   it("counts only people's catches and stops the salary mistake after enough of them", () => {
     expect(lessonsOf(fake(1, 0)).salary).toBe(1);
+    const same = fake(3, 0) as unknown as { decisions: { caseId: string }[] };
+    same.decisions.forEach((x) => (x.caseId = "CASE-001"));
+    expect(lessonsOf(same as unknown as Desk).salary).toBe(1);
     expect(learningView(fake(LEARN_AFTER, 1)).lessons.map((l) => l.learned)).toEqual([true, false]);
     if (spot) {
-      expect(draftOf(spot, W.now, undefined, false).choice).toBe("NO_HOLD");
-      expect(draftOf(spot, W.now, undefined, true).choice).toBe("HOLD");
+      const before = draftOf(spot, W.now, undefined, false), after = draftOf(spot, W.now, undefined, true);
+      expect(before.wrong).toBe(true);
+      expect(before.choice === "NO_HOLD" || before.amount < after.amount).toBe(true);
+      expect(after.choice).toBe("HOLD");
+      expect(after.amount).toBe(spot.suggested);
     }
   });
   it("overrule rates are reported per kind of draft", () => {
