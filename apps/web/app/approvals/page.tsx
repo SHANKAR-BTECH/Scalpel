@@ -27,7 +27,7 @@ export default async function Approvals() {
   const savedOf = (pid: string): SavedReview | null => {
     const lf = d.findings.get(pid);
     if (!lf || lf.by !== u.id) return null;
-    return { answers: lf.answers, problem: findsProblem(lf.findings), findings: lf.findings, revised: lf.revisedAfter };
+    return { answers: lf.answers, problem: findsProblem(lf.findings), findings: lf.findings, revised: lf.revisedAfter, passAt: lf.passAt };
   };
   const priyaOf = (pid: string): PriyaWork | null => {
     const x = decOf(pid);

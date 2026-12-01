@@ -2,8 +2,9 @@
 /** Server actions: every button that changes something comes here. Each one checks who is signed in. */
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { currentUser, signIn, signOut, signInHolder, holderRef } from "@/lib/server/auth";
+import { currentUser, signIn, signOut, signInHolder, holderRef, lookupLocked, lookupFailed, lookupPassed } from "@/lib/server/auth";
 import * as D from "@/lib/server/desk";
+import { field, wholeRupees, exactRupees } from "@/lib/server/validate";
 import { model } from "@/lib/server/world";
 import { USERS } from "@/lib/users";
 import { store } from "@/lib/server/store";
@@ -31,8 +32,9 @@ async function me() {
   if (!u || u.role === "victim") throw new D.DeskError("Please sign in again.");
   return u;
 }
-const str = (f: FormData, k: string) => String(f.get(k) ?? "");
-const rupeesToPaise = (s: string) => Math.round(Number(s.replace(/[₹,\s]/g, "")) * 100);
+// Every field goes through the one validation layer: capped text, and whole rupees for amounts.
+const str = (f: FormData, k: string) => field(f, k);
+const rupeesToPaise = (s: string) => wholeRupees(s);
 
 export async function loginAs(f: FormData) {
   const id = str(f, "user");
@@ -42,7 +44,10 @@ export async function loginAs(f: FormData) {
   const next = str(f, "next");
   redirect(/^\/[a-z]/i.test(next) ? next : u.home);
 }
-export async function logout() { await signOut(); revalidatePath("/", "layout"); redirect("/login"); }
+export async function logout() {
+  const holder = !(await currentUser()) && Boolean(await holderRef());
+  await signOut(); revalidatePath("/", "layout"); redirect(holder ? "/portal" : "/login");
+}
 
 export async function proposeHoldAction(_: Result | null, f: FormData) {
   return run(async () => D.proposeHold(await me(), str(f, "account"), f.get("amount") ? rupeesToPaise(str(f, "amount")) : Number(str(f, "paise")), str(f, "note")));
@@ -56,12 +61,12 @@ export async function lockFindingsAction(_: Result | null, f: FormData) {
 export async function reviewBriefAction(_: Result | null, f: FormData) {
   const raw: Record<string, { verdict: string; note: string }> = {};
   for (const k of ["path", "amount", "income", "police"]) raw[k] = { verdict: str(f, `v_${k}`), note: str(f, `n_${k}`) };
-  return run(async () => D.reviewBrief(await me(), str(f, "pid"), raw));
+  return run(async () => D.reviewBrief(await me(), str(f, "pid"), raw, { viewed: str(f, "viewed").split(",").filter(Boolean), seconds: Number(str(f, "seconds")) || 0 }));
 }
 export async function decideAction(_: Result | null, f: FormData) {
   const spot = str(f, "spot").trim();
   return run(async () => D.decide(await me(), str(f, "pid"), str(f, "approve") === "yes", str(f, "note"), {
-    checks: f.getAll("check").map(String), spot: spot ? rupeesToPaise(spot) : null, seconds: Number(str(f, "seconds")) || 0, code: str(f, "code"),
+    checks: f.getAll("check").map(String), spot: spot ? exactRupees(spot) : null, seconds: Number(str(f, "seconds")) || 0, code: str(f, "code"),
   }));
 }
 export async function approveCleanAction(_: Result | null, f: FormData) {
@@ -101,7 +106,7 @@ export async function telcoDecideAction(_: Result | null, f: FormData) {
     { ceir: str(f, "ceir") === "on", second: str(f, "second"), cite: f.getAll("cite").map(String), answers }));
 }
 export async function proofCheckAction(_: Result | null, f: FormData) {
-  return run(async () => D.proofCheck(await me(), str(f, "case"), str(f, "pid"), rupeesToPaise(str(f, "amount"))));
+  return run(async () => D.proofCheck(await me(), str(f, "case"), str(f, "pid"), exactRupees(str(f, "amount"))));
 }
 export async function proofSignAction(_: Result | null, f: FormData) {
   return run(async () => D.proofSign(await me(), str(f, "case")));
@@ -137,11 +142,16 @@ export async function holderLookup(_: Result | null, f: FormData): Promise<Resul
   if ((await currentUser())?.role === "victim") redirect("/victim");
   const ref = str(f, "ref").trim().toUpperCase();
   const last4 = str(f, "last4").trim();
+  if (await lookupLocked(ref)) return { ok: false, message: "Too many wrong tries. Wait 15 minutes, or call the bank on the number in your SMS.", at: Date.now() };
   const d = await D.desk();
   const row = d.holds.find((h) => h.ref === ref);
   const phone = row ? model().accounts.get(row.hold.account)?.a.phone ?? "" : "";
   // The same answer for a wrong reference and a wrong phone, so nobody can probe which holds exist.
-  if (!row || !/^\d{4}$/.test(last4) || !phone.replace(/\D/g, "").endsWith(last4)) return { ok: false, message: "We couldn't find a hold with those details.", at: Date.now() };
+  if (!row || !/^\d{4}$/.test(last4) || !phone.replace(/\D/g, "").endsWith(last4)) {
+    await lookupFailed(ref.slice(0, 40));
+    return { ok: false, message: "We couldn't find a hold with those details.", at: Date.now() };
+  }
+  await lookupPassed(ref);
   await signInHolder(ref);
   redirect("/portal/status");
 }
@@ -154,8 +164,10 @@ export async function holderReplyAction(_: Result | null, f: FormData) {
 }
 export async function decideAccountAction(_: Result | null, f: FormData) {
   const amt = str(f, "amount").trim(), firstAmt = str(f, "firstAmount").trim();
-  const first = { choice: str(f, "firstChoice") as "HOLD", amount: firstAmt ? rupeesToPaise(firstAmt) : null };
-  return run(async () => D.decideAccount(await me(), str(f, "account"), str(f, "choice") as "HOLD", str(f, "reason"), str(f, "note"), amt ? rupeesToPaise(amt) : null, first));
+  return run(async () => {
+    const first = { choice: str(f, "firstChoice") as "HOLD", amount: firstAmt ? exactRupees(firstAmt) : null };
+    return D.decideAccount(await me(), str(f, "account"), str(f, "choice") as "HOLD", str(f, "reason"), str(f, "note"), amt ? rupeesToPaise(amt) : null, first);
+  });
 }
 export async function runTraceAction(_: Result | null, f: FormData) {
   return run(async () => D.runTrace(await me(), str(f, "case")));

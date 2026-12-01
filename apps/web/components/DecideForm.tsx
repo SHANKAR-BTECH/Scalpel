@@ -89,7 +89,7 @@ export function DecideForm({ alert, options, trace, labels, reasons, blasts, pee
 
           {check && (() => {
             // Pins against him are already asked about above; list only what else stands in the way.
-            const rest = check.problems.filter((p) => !check.against.some((x) => p.startsWith(x.label)) && !p.startsWith("Before you record"));
+            const rest = check.problems.filter((p) => !check.against.some((x) => p.startsWith(`${x.label} says `)) && !p.startsWith("Before you record"));
             const open = check.against.filter((x) => !x.answer).length;
             return rest.length + open > 0 ? (
               <ul className="space-y-1 rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[12.5px] text-[var(--warn)]" data-testid="call-problems">

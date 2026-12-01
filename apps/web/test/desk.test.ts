@@ -903,17 +903,17 @@ describe("Scalpel as co-worker: Priya", () => {
     await expect(sendPlan(priya, c1().id, [])).rejects.toThrow(/Review/);
     const bs = rows.filter((r) => r.lean === "salary").sort((a, b) => b.fix - a.fix)[0]!;
     const answers = rows.filter((r) => r.must).map((r) => r === bs
-      ? { account: r.account, verdict: "change" as const, choice: "HOLD", amount: bs.fix, reason: "My trail shows victims' money here" }
+      ? { account: r.account, verdict: "change" as const, choice: "HOLD", amount: Math.floor(bs.fix / 100) * 100, reason: "My trail shows victims' money here" }
       : { account: r.account, verdict: "agree" as const, reason: "The payments match the draft" });
-    await expect(sendPlan(priya, c1().id, answers.map((a) => a.account === bs.account ? { ...a, amount: bs.fix + 1000_00 } : a))).rejects.toThrow(/more than this account may hold/);
+    await expect(sendPlan(priya, c1().id, answers.map((a) => a.account === bs.account ? { ...a, amount: Math.floor(bs.fix / 100) * 100 + 1000_00 } : a))).rejects.toThrow(/more than this account may hold/);
     const res = await sendPlan(priya, c1().id, answers);
-    expect(res.message).toMatch(/caught 1 mistake/);
+    expect(res.message).toMatch(/caught Scalpel's salary mistake/);
     const d = await desk();
     expect(draftPlan(d, c1().id, name)).toEqual([]);
     const dec = d.decisionByAccount.get(bs.account)!;
     expect(dec.draft!.amount ?? 0).toBeLessThan(bs.fix);
     expect(dec.choice).toBe("HOLD");
-    expect(dec.amount).toBe(bs.fix);
+    expect(dec.amount).toBe(Math.floor(bs.fix / 100) * 100);
     expect(dec.changedAfterAi).toBe(true);
     expect(dec.caught).toBe(true);
     expect(d.decisions.filter((x) => x.reviewed === "unopened").length).toBe(rows.filter((r) => !r.must).length);
@@ -995,7 +995,7 @@ describe("Scalpel stops a blind spot after people catch it twice", () => {
     const rows = draftPlan(await desk(), c1().id, name);
     const bs = rows.filter((r) => r.lean === "salary").sort((a, b) => b.fix - a.fix)[0]!;
     await sendPlan(priya, c1().id, rows.filter((r) => r.must).map((r) => r === bs
-      ? { account: r.account, verdict: "change" as const, choice: "HOLD", amount: bs.fix, reason: "My trail shows victims' money here" }
+      ? { account: r.account, verdict: "change" as const, choice: "HOLD", amount: Math.floor(bs.fix / 100) * 100, reason: "My trail shows victims' money here" }
       : { account: r.account, verdict: "agree" as const, reason: "The payments match the draft" }));
     const d = await desk();
     expect(L(d).salary).toBe(2);
@@ -1012,9 +1012,15 @@ describe("Vikram approves clean holds together", () => {
     const c = model().cases[0]!;
     await runTrace(priya, c.id);
     const rows = draftPlan(await desk(), c.id, (x) => x);
-    await sendPlan(priya, c.id, rows.filter((r) => r.must).map((r) => ({ account: r.account, verdict: "agree" as const, reason: "The payments match the draft" })));
+    // She opens and agrees with every row; only rows she opened, that Scalpel didn't flag, can be clean.
+    await sendPlan(priya, c.id, rows.map((r) => ({ account: r.account, verdict: "agree" as const, reason: "The payments match the draft" })));
     let d = await desk();
     const g = cleanGroup(d, vik.id);
+    for (const pid of g.pids) {
+      const dec = d.decisions.find((x) => x.pid === pid)!;
+      expect(dec.reviewed).toBe("agree");
+      expect(dec.flagged || dec.draftWrong).toBe(false);
+    }
     expect(g.pids.length).toBeGreaterThanOrEqual(2);
     expect(g.pids).toContain(g.spot);
     // Nothing the brief flags, nothing the officer changed, no demo seed.

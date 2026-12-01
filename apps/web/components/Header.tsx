@@ -54,7 +54,11 @@ export async function Header() {
               <button className="btn btn-ghost btn-sm" data-testid="sign-out">Sign out</button>
             </form>
           ) : ref ? (
-            <form action={logout}><button className="btn btn-ghost btn-sm">Leave</button></form>
+            <div className="flex items-center gap-2" data-testid="holder-bar">
+              <Link href="/portal/status" className="btn btn-sm" data-testid="my-hold">My hold <span className="mono">{ref}</span></Link>
+              <form action={logout}><button className="btn btn-ghost btn-sm" data-testid="holder-logout">Log out</button></form>
+              <Link href="/login" className="btn btn-ghost btn-sm" data-testid="sign-in">Staff sign in</Link>
+            </div>
           ) : (
             <Link href="/login" className="btn btn-primary btn-sm" data-testid="sign-in">Sign in</Link>
           )}

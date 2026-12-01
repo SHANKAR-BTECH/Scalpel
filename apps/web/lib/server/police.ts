@@ -8,7 +8,7 @@ import { store } from "./store";
 import { demoNow, fold, must, id, type ActionResult } from "./desk";
 import { model, holderName } from "./world";
 import { ORDER_KINDS, POLICE_RESTORE_BELOW, returnSplit, type OrderKind } from "./closing";
-import { formatINR } from "@scalpel/engine";
+import { inr } from "@/lib/format";
 
 export const KEEP_REASONS = ["Investigation still open", "The holder's explanation does not hold up", "Waiting for a court order", "Other"] as const;
 
@@ -31,7 +31,7 @@ export async function orderRefund(u: User, holdId: string, fir: string, courtRef
   const ref = small ? `PRO/${row.ref}/${new Date(now).getUTCFullYear()}` : courtRef.trim().slice(0, 60);
   await s.append([{ at: now, actor: u.id, type: "POLICE_ORDER", caseId: row.caseId, payload: { oid: id("PO"), holdId, kind: "REFUND", orderKind, ref, fir: fir.trim().slice(0, 40), note: ORDER_KINDS[orderKind] } }],
     (c) => { const o = fold(c, now).policeByHold.get(holdId); must(!o || !["pending", "approved"].includes(o.status), "There is already a refund order on this hold."); });
-  await s.notify([{ at: now, to: "sp", text: `${u.name} ordered ${formatINR(row.hold.amount)} on ${row.ref} back to the victims. Needs your approval.`, link: "/police" }]);
+  await s.notify([{ at: now, to: "sp", text: `${u.name} ordered ${inr(row.hold.amount)} on ${row.ref} back to the victims. Needs your approval.`, link: "/police" }]);
   return { message: `Refund order ${ref} sent to the SP for approval.` };
 }
 

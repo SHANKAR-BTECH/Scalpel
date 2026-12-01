@@ -60,6 +60,8 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone }:
     return () => clearTimeout(t);
   }, [playing, info, reveal, graph.cols.length]);
 
+  useEffect(() => { if (!trail || rows.length === 0) forgetPlans(caseId); }, [caseId, trail, rows.length]);
+
   if (!trail) {
     return (
       <section className="card p-5" data-testid="casework">
@@ -102,7 +104,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone }:
         </div>
       </section>
 
-      {rows.length > 0 && canDecide && <Plan caseId={caseId} rows={rows} />}
+      {rows.length > 0 && canDecide && <Plan caseId={caseId} version={trail.version} rows={rows} />}
       {rows.length > 0 && !canDecide && <p className="panel p-4 text-[14px] muted">The fraud officer is reviewing Scalpel&apos;s draft for {rows.length} account{rows.length === 1 ? "" : "s"}.</p>}
 
       {rows.length === 0 && done.length > 0 && (
@@ -132,31 +134,80 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone }:
   );
 }
 
-function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
+/** Forget saved plan work for this case, except the one draft still open (if any). */
+function forgetPlans(caseId: string, keep = "") {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(`scalpel-plan:${caseId}:`) && k !== keep) localStorage.removeItem(k);
+    }
+  } catch { /* storage blocked */ }
+}
+
+function Plan({ caseId, version, rows }: { caseId: string; version: number; rows: DraftRow[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const [ans, setAns] = useState<Record<string, Answer>>({});
   const [seen, setSeen] = useState<Set<string>>(new Set());
-  // Rows she asked to review after correcting one assumption (the ripple), and whether she dismissed the strip.
+  // Rows she asked to review after correcting one assumption (the ripple), rows she edited herself, and the fixes
+  // whose ripple she dismissed (a new fix can still ripple).
   const [extra, setExtra] = useState<Set<string>>(new Set());
-  const [quiet, setQuiet] = useState(false);
+  const [mine, setMine] = useState<Set<string>>(new Set());
+  const [quiet, setQuiet] = useState<string>("");
+  const [undo, setUndo] = useState<Record<string, Answer | undefined> | null>(null);
   const [sure, setSure] = useState(false);
-  const get = (r: DraftRow): Answer => ans[r.account] ?? { verdict: "", reason: "", choice: r.choice, amount: r.choice === "HOLD" ? String(Math.round(r.amount / 100)) : "", note: "" };
-  const set = (r: DraftRow, x: Partial<Answer>) => setAns((a) => ({ ...a, [r.account]: { ...get(r), ...x } }));
+  // Her work survives a refresh: kept in this browser for this draft until the plan is sent.
+  const key = `scalpel-plan:${caseId}:${version}:${rows.map((r) => `${r.account}.${r.choice}.${r.amount}`).join("|")}`;
+  const loaded = useRef(false);
+  useEffect(() => {
+    forgetPlans(caseId, key);
+    try { const s = JSON.parse(localStorage.getItem(key) ?? "null"); if (s) { setAns(s.ans ?? {}); setSeen(new Set(s.seen ?? [])); setExtra(new Set(s.extra ?? [])); setMine(new Set(s.mine ?? [])); } } catch { /* storage blocked */ }
+    loaded.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => {
+    if (!loaded.current) return;
+    try { localStorage.setItem(key, JSON.stringify({ ans, seen: [...seen], extra: [...extra], mine: [...mine] })); } catch { /* storage blocked */ }
+  }, [key, ans, seen, extra, mine]);
+  const busy = Object.keys(ans).length > 0;
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
+  const get = (r: DraftRow): Answer => ans[r.account] ?? { verdict: "", reason: "", choice: r.choice, amount: r.choice === "HOLD" ? String(Math.floor(r.amount / 100)) : "", note: "" };
+  const set = (r: DraftRow, x: Partial<Answer>) => { setAns((a) => ({ ...a, [r.account]: { ...get(r), ...x } })); setMine((m) => new Set(m).add(r.account)); };
+  // The hold amount, checked as she types: whole rupees, at least ₹1,000, at most the victims' money here.
+  const amountError = (r: DraftRow, a: Answer): string | null => {
+    if (a.verdict !== "change" || a.choice !== "HOLD") return null;
+    const t = a.amount.replace(/[₹,\s]/g, "");
+    if (!/^\d+$/.test(t)) return "Type whole rupees, digits only.";
+    const p = Number(t) * 100;
+    const max = r.fix > 0 ? r.fix : r.traced;
+    if (max < 1000_00) return "There isn't ₹1,000 of victims' money here to hold.";
+    if (p < 1000_00) return "A hold must be at least ₹1,000.";
+    if (p > max) return `At most ${inr(Math.floor(max / 100) * 100)}: the victims' money here, within what the police asked.`;
+    return null;
+  };
   const ok = (r: DraftRow) => {
     const a = get(r);
     if (a.verdict === "agree") return a.reason !== "";
-    if (a.verdict === "change") return a.reason !== "" && (a.choice !== "HOLD" || a.amount.trim() !== "") && (a.reason !== "Other" || a.note.trim().length >= 5);
+    if (a.verdict === "change") return a.reason !== "" && amountError(r, a) === null && (a.reason !== "Other" || a.note.trim().length >= 5);
     return false;
   };
   const needs = (r: DraftRow) => r.must || extra.has(r.account);
   const must = rows.filter(needs);
-  // The ripple: she held a salary row back up to the trace's figure, so Scalpel's carve-out was wrong there. The
-  // other rows that lean on the same carve-out are named, and she can review them or apply the same fix.
+  const asked = rows.filter((r) => r.must);
+  // The ripple: she held a salary row back up to the trace's figure, so Scalpel's carve-out was wrong there. Only her
+  // own edits count (never the strip's own fix). The other rows with the same carve-out are named.
   const rupees = (x: string) => Math.round(Number(x.replace(/[₹,\s]/g, "")) * 100) || 0;
-  const corrected = rows.filter((r) => { const a = ans[r.account]; return r.lean === "salary" && a?.verdict === "change" && a.choice === "HOLD" && rupees(a.amount) > (r.choice === "HOLD" ? r.amount : 0); });
-  const alike = rows.filter((r) => r.lean === "salary" && !corrected.includes(r));
+  const corrected = rows.filter((r) => { const a = ans[r.account]; return mine.has(r.account) && r.lean === "salary" && a?.verdict === "change" && a.choice === "HOLD" && rupees(a.amount) > (r.choice === "HOLD" ? r.amount : 0); });
+  const alike = rows.filter((r) => r.lean === "salary" && !corrected.includes(r) && !mine.has(r.account));
   const fixOf = corrected[0] ? ans[corrected[0].account]! : null;
+  const fixKey = corrected.map((r) => r.account).join(",");
   const left = must.filter((r) => !ok(r));
+  // Agreeing closes the row and opens the next one Scalpel asked about.
+  const nextAfter = (r: DraftRow) => must.find((x) => x.account !== r.account && !ok(x))?.account ?? null;
   const plan = useMemo(() => JSON.stringify(rows.map((r) => {
     const a = ans[r.account];
     if (!a || !a.verdict || !ok(r)) return { account: r.account, verdict: "" };
@@ -174,10 +225,14 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
           <h2 className="mt-0.5">A call for {rows.length} account{rows.length === 1 ? "" : "s"}: holds of {inr(holds)} in all</h2>
           <p className="mt-1 max-w-[720px] text-[13.5px] muted">Scalpel asks for your eye on {must.length} row{must.length === 1 ? "" : "s"}: the ones it is least sure of, and one it was sure of, picked at random. Open each, read the payments, then agree or change it. You can open and change any other row too.</p>
         </div>
-        <p className="chip chip-blue" data-testid="reviews-left">{must.length - left.length} of {count(must.length, "reviews")} done</p>
+        <p className="chip chip-blue" data-testid="reviews-left">{asked.filter((r) => ok(r)).length} of {asked.length} checked{extra.size ? ` · ${[...extra].filter((a) => !asked.some((r) => r.account === a)).length} more you added` : ""}</p>
       </div>
 
-      {corrected.length > 0 && alike.some((r) => ans[r.account]?.verdict !== "change") && !quiet && (
+      {undo && (
+        <p className="mt-4 flex flex-wrap items-center gap-2 rounded-xl bg-[var(--surface-2,#f7f8fa)] px-3 py-2 text-[13px]" data-testid="ripple-done">Same fix applied to {Object.keys(undo).length} row{Object.keys(undo).length === 1 ? "" : "s"}.
+          <button type="button" className="link" data-testid="ripple-undo" onClick={() => { setAns((cur) => { const n = { ...cur }; for (const [k, v] of Object.entries(undo)) { if (v) n[k] = v; else delete n[k]; } return n; }); setExtra((x) => { const y = new Set(x); Object.keys(undo).forEach((k) => y.delete(k)); return y; }); setUndo(null); }}>Undo</button></p>
+      )}
+      {corrected.length > 0 && alike.some((r) => ans[r.account]?.verdict !== "change") && quiet !== fixKey && (
         <div className="mt-4 rounded-xl border border-[var(--warn)] bg-[var(--warn-tint)] p-3 text-[13.5px]" data-testid="ripple">
           <p className="flex items-center gap-1.5 font-semibold"><Bot size={14} aria-hidden />You raised {corrected.map((r) => r.name).join(" and ")} past my salary carve-out.</p>
           <p className="mt-1">I made the same carve-out on {alike.map((r) => `${r.name} (draft: ${r.choice === "HOLD" ? `hold ${inr(r.amount)}` : "don't hold"}; trace: ${inr(r.fix)})`).join(", ")}. If you&apos;re right, they hold too little as well.</p>
@@ -186,9 +241,10 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
             <button type="button" className="btn btn-sm btn-primary" data-testid="ripple-apply" onClick={() => {
               setExtra((x) => { const y = new Set(x); alike.forEach((r) => y.add(r.account)); return y; });
               setSeen((x) => { const y = new Set(x); alike.forEach((r) => y.add(r.account)); return y; });
-              setAns((cur) => { const n = { ...cur }; for (const r of alike) n[r.account] = { verdict: "change", choice: "HOLD", amount: (r.fix / 100).toFixed(2), reason: fixOf!.reason, note: `Same fix as ${corrected[0]!.name}: the trace already keeps the holder's own money out.` }; return n; });
+              setUndo(Object.fromEntries(alike.map((r) => [r.account, ans[r.account]])));
+              setAns((cur) => { const n = { ...cur }; for (const r of alike) n[r.account] = { verdict: "change", choice: "HOLD", amount: String(Math.floor(r.fix / 100)), reason: fixOf!.reason, note: `Same fix as ${corrected[0]!.name}: the trace already keeps the holder's own money out.` }; return n; });
             }}>Apply the same fix to {alike.length === 1 ? "it" : `all ${alike.length}`}</button>
-            <button type="button" className="btn btn-sm btn-ghost" data-testid="ripple-dismiss" onClick={() => setQuiet(true)}>Not the same case</button>
+            <button type="button" className="btn btn-sm btn-ghost" data-testid="ripple-dismiss" onClick={() => setQuiet(fixKey)}>Not the same case</button>
           </div>
           <p className="mt-1.5 text-[12px] muted">Applying fills in each row as a change you can still open and edit. Nothing is sent until you send the plan.</p>
         </div>
@@ -206,7 +262,7 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
                 <span className={`chip ${r.strong ? "chip-good" : "chip-warn"}`}>Evidence {r.strong ? "strong" : "thin"}</span>
                 {r.must && !r.spot && <span className="chip chip-warn inline-flex items-center gap-1" data-testid="flag-chip"><Eye size={12} aria-hidden />Needs your eye</span>}
                 {r.spot && <span className="chip chip-blue inline-flex items-center gap-1" data-testid="spot-chip"><Shuffle size={12} aria-hidden />Random check</span>}
-                {a.verdict && answered && <span className={`chip ${a.verdict === "agree" ? "chip-good" : "chip-warn"}`} data-testid="row-status">{a.verdict === "agree" ? "Agreed" : `Changed: ${a.choice === "HOLD" ? `hold ₹${Number(a.amount).toLocaleString("en-IN")}` : CHOICE[a.choice].toLowerCase()}`}</span>}
+                {a.verdict && answered && <span className={`chip ${a.verdict === "agree" ? "chip-good" : "chip-warn"}`} data-testid="row-status">{a.verdict === "agree" ? "Agreed" : `Changed: ${a.choice === "HOLD" ? `hold ₹${Number(a.amount.replace(/[₹,\s]/g, "")).toLocaleString("en-IN")}` : CHOICE[a.choice].toLowerCase()}`}</span>}
                 {extra.has(r.account) && !r.must && <span className="chip chip-warn inline-flex items-center gap-1" data-testid="ripple-chip"><Eye size={12} aria-hidden />Same carve-out</span>}
                 <ChevronDown size={16} className={`transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
               </button>
@@ -246,20 +302,17 @@ function Plan({ caseId, rows }: { caseId: string; rows: DraftRow[] }) {
                     {!seen.has(r.account) ? null : (
                       <>
                         <div className="flex gap-2">
-                          <button type="button" className={`btn btn-sm ${a.verdict === "agree" ? "btn-primary" : ""}`} onClick={() => set(r, { verdict: "agree", reason: "" })} data-testid="agree">Agree</button>
-                          <button type="button" className={`btn btn-sm ${a.verdict === "change" ? "btn-primary" : ""}`} onClick={() => set(r, { verdict: "change", reason: "" })} data-testid="change">Change</button>
+                          <button type="button" className={`btn btn-sm ${a.verdict === "agree" ? "btn-primary" : ""}`} onClick={() => { set(r, { verdict: "agree", reason: AGREE[0]!, choice: r.choice, note: "" }); { const nx = nextAfter(r); setOpen(nx); if (nx) setSeen((x) => new Set(x).add(nx)); } }} data-testid="agree">{a.verdict === "agree" ? "Agreed" : "Agree"}</button>
+                          <button type="button" className={`btn btn-sm ${a.verdict === "change" ? "btn-primary" : ""}`} onClick={() => { if (a.verdict !== "change") set(r, { verdict: "change", reason: "" }); }} data-testid="change">Change</button>
                         </div>
-                        {a.verdict === "agree" && (
-                          <div className="flex flex-wrap gap-1.5" data-testid="agree-reasons">
-                            {AGREE.map((x) => <button key={x} type="button" className={`chip ${a.reason === x ? "chip-blue" : "chip-grey"}`} onClick={() => set(r, { reason: x })} data-testid="agree-reason">{x}</button>)}
-                          </div>
-                        )}
+                        <p className="text-[12px] muted">Agree means the payments back Scalpel&apos;s draft. It is recorded under your name.</p>
                         {a.verdict === "change" && (
                           <div className="space-y-2" data-testid="change-form">
                             {(["HOLD", "NO_HOLD", "SEND_BACK"] as Choice[]).map((c) => (
-                              <label key={c} className="flex items-center gap-2"><input type="radio" checked={a.choice === c} onChange={() => set(r, { choice: c, amount: c === "HOLD" && !a.amount ? (Math.min(r.traced, r.fix || r.traced) / 100).toFixed(2) : a.amount })} data-testid={`change-${c}`} />{CHOICE[c]}</label>
+                              <label key={c} className="flex items-center gap-2"><input type="radio" checked={a.choice === c} onChange={() => set(r, { choice: c, amount: c === "HOLD" && !a.amount ? String(Math.floor(Math.min(r.traced, r.fix || r.traced) / 100)) : a.amount })} data-testid={`change-${c}`} />{CHOICE[c]}</label>
                             ))}
-                            {a.choice === "HOLD" && <label className="block">Hold amount (₹)<input className="input mono mt-1" inputMode="decimal" value={a.amount} onChange={(e) => set(r, { amount: e.target.value })} data-testid="change-amount" /></label>}
+                            {a.choice === "HOLD" && <label className="block">Hold amount (₹, whole rupees)<input className="input mono mt-1" inputMode="numeric" value={a.amount} onChange={(e) => set(r, { amount: e.target.value })} aria-invalid={amountError(r, a) !== null} data-testid="change-amount" />
+                              {amountError(r, a) && <span className="mt-1 block text-[12.5px] text-[var(--bad)]" data-testid="amount-error">{amountError(r, a)}</span>}</label>}
                             <select className="input" value={a.reason} onChange={(e) => set(r, { reason: e.target.value })} data-testid="change-reason">
                               <option value="" disabled>Why?</option>
                               {CHANGE.map((x) => <option key={x}>{x}</option>)}

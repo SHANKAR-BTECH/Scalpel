@@ -10,15 +10,15 @@ async function as(browser: Browser, who: string): Promise<Page> {
 }
 
 /** Priya with Scalpel: Trace it, review every row it asks for (catching its salary blind spot unless told not to), send. */
-async function traceAndSend(p: Page, caseId = "CASE-001", catchIt = true) {
+async function traceAndSend(p: Page, caseId = "CASE-001", catchIt = true, every = false) {
   await p.goto(`/case/${caseId}`);
   await p.getByTestId("trace-it").click();
   await expect(p.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
-  const must = p.locator("[data-testid=plan-row][data-must=yes]");
+  const must = p.locator(every ? "[data-testid=plan-row]" : "[data-testid=plan-row][data-must=yes]");
   const n = await must.count();
   for (let i = 0; i < n; i++) {
     const r = must.nth(i);
-    await r.getByTestId("open-row").click();
+    if (!(await r.getByTestId("row-detail").count())) await r.getByTestId("open-row").click();
     await expect(r.getByTestId("row-detail")).toBeVisible();
     const leaned = (await r.getAttribute("data-lean")) === "salary";
     if (leaned && catchIt) {
@@ -28,7 +28,6 @@ async function traceAndSend(p: Page, caseId = "CASE-001", catchIt = true) {
       await r.getByTestId("change-reason").selectOption("My trail shows victims' money here");
     } else {
       await r.getByTestId("agree").click();
-      await r.getByTestId("agree-reason").first().click();
     }
   }
   await confirmUnopened(p);
@@ -48,7 +47,6 @@ async function traceAndSendRest(p: Page) {
     const r = must.nth(i);
     if (!(await r.getByTestId("row-detail").count())) await r.getByTestId("open-row").click();
     await r.getByTestId("agree").click();
-    await r.getByTestId("agree-reason").first().click();
   }
   await confirmUnopened(p);
   await p.getByTestId("send-plan").click();
@@ -773,7 +771,6 @@ test("Priya fixes Scalpel's salary carve-out once; the same fix ripples to the r
     const r = must.nth(i);
     if (!(await r.getByTestId("row-detail").count())) await r.getByTestId("open-row").click();
     await r.getByTestId("agree").click();
-    await r.getByTestId("agree-reason").first().click();
   }
   await expect(p.getByTestId("send-plan")).toBeDisabled();
   await expect(p.getByTestId("unopened-confirm")).toContainText("not opened");
@@ -795,7 +792,8 @@ test("Imran starts from the AI's draft on the gateway: it suggests blocking the 
 test("Vikram reviews one clean hold in full, then approves the clean group with one note; the landing page counts it", async ({ browser }) => {
   test.setTimeout(120_000);
   const priya = await as(browser, "priya");
-  await traceAndSend(priya);
+  // Only rows she opened and agreed with can be clean, so she opens every row.
+  await traceAndSend(priya, "CASE-001", true, true);
   const vikram = await as(browser, "vikram");
   await vikram.goto("/approvals");
   await expect(vikram.getByTestId("clean-group")).toBeVisible({ timeout: 12_000 });
@@ -807,4 +805,67 @@ test("Vikram reviews one clean hold in full, then approves the clean group with 
   await expect(vikram.getByTestId("flash")).toContainText("clean holds", { timeout: 30_000 });
   await vikram.goto("/");
   await expect(vikram.getByTestId("live-held")).not.toHaveText("₹0");
+});
+
+/** Meera re-checks every sampled line on a case's proof and signs it. */
+async function meeraSigns(meera: Page, caseId = "CASE-001") {
+  await meera.goto(`/assure/proof/${caseId}`);
+  const picks = meera.getByTestId("pick");
+  for (let i = 0; i < await picks.count(); i++) {
+    const pk = picks.nth(i);
+    const [a, b, v] = await Promise.all(["data-amount", "data-before", "data-victim"].map((x) => pk.getAttribute(x)));
+    await pk.getByTestId("pick-in").fill(String(Math.round((Number(a) * Number(v)) / Number(b)) / 100));
+    await pk.getByTestId("pick-check").click();
+    await expect(pk.getByTestId("pick-result")).toBeVisible({ timeout: 10_000 });
+  }
+  await meera.getByTestId("proof-sign-btn").click();
+  await expect(meera.getByTestId("proof-signed")).toBeVisible({ timeout: 10_000 });
+}
+
+test("main path: Priya traces and sends, Vikram reviews, Meera signs, the victim sees money on hold, the holder explains", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const priya = await as(browser, "priya");
+  await traceAndSend(priya);
+  const vikram = await as(browser, "vikram");
+  await vikram.goto("/approvals");
+  await reviewAndApprove(vikram);
+  await expect(vikram.getByTestId("flash")).toContainText("Hold H-", { timeout: 10_000 });
+  await meeraSigns(await as(browser, "meera"));
+
+  const victim = await as(browser, "victim");
+  await expect(victim.getByTestId("v-held")).not.toHaveText("₹0", { timeout: 10_000 });
+
+  // The holder: own header, wrong tries lock the look-up after 5, and the staff sign-in still works after.
+  const holder = await (await browser.newContext()).newPage();
+  await holder.goto("/portal");
+  const helper = await holder.getByTestId("demo-helper").locator("li").first().innerText();
+  const [, ref, last4] = helper.match(/(H-\d{5}) · phone ending (\d{4})/)!;
+  await holder.locator("#ref").fill(ref!);
+  await holder.locator("#last4").fill(last4!);
+  await holder.getByTestId("lookup").click();
+  await expect(holder).toHaveURL(/portal\/status/, { timeout: 10_000 });
+  await expect(holder.getByTestId("my-hold")).toContainText(ref!);
+  await holder.locator("textarea[name=text]").fill("This was a customer's payment for a blouse order.");
+  await holder.getByTestId("reply").click();
+  await expect(holder.getByTestId("flash")).toContainText("reached the bank");
+  await holder.getByTestId("holder-logout").click();
+  await expect(holder).toHaveURL(/\/portal$/);
+  await holder.getByTestId("sign-in").click();
+  await expect(holder).toHaveURL(/\/login$/);
+  await holder.getByTestId("login-priya").click();
+  await expect(holder.getByTestId("sign-out")).toBeVisible();
+});
+
+test("hold look-up locks after 5 wrong tries", async ({ browser }) => {
+  const holder = await (await browser.newContext()).newPage();
+  await holder.goto("/portal");
+  await holder.locator("#ref").fill("H-99999");
+  for (let i = 0; i < 5; i++) {
+    await holder.locator("#last4").fill(String(1000 + i));
+    await holder.getByTestId("lookup").click();
+    await expect(holder.getByTestId("lookup-result")).toHaveText("We couldn't find a hold with those details.");
+    await holder.waitForTimeout(150);
+  }
+  await holder.getByTestId("lookup").click();
+  await expect(holder.getByTestId("lookup-result")).toContainText("Too many wrong tries");
 });
