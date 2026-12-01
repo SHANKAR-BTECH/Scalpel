@@ -64,6 +64,9 @@ export async function decideAction(_: Result | null, f: FormData) {
     checks: f.getAll("check").map(String), spot: spot ? rupeesToPaise(spot) : null, seconds: Number(str(f, "seconds")) || 0, code: str(f, "code"),
   }));
 }
+export async function approveCleanAction(_: Result | null, f: FormData) {
+  return run(async () => D.approveClean(await me(), str(f, "pids").split(",").filter(Boolean), str(f, "note")));
+}
 export async function proposeReleaseAction(_: Result | null, f: FormData) {
   return run(async () => D.proposeRelease(await me(), str(f, "hold"), str(f, "note")));
 }

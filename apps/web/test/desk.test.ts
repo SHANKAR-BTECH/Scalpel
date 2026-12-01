@@ -1003,3 +1003,40 @@ describe("Scalpel stops a blind spot after people catch it twice", () => {
     expect(learningView(d).lessons.find((l) => l.id === "salary")!.learned).toBe(true);
   });
 });
+
+describe("Vikram approves clean holds together", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("one random hold gets his full review first; then one note approves the group, each recorded on its own", async () => {
+    const { cleanGroup, approveClean } = await import("@/lib/server/desk");
+    const vik = userById("vikram")!;
+    const c = model().cases[0]!;
+    await runTrace(priya, c.id);
+    const rows = draftPlan(await desk(), c.id, (x) => x);
+    await sendPlan(priya, c.id, rows.filter((r) => r.must).map((r) => ({ account: r.account, verdict: "agree" as const, reason: "The payments match the draft" })));
+    let d = await desk();
+    const g = cleanGroup(d, vik.id);
+    expect(g.pids.length).toBeGreaterThanOrEqual(2);
+    expect(g.pids).toContain(g.spot);
+    // Nothing the brief flags, nothing the officer changed, no demo seed.
+    for (const pid of g.pids) {
+      expect(briefFor(d, pid)!.checks.every((k) => k.pass)).toBe(true);
+      expect(d.proposals.find((p) => p.pid === pid)!.seed ?? null).toBeNull();
+    }
+    await expect(approveClean(vik, g.pids, "Checked one in full")).rejects.toThrow(/in full first/);
+    const all = Object.fromEntries(["path", "amount", "income", "police"].map((k) => [k, { verdict: "agree" }]));
+    await reviewBrief(vik, g.spot!, all);
+    await expect(approveClean(vik, g.pids.slice(1), "Checked one in full")).rejects.toThrow(/changed/);
+    await expect(approveClean(vik, g.pids, "")).rejects.toThrow(/note/);
+    const res = await approveClean(vik, g.pids, "Checked one in full");
+    expect(res.message).toMatch(new RegExp(`Approved ${g.pids.length} clean holds`));
+    d = await desk();
+    for (const pid of g.pids) {
+      const p = d.proposals.find((x) => x.pid === pid)!;
+      expect(p.status).toBe("approved");
+      expect(p.decidedBy).toBe("vikram");
+      if (pid === g.spot) expect(p.review!.findings).toBeTruthy();
+      else expect(p.review!.batch).toEqual({ size: g.pids.length, spot: g.spot });
+    }
+    expect(cleanGroup(d, vik.id).spot).toBeNull();
+  });
+});

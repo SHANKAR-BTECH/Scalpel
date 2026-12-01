@@ -55,7 +55,7 @@ function issuesOf(d: Desk, account: string): { issues: string[]; owner: string |
   const rv = p?.review;
   if (p?.status === "approved" && rv) {
     if (rv.spot?.ok === false) { issues.push(`The supervisor's spot-check didn't match (typed ${Math.round((rv.spot.typed ?? 0) / 100)} vs ${Math.round(rv.spot.expected / 100)}) and the hold was approved anyway.`); owner = p.decidedBy ?? owner; }
-    if (rv.seconds < 20) { issues.push(`Approved after ${rv.seconds} s of review.`); owner = p.decidedBy ?? owner; }
+    if (rv.seconds < 20 && !rv.batch) { issues.push(`Approved after ${rv.seconds} s of review.`); owner = p.decidedBy ?? owner; }
   }
   const h = d.holdByAccount.get(account);
   if (h && h.clocks.some((c) => c.state === "EXPIRED")) { issues.push("A legal deadline on this hold has passed."); owner = owner ?? h.placedBy; }

@@ -46,7 +46,9 @@ export interface Proposal {
   order?: { kind: OrderKind; ref: string } | null; split?: SplitLine[];
   by: string; at: number; status: "pending" | "approved" | "rejected"; decidedBy?: string; decidedAt?: number; decisionNote?: string;
   review?: { checks: string[]; spot: { typed: number | null; expected: number; ok: boolean | null } | null; seconds: number; code: string | null;
-    findings?: Findings; revisedAfter?: number; against?: boolean; recordProblem?: boolean };
+    findings?: Findings; revisedAfter?: number; against?: boolean; recordProblem?: boolean;
+    /** Approved together with other clean holds, on his full review of one of them picked at random. */
+    batch?: { size: number; spot: string } };
   /** Set on the holds seeded at reset for the demo; the record says so. */
   seed?: Trap | null;
 }
@@ -489,7 +491,7 @@ export async function closeCase(u: User, caseId: string): Promise<ActionResult> 
 
 export interface ReviewInput { checks: string[]; spot: number | null; seconds: number; code: string }
 
-export async function decide(u: User, pid: string, approved: boolean, note: string, review: ReviewInput = { checks: [], spot: null, seconds: 0, code: "" }): Promise<ActionResult> {
+export async function decide(u: User, pid: string, approved: boolean, note: string, review: ReviewInput = { checks: [], spot: null, seconds: 0, code: "" }, batch: { size: number; spot: string } | null = null): Promise<ActionResult> {
   must(u.role === "supervisor", "Only the supervisor approves.");
   const s = await store();
   const now = await demoNow(s);
@@ -505,8 +507,15 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
   if (pre.kind === "HOLD") {
     // A hold is decided only on his own locked findings. Going against them needs a written reason Meera sees.
     const d0 = fold(chain, now);
-    const lf = d0.findings.get(pid);
-    must(lf && lf.by === u.id, "Save your review of Scalpel's brief first.");
+    if (batch) {
+      // Only approveClean calls with a batch: it has checked the group and his full review of the picked hold.
+      const hr = holdReview(d0, pid);
+      const rec = hr ? recordView(d0, pid, hr.path.map((x) => ({ from: x.fromId, kind: x.kind }))) : null;
+      rv = { checks: [], spot: null, seconds: Math.max(0, Math.min(36_000, Math.round(review.seconds))), code: null, recordProblem: rec ? recordProblem(rec) : null, batch };
+    }
+    const lf = batch ? null : d0.findings.get(pid);
+    if (!batch) must(lf && lf.by === u.id, "Save your review of Scalpel's brief first.");
+    if (lf) {
     if (!approved) {
       must((SEND_BACK_CODES as readonly string[]).includes(review.code), "Pick why you are sending it back.");
       must(review.code !== "Other" || note.trim().length >= 5, "Write a short note for 'Other'.");
@@ -520,6 +529,7 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
     const rec = hr ? recordView(d0, pid, hr.path.map((x) => ({ from: x.fromId, kind: x.kind }))) : null;
     rv = { checks: [...REVIEW_CHECKS], spot: null, seconds: Math.max(0, Math.min(36_000, Math.round(review.seconds))), code: approved ? null : review.code,
       findings: lf.findings as unknown as Json, revisedAfter: lf.revisedAfter, against, recordProblem: rec ? recordProblem(rec) : null };
+    }
   }
   const why = approved ? note : [review.code, note.trim()].filter(Boolean).join(": ");
   const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [{ at: now, actor: u.id, type: "DECIDE", caseId: pre.caseId, payload: { pid, approved, note: why, ...(rv ? { review: rv } : {}) } }];
@@ -1002,6 +1012,41 @@ export function briefFor(d: Desk, pid: string) {
   const dec = d.decisions.find((x) => x.pid === pid);
   const changed = Boolean(dec?.draft && (dec.draft.choice !== dec.choice || (dec.choice === "HOLD" && dec.draft.amount !== dec.amount)));
   return { rec, checks: vikramBrief(pid, rec, step && { from: step.from, to: step.to, amount: step.amount, id: step.id }, { issuer: hr.police.issuer, asked: hr.police.asked }, hr.impact.left, lessonsOf(d), changed) };
+}
+
+/** Holds the supervisor may approve together: Scalpel's brief flags nothing, the officer sent Scalpel's draft unchanged,
+ *  and it is not a demo seed (those are checked one by one). One of them, picked at random, gets his full review first. */
+export function cleanGroup(d: Desk, uid: string): { pids: string[]; spot: string | null } {
+  const pids = d.proposals.filter((p) => p.kind === "HOLD" && p.status === "pending" && p.by !== uid && !p.seed).filter((p) => {
+    const b = briefFor(d, p.pid);
+    const dec = d.decisions.find((x) => x.pid === p.pid);
+    return Boolean(b && b.checks.every((c) => c.pass && (!c.must || c.spot)) && dec?.draft && dec.draft.choice === dec.choice && dec.draft.amount === dec.amount);
+  }).map((p) => p.pid).sort();
+  if (pids.length < 2) return { pids: [], spot: null };
+  const k = parseInt(createHash("sha256").update(pids.join("|")).digest("hex").slice(0, 8), 16) % pids.length;
+  return { pids, spot: pids[k]! };
+}
+
+/** Approve the clean group with one note, once his full review of the picked hold found nothing wrong. Each hold is
+ *  still its own approval on the record, against his name, marked as approved in a group. */
+export async function approveClean(u: User, pids: string[], note: string): Promise<ActionResult> {
+  must(u.role === "supervisor", "Only the supervisor approves.");
+  const s = await store();
+  const d = fold(await s.chain(), await demoNow(s));
+  const g = cleanGroup(d, u.id);
+  must(g.spot, "There is no group of clean holds to approve together.");
+  must(pids.length === g.pids.length && [...pids].sort().every((p, i) => p === g.pids[i]), "The group changed since you opened it. Look at it again.");
+  const lf = d.findings.get(g.spot);
+  const spotName = holderName(model().accounts.get(d.proposals.find((p) => p.pid === g.spot)!.account)!.a);
+  must(lf && lf.by === u.id, `Review the hold Scalpel picked at random (${spotName}) in full first.`);
+  must(!findsProblem(lf.findings), `Your review of ${spotName} found a problem. Decide the holds one by one.`);
+  must(note.trim().length >= 5, "Write one short note for the group (Meera sees it).");
+  let n = 0;
+  for (const pid of g.pids) {
+    await decide(u, pid, true, note.trim(), { checks: [], spot: null, seconds: 0, code: "" }, pid === g.spot ? null : { size: g.pids.length, spot: g.spot });
+    n++;
+  }
+  return { message: `Approved ${n} clean holds. Each is on the record as your approval, with your full review of ${spotName}.` };
 }
 
 /** Vikram answers Scalpel's brief: Agree or Disagree on each flagged check and on the one passed check picked at

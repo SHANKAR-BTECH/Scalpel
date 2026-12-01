@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { Check, ChevronRight, TriangleAlert, X } from "lucide-react";
 import { ActForm } from "./ActForm";
-import { decideAction, signoffAction } from "@/app/actions";
+import { decideAction, signoffAction, approveCleanAction } from "@/app/actions";
 import { HoldReview, type SavedReview, type PriyaWork } from "./HoldReview";
 import type { AskAnswer } from "./AskScalpel";
 import type { HoldReview as Review } from "@/lib/server/review";
@@ -24,13 +24,33 @@ export interface ApprovalItem {
 
 const KIND: Record<ApprovalItem["kind"], string> = { HOLD: "Hold", RELEASE: "Release", RETURN: "Return to victims", OVERRULE: "Overrule" };
 
-export function ApprovalBoard({ items }: { items: ApprovalItem[] }) {
+export interface CleanGroup { pids: string[]; spot: string; spotName: string; state: "todo" | "ok" | "problem"; total: string; unopened: number }
+
+export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; clean?: CleanGroup | null }) {
   const [open, setOpen] = useState<string | null>(items[0]?.key ?? null);
+  const inGroup = new Set(clean?.pids ?? []);
   // When the chosen item is decided it leaves the list: move on to the next one.
   useEffect(() => { if (!items.some((i) => i.key === open)) setOpen(items[0]?.key ?? null); }, [items, open]);
   const cur = items.find((i) => i.key === open) ?? null;
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(320px,440px)_1fr]">
+      <div className="space-y-3">
+      {clean && (
+        <section className="card p-4 text-[13.5px]" data-testid="clean-group">
+          <h2 className="text-[16px]">Clean holds: {clean.pids.length}, {clean.total}</h2>
+          <p className="mt-1 muted">Scalpel&apos;s brief flags nothing on these, and the officer sent its draft unchanged{clean.unopened ? ` (${clean.unopened} without opening the row)` : ""}. You can approve them together once you have fully reviewed one Scalpel picked at random.</p>
+          {clean.state === "todo" && (
+            <button type="button" className="btn btn-sm mt-2" data-testid="clean-spot" onClick={() => setOpen(clean.spot)}>Review {clean.spotName} in full first</button>
+          )}
+          {clean.state === "problem" && <p className="mt-2 text-[var(--bad)]" data-testid="clean-problem">Your review of {clean.spotName} found a problem, so the group can&apos;t be trusted as a whole. Decide them one by one.</p>}
+          {clean.state === "ok" && (
+            <ActForm action={approveCleanAction} hidden={{ pids: clean.pids.join(",") }} label={`Approve all ${clean.pids.length}`} testid="clean-approve" pendingLabel="Approving…" className="mt-2 space-y-2">
+              <p className="text-[var(--good)]">Your review of {clean.spotName} found nothing wrong.</p>
+              <label className="block">One note for all of them (Meera sees it)<input className="input mt-1" name="note" data-testid="clean-note" placeholder="e.g. Checked one in full; briefs and drafts agree" /></label>
+            </ActForm>
+          )}
+        </section>
+      )}
       <ul className="space-y-2" data-testid="queue">
         {items.map((i) => {
           const on = i.key === open;
@@ -48,6 +68,7 @@ export function ApprovalBoard({ items }: { items: ApprovalItem[] }) {
                     {i.mine && <span className="chip chip-grey">Yours</span>}
                     {i.seed && <span className="chip chip-grey">Demo seed</span>}
                     {i.saved && <span className="chip chip-blue">Reviewed</span>}
+                    {i.pid && inGroup.has(i.pid) && <span className="chip chip-good" data-testid="clean-chip">{i.pid === clean?.spot ? "Clean · picked for full review" : "Clean"}</span>}
                   </span>
                 </span>
                 <ChevronRight size={16} className={`shrink-0 transition-transform duration-300 ${on ? "translate-x-0.5 text-[var(--accent)]" : "text-[var(--muted)]"}`} aria-hidden />
@@ -56,6 +77,7 @@ export function ApprovalBoard({ items }: { items: ApprovalItem[] }) {
           );
         })}
       </ul>
+      </div>
 
       <AnimatePresence mode="wait">
       {cur && (

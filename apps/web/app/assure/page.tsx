@@ -112,6 +112,7 @@ export default async function Assure() {
                       <td>{x.signoff ? (x.signoff.approved ? <span className="text-[var(--good)]">agreed</span> : <span className="text-[var(--bad)]">sent back: {x.signoff.note}</span>) : x.needsSignoff || x.pid ? <span className="muted">waiting</span> : <span className="muted">not needed</span>}{(() => {
                         const rv = x.pid ? d.proposals.find((q) => q.pid === x.pid)?.review : undefined;
                         if (!rv) return null;
+                        if (rv.batch) return <span className="block text-[12px] muted" data-testid="review-trace">approved in a group of {rv.batch.size} clean holds, on a full review of one picked at random</span>;
                         const fl = rv.findings ? `reviewed${rv.revisedAfter ? `, answers changed ${rv.revisedAfter}×` : ""}${rv.against ? ", AGAINST his own answers" : ""}` : `${rv.checks.length}/4 checks`;
                         return <span className={`block text-[12px] ${rv.seconds < 20 || rv.against ? "text-[var(--warn)]" : "muted"}`} data-testid="review-trace">{fl} · {rv.seconds < 60 ? `${rv.seconds} s` : `${Math.round(rv.seconds / 60)} min`}{rv.seconds < 20 ? " (very fast)" : ""}</span>;
                       })()}</td>

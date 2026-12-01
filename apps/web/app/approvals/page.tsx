@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/server/auth";
-import { desk, briefFor } from "@/lib/server/desk";
+import { desk, briefFor, cleanGroup } from "@/lib/server/desk";
 import { answersFor } from "@/lib/server/ask";
 import { learningView, lessonsOf, LEARN_AFTER } from "@/lib/server/coworker";
 import { LearningPanel } from "@/components/LearningPanel";
@@ -71,12 +71,21 @@ export default async function Approvals() {
       };
     }),
   ];
+  const g = cleanGroup(d, u.id);
+  const nameOf = (pid: string) => holderName(m.accounts.get(d.proposals.find((p) => p.pid === pid)!.account)!.a);
+  const spotLf = g.spot ? d.findings.get(g.spot) : undefined;
+  const clean = g.spot ? {
+    pids: g.pids, spot: g.spot, spotName: nameOf(g.spot),
+    state: !spotLf || spotLf.by !== u.id ? "todo" as const : findsProblem(spotLf.findings) ? "problem" as const : "ok" as const,
+    total: inr(g.pids.reduce((t, pid) => t + d.proposals.find((p) => p.pid === pid)!.amount, 0)),
+    unopened: g.pids.filter((pid) => decOf(pid)?.reviewed === "unopened").length,
+  } : null;
   return (
     <div>
       <h1>{items.length ? `${items.length} waiting for you` : "Nothing waiting"}</h1>
       <p className="mt-1 max-w-[760px] muted">Nothing is held or released until you approve it, and you can never approve your own proposal. Scalpel prepares a brief on each hold: four checks, each with its key fact. Answer the ones it flags and the one it picked at random, then decide.</p>
       <div className="mt-4"><LearningPanel view={learningView(d)} compact /></div>
-      <div className="mt-5" data-testid="pending-list">{items.length > 0 ? <ApprovalBoard items={items} /> : <p className="sheet p-4 text-[14px] muted">When the officer proposes a hold or overrules the AI, it lands here.</p>}</div>
+      <div className="mt-5" data-testid="pending-list">{items.length > 0 ? <ApprovalBoard items={items} clean={clean} /> : <p className="sheet p-4 text-[14px] muted">When the officer proposes a hold or overrules the AI, it lands here.</p>}</div>
       {done.length > 0 && (
         <section className="mt-10 max-w-[760px]">
           <h2>Recently decided</h2>
