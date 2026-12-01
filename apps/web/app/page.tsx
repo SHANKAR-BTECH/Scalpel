@@ -1,10 +1,17 @@
 import Link from "next/link";
 import { headline, model, W } from "@/lib/server/world";
+import { desk } from "@/lib/server/desk";
+import { inr } from "@/lib/format";
 import { CountUp } from "@/components/CountUp";
 
-export default function Home() {
+export default async function Home() {
   const h = headline();
   const m = model();
+  const d = await desk();
+  // Live from the record: every hold placed, and what freezing exactly as the police asked would have frozen there.
+  const placed = d.holds.map((r) => ({ held: r.hold.amount, v: m.accounts.get(r.hold.account)! }));
+  const held = placed.reduce((t, x) => t + x.held, 0);
+  const spared = placed.reduce((t, x) => t + Math.max(0, (x.v.request.asksWholeAccount ? x.v.balance : Math.min(x.v.balance, x.v.request.amountRequested ?? 0)) - x.held), 0);
   const rig = W.rigs.reduce((a, b) => (b.sims.length > a.sims.length ? b : a));
   const { reported, catchable } = h;
   return (
@@ -28,7 +35,12 @@ export default function Home() {
             <div><dt className="label">Victims reported</dt><dd className="money text-[30px]"><CountUp value={reported} format="inrShort" /></dd></div>
             <div><dt className="label">Still in accounts</dt><dd className="money text-[30px]"><CountUp value={catchable} format="inrShort" /></dd></div>
           </dl>
-          <p className="mt-4 border-t border-[var(--line)] pt-3 text-[13.5px]">One SIM box with {rig.sims.length} SIMs made the calls behind {m.casesOfRig.get(rig.id)?.length ?? 0} separate cases.</p>
+          <div className="mt-4 grid grid-cols-2 gap-4 border-t border-[var(--line)] pt-3" data-testid="live-headline">
+            <div><p className="label">Victims&apos; money held</p><p className="money text-[22px]" data-testid="live-held">{inr(held)}</p></div>
+            <div><p className="label">Innocent money not frozen</p><p className="money text-[22px] text-[var(--good)]" data-testid="live-spared">{inr(spared)}</p></div>
+            <p className="col-span-2 text-[12.5px] muted">From the record, on the {placed.length} {placed.length === 1 ? "hold" : "holds"} placed so far: the second figure is what freezing exactly as the police asked would have frozen, minus what was held.</p>
+          </div>
+          <p className="mt-3 border-t border-[var(--line)] pt-3 text-[13.5px]">One SIM box with {rig.sims.length} SIMs made the calls behind {m.casesOfRig.get(rig.id)?.length ?? 0} separate cases.</p>
         </div>
       </section>
       <section className="mt-10">
