@@ -83,7 +83,7 @@ export default async function Approvals() {
   return (
     <div>
       <h1>{items.length ? `${items.length} waiting for you` : "Nothing waiting"}</h1>
-      <p className="mt-1 max-w-[760px] muted">Nothing is held or released until you approve it, and you can never approve your own proposal. Scalpel prepares a brief on each hold: four checks, each with its key fact. Answer the ones it flags and the one it picked at random, then decide.</p>
+      <p className="mt-1 max-w-[760px] muted">Nothing is held until you approve it. Answer the checks Scalpel flags on each brief, then decide.</p>
       <div className="mt-4"><LearningPanel view={learningView(d)} compact /></div>
       <div className="mt-5" data-testid="pending-list">{items.length > 0 ? <ApprovalBoard items={items} clean={clean} /> : <p className="sheet p-4 text-[14px] muted">When the officer proposes a hold or overrules the AI, it lands here.</p>}</div>
       {done.length > 0 && (

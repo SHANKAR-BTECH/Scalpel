@@ -175,7 +175,6 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
                 );
               })}
             </ul>
-            {c.shownCallers.some((s) => !s.spoofed) && <p className="mt-3 text-[12.5px] muted" data-testid="own-numbers">{c.shownCallers.filter((s) => !s.spoofed).length} other numbers victims saw were the real SIMs that made the calls (inside the phones above): nothing fake about them.</p>}
             {c.shownCallers.filter((s) => s.spoofed).map((s) => <CallerCheck key={s.msisdn} msisdn={s.msisdn} calls={s.calls} spoofed={s.spoofed} isProtected={s.protected} owner={s.owner} />)}
             {linked.length > 0 && <p className="mt-3 text-[13px]">The same phone or line is behind {linked.map((l, i) => <span key={l}>{i > 0 && ", "}<Link className="link" href={`/case/${l}`}>{l}</Link></span>)}.</p>}
           </div>

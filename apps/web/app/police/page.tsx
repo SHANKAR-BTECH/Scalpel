@@ -31,11 +31,7 @@ export default async function Police() {
     <div>
       <p className="label">Cyber Police (demo) · {u.title}</p>
       <h1 className="mt-1">Money held on police requests</h1>
-      <p className="mt-2 max-w-[820px] text-[13.5px] muted">
-        For each hold, the investigating officer decides: order the money back to the victims, or keep the hold and say why.
-        A refund needs the SP&apos;s approval (MHA SOP Para 11). Below {inr(POLICE_RESTORE_BELOW)} a police restoration order is enough;
-        from {inr(POLICE_RESTORE_BELOW)} up the officer quotes the court&apos;s order. The bank then carries it out and checks it.
-      </p>
+      <p className="mt-2 max-w-[820px] text-[13.5px] muted">For each hold: order the money back to the victims, or keep it and say why. Refunds need the SP&apos;s approval.</p>
 
       <section className="card board mt-5" data-testid="sp-queue">
         <div className="border-b border-[var(--line-strong)] px-4 py-3"><h2>{count(pending.length, "refund orders")} waiting for the SP</h2></div>

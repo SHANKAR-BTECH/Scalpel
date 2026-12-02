@@ -48,7 +48,7 @@ export default async function Mules() {
   return (
     <div>
       <h1>{count(rows.length, "accounts")} that look rented out to pass scam money</h1>
-      <p className="mt-1 max-w-[860px] muted">The mule-score model gives every account on a trail a score from 0 to 100 using 17 clues. These are the ones above 50, across every case. Pick one to see who sent it money and where the money went next.</p>
+      <p className="mt-1 max-w-[860px] muted">Accounts that score above 50/100 on the mule-score model, across every case.</p>
       <div className="card stats mt-4">
         <div className="stat"><p className="label">Likely mule accounts</p><p className="money text-[24px]"><CountUp value={rows.length} /></p></div>
         <div className="stat"><p className="label">Victims&apos; money that passed through them</p><p className="money text-[24px]"><CountUp value={through} format="inrShort" /></p></div>

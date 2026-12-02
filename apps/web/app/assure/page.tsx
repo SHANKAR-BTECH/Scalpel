@@ -48,7 +48,7 @@ export default async function Assure() {
 
       <section className="mt-6 card p-4" data-testid="proof-list">
         <h2>The proof, case by case</h2>
-        <p className="mt-1 text-[13.5px] muted">What the team did against freezing exactly as the police asked, harm counted both ways. Re-check a sample of lines and sign each case off.</p>
+        <p className="mt-1 text-[13.5px] muted">Re-check a sample of lines and sign each case off.</p>
         <ul className="mt-3 grid gap-2 sm:grid-cols-2">
           {m.cases.map((c) => {
             // Counted the same way as the proof page: an account decided under another case counts there, not here.
@@ -120,7 +120,7 @@ export default async function Assure() {
       <section className="mt-6 card p-4" data-testid="ledger">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2>Person and AI: every decision</h2>
-          <p className="text-[13px] muted">{count(d.decisions.length, "decisions")} · <span data-testid="agreed-opened">{d.decisions.filter((x) => withAi(x) && x.reviewed !== "unopened").length} agreed after looking</span> · <span data-testid="as-drafted">{d.decisions.filter((x) => withAi(x) && x.reviewed === "unopened").length} sent as drafted without opening</span> · <span data-testid="overruled">{d.decisions.filter((x) => !withAi(x)).length} changed the draft</span> · <span data-testid="changed-after-ai">{d.decisions.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>
+          {d.decisions.length > 0 && <p className="text-[13px] muted">{count(d.decisions.length, "decisions")} · <span data-testid="agreed-opened">{d.decisions.filter((x) => withAi(x) && x.reviewed !== "unopened").length} agreed after looking</span> · <span data-testid="as-drafted">{d.decisions.filter((x) => withAi(x) && x.reviewed === "unopened").length} sent as drafted without opening</span> · <span data-testid="overruled">{d.decisions.filter((x) => !withAi(x)).length} changed the draft</span> · <span data-testid="changed-after-ai">{d.decisions.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>}
         </div>
         {d.decisions.length === 0 ? <p className="mt-2 text-[13.5px] muted">No decisions yet. They appear here as the fraud officer works cases.</p> : (
           <>
@@ -165,6 +165,7 @@ export default async function Assure() {
         const cc = catchesOf(d);
         const pWrong = cc.officer.wrong, pCaught = cc.officer.caught, vWrong = cc.supervisor.wrong, vCaught = cc.supervisor.caught;
         const wrong = pWrong + vWrong, caught = pCaught + vCaught;
+        if (!decs.length && !wrong) return null;
         return (
           <section className="mt-6 card p-4" data-testid="coworker-card">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -177,7 +178,7 @@ export default async function Assure() {
               <div><dt className="label">Officer: plans with a draft mistake caught</dt><dd className={`money text-[20px] ${pWrong > pCaught ? "text-[var(--bad)]" : ""}`} data-testid="cw-p-caught">{pCaught} of {pWrong}</dd></div>
               <div><dt className="label">Supervisor: brief mistakes caught</dt><dd className={`money text-[20px] ${vWrong > vCaught ? "text-[var(--bad)]" : ""}`} data-testid="cw-v-caught">{vCaught} of {vWrong}</dd></div>
             </dl>
-            <p className="mt-2 text-[12px] muted">Scalpel has two known blind spots, listed on the admin page: it reads salary credits as a sign of an innocent account or an ordinary transfer, and it checks a police request&apos;s signature, not the state&apos;s court rule. Each is dropped once people have caught it twice (below). A mistake counts as caught when the person changed the draft (officer: once per plan, however many rows) or disagreed with that check (supervisor). The learning panel below counts the same catches.</p>
+            <p className="mt-2 text-[12px] muted">A mistake counts as caught when the officer changed the draft (once per plan) or the supervisor disagreed with that check.</p>
           </section>
         );
       })()}
@@ -192,6 +193,7 @@ export default async function Assure() {
         const against = rv.filter((p) => p.review!.against).length;
         const revised = rv.reduce((n, p) => n + (p.review!.revisedAfter ?? 0), 0);
         const seeds = d.proposals.filter((p) => p.seed);
+        if (!rv.length && !seeds.length) return null;
         return (
           <section className="mt-6 card p-4" data-testid="scorecard">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -207,7 +209,7 @@ export default async function Assure() {
             {rv.filter((p) => p.review!.against).map((p) => (
               <p key={p.pid} className="mt-2 text-[13px]" data-testid="sc-against-row"><span className="mono">{p.pid}</span> · {holderName(m.accounts.get(p.account)!.a)}: {p.status === "approved" ? "approved" : "sent back"} against his own answers. His reason: &ldquo;{p.decisionNote}&rdquo;</p>
             ))}
-            <p className="mt-2 text-[12px] muted">&ldquo;Problem&rdquo; is what the record shows on the money path, the amount, the carve-out and the police request, worked out by the rules engine after the decision. Demo-seed holds are marked in the record.</p>
+            <p className="mt-2 text-[12px] muted">&ldquo;Problem&rdquo; is what the record shows after the decision.</p>
           </section>
         );
       })()}
@@ -303,7 +305,7 @@ export default async function Assure() {
           <p className="mt-1 text-[13.5px] muted">Every action is written with a fingerprint (SHA-256) of the one before it. Changing any old record breaks every fingerprint after it.</p>
           <p className={`mt-3 chip ${chainOk.ok ? "chip-good" : "chip-bad"}`}>{chainOk.ok ? `All ${d.chain.length} records intact` : `Broken at record ${chainOk.brokenAt}: ${chainOk.reason}`}</p>
           <ActForm action={tamperAction} label="Run a tamper test" variant="ghost" size="sm" testid="tamper-test" className="mt-3" />
-          <p className="mt-1 text-[12px] muted">Quietly changes one old record in a copy and checks whether the fingerprints catch it. The real record is not touched.</p>
+          <p className="mt-1 text-[12px] muted">Changes one old record in a copy and checks that the fingerprints catch it.</p>
           {d.chain.length > 0 && <p className="mt-2 break-all mono text-[11.5px] muted">Latest fingerprint {d.chain.at(-1)!.hash}</p>}
         </div>
         <div className="card p-4">
@@ -317,7 +319,7 @@ export default async function Assure() {
       <section className="mt-6 grid gap-4 lg:grid-cols-[1fr_1fr]">
         <div className="card p-4">
           <h2>Evidence files</h2>
-          <p className="mt-1 text-[13.5px] muted">One file per case: every record about it, its fingerprints, and a certificate form (BSA s.63). Anyone can check it on the public Verify page.</p>
+          <p className="mt-1 text-[13.5px] muted">Every record for one case, with its fingerprints. Anyone can check it on the Verify page.</p>
           {cases.length === 0 && <p className="mt-3 text-[13.5px] muted">No case has any action yet.</p>}
           <ul className="mt-3 divide-y divide-[var(--line)]" data-testid="evidence-list">
             {cases.map(({ c, n }) => (
@@ -331,7 +333,7 @@ export default async function Assure() {
         </div>
         <div className="card p-4">
           <h2>Who carries the holds</h2>
-          <p className="mt-1 text-[13.5px] muted">Held against the victims&apos; money in each group&apos;s accounts. Above 1.00× would mean innocent money is caught.</p>
+          <p className="mt-1 text-[13.5px] muted">Above 1.00× would mean innocent money is caught.</p>
           <table className="table mt-2">
             <thead><tr><th>Group</th><th>Accounts</th><th>Held</th><th>Ratio</th></tr></thead>
             <tbody>

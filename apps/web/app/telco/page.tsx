@@ -29,7 +29,7 @@ export default async function Telco() {
   return (
     <div>
       <h1>Alerts from Telco-A&apos;s AI</h1>
-      <p className="mt-1 max-w-[780px] muted">The AI watches network counters and flags handsets and numbers that look like fraud. Open one: Telco-A's checks run on it, you see who gets hurt and what the AI suggests, and you decide. Big steps need a second analyst's sign-off. Your report goes to DoT, which rates the risk for banks; call records go only to police.</p>
+      <p className="mt-1 max-w-[780px] muted">Telco-A's AI flags handsets and numbers that look like fraud. Open one to check it and decide. Big steps are signed off by Ravi Menon, the shift lead, on his own login.</p>
 
       {(() => {
         // Calls another analyst asked this person to sign: first thing on their page.
@@ -132,7 +132,7 @@ export default async function Telco() {
       <section className="mt-7 grid gap-5 lg:grid-cols-2">
         <div className="card p-4">
           <h2>Block a number the victim saw?</h2>
-          <p className="mt-1 text-[13.5px] muted">Banks often ask for this. These numbers were faked by the callers and belong to other people, so the block is refused with the reason.</p>
+          <p className="mt-1 text-[13.5px] muted">These numbers were faked by the callers and belong to other people, so blocks are refused.</p>
           <ul className="mt-3 space-y-3" data-testid="spoofed">
             {shown.map((n) => {
               const t = phoneTarget("MSISDN", n, d.now, d.checks);
@@ -149,7 +149,7 @@ export default async function Telco() {
         </div>
         <div className="card p-4">
           <h2>SIM-swap check</h2>
-          <p className="mt-1 text-[13.5px] muted">Asks the network when a number&apos;s SIM card was last changed (CAMARA SIM Swap API, simulated here). A swap in the last 3 days is a warning sign.</p>
+          <p className="mt-1 text-[13.5px] muted">When the SIM was last changed. A swap in the last 3 days is a warning sign.</p>
           <ActForm action={simCheckAction} label="Check" variant="phone" className="mt-3 flex flex-wrap gap-2" testid="sim-check">
             <input name="msisdn" required defaultValue={W.soloSims[0]?.msisdn} className="input mono w-[220px]" aria-label="Phone number" />
           </ActForm>

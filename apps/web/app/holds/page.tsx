@@ -32,7 +32,7 @@ export default async function Holds() {
         <span className={`chip ${overdue ? "chip-bad" : "chip-good"}`} data-testid="overdue">{overdue} overdue</span>
         <span className={`chip ${soon ? "chip-warn" : "chip-grey"}`}>{soon} due soon</span>
         </div>
-      <p className="mt-2 max-w-[820px] text-[13px] muted">Police holds follow the MHA SOP: the bank sends the holder&apos;s explanation to the police within 7 days, the police officer decides within 15, and the bank reviews at 90 days (a review, not an automatic release).</p>
+      <p className="mt-2 max-w-[820px] text-[13px] muted">Send the holder&apos;s explanation to the police within 7 days. The bank reviews each hold at 90 days.</p>
       <div>
       </div>
       {rows.length === 0 && <p className="mt-6 sheet p-5 muted">No holds yet. The officer decides them on a case with the AI; the supervisor approves.</p>}

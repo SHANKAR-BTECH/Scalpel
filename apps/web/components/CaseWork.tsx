@@ -68,13 +68,12 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone }:
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="max-w-[640px]">
             <h2>Trace the money with Scalpel</h2>
-            <p className="mt-1 text-[14px] muted">Scalpel follows every victim&apos;s payment through the accounts, draws the network, and drafts a call for each account with the payments behind it. You review the rows it flags, change what you disagree with, and send the plan.</p>
+            <p className="mt-1 text-[14px] muted">Scalpel traces the money and drafts a call for each account. Review the rows it flags, then send the plan.</p>
           </div>
           {canDecide ? (
             <ActForm action={runTraceAction} hidden={{ case: caseId }} label="Trace it" testid="trace-it" pendingLabel="Tracing…" />
           ) : <span className="chip chip-grey">The fraud officer works this case</span>}
         </div>
-        <p className="mt-3 text-[13px] muted">Prefer to check by hand first? <Link className="link" href={`/case/${caseId}/work`}>Follow the money yourself</Link>; Scalpel then drafts only for the accounts your trail reaches.</p>
       </section>
     );
   }

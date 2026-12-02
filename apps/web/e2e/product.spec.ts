@@ -573,7 +573,7 @@ test("ABUSE-1: real papers tempt a clear; Imran cites the reports, answers his o
   await expect(imran.getByTestId("telco-decide-result")).toContainText("Sent to Ravi");
   // Still waiting: a second try is refused.
   await imran.goto("/telco/ABUSE-1");
-  await expect(imran.getByTestId("pending-signoff")).toContainText("Waiting for a second analyst");
+  await expect(imran.getByTestId("pending-signoff")).toContainText("Waiting for Ravi Menon");
   await expect(imran.getByTestId("signoff-sign")).toHaveCount(0);
   await raviSigns(browser, "ABUSE-1");
   await imran.goto("/telco/ABUSE-1?more=1");
@@ -901,7 +901,11 @@ test("Vikram reviews one clean hold in full, then approves the clean group with 
   await vikram.goto("/approvals");
   await expect(vikram.getByTestId("clean-group")).toBeVisible({ timeout: 12_000 });
   await expect(vikram.getByTestId("clean-approve")).toHaveCount(0);
+  // The detail panel slides from the first hold to the picked one: wait for it before reading the brief.
+  const spotName = ((await vikram.getByTestId("clean-spot").textContent()) ?? "").trim().replace(/^Review (.+) in full first$/i, "$1");
   await vikram.getByTestId("clean-spot").click();
+  await expect(vikram.getByTestId("detail")).toHaveCount(1);
+  await expect(vikram.getByTestId("detail")).toContainText(spotName);
   await answerBrief(vikram);
   await vikram.getByTestId("clean-note").fill("Checked one in full; briefs and drafts agree");
   await vikram.getByTestId("clean-approve").click();

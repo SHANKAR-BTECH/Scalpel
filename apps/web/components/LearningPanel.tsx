@@ -22,7 +22,7 @@ export function LearningPanel({ view, compact = false }: { view: ReturnType<type
       {view.kinds.length > 0 && (
         <p className="mt-2 text-[12.5px] muted" data-testid="overrule-rates">People changed {view.kinds.map((k) => `${k.overruled} of ${k.drafts} ${DRAFT[k.choice]}`).join(", ")}.</p>
       )}
-      <p className="mt-1 text-[11.5px] muted">Rule-based: after {LEARN_AFTER} catches of the same mistake, Scalpel stops making it. Nothing is retrained; the change is written on the admin page.</p>
+      <p className="mt-1 text-[11.5px] muted">After {LEARN_AFTER} catches of the same mistake, Scalpel stops making it.</p>
     </section>
   );
 }

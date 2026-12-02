@@ -24,7 +24,7 @@ export default async function Home() {
         <div>
           <p className="label">Bharat Demo Bank · Telco-A</p>
           <h1 className="display mt-3">Hold the scam money,<br /><span className="text-[#9a9a9a]">not the account.</span><br />Block the scam phone,<br /><span className="text-[#9a9a9a]">not the number.</span></h1>
-          <p className="mt-4 max-w-[560px] text-[16.5px] muted">Scalpel follows money from the victim through every mule account, and the calls back to the phone that made them. It suggests the smallest lawful action, a second person approves it, and every step is written into a record nobody can quietly change.</p>
+          <p className="mt-4 max-w-[560px] text-[16.5px] muted">Scalpel traces the victims' money and the scam calls, holds only what was stolen, and records every step.</p>
           <div className="mt-6 flex flex-wrap gap-2">
             <Link href="/login" className="btn btn-primary">Sign in to the demo</Link>
             <Link href="/portal" className="btn btn-ghost">My money is on hold</Link>
@@ -43,7 +43,7 @@ export default async function Home() {
           <div className="mt-4 grid grid-cols-2 gap-4 border-t border-[var(--line)] pt-3" data-testid="live-headline">
             <div><p className="label">Victims&apos; money held</p><p className="money text-[22px]" data-testid="live-held">{inr(held)}</p></div>
             <div><p className="label" title="Money the police asked to freeze that the trace does not link to a victim">Not frozen: no victim link traced</p><p className="money text-[22px] text-[var(--good)]" data-testid="live-spared">{inr(spared)}</p></div>
-            <p className="col-span-2 text-[12.5px] muted">{placed.length === 0 ? "No hold placed yet: both figures fill in from the record as holds are approved." : `From the record, on the ${placed.length} ${placed.length === 1 ? "hold" : "holds"} placed so far: the second figure is what freezing exactly as the police asked would have frozen, minus what was held.`}</p>
+            <p className="col-span-2 text-[12.5px] muted">{placed.length === 0 ? "No hold placed yet." : `On the ${placed.length} ${placed.length === 1 ? "hold" : "holds"} placed so far, compared with freezing exactly what the police asked.`}</p>
           </div>
           <p className="mt-3 border-t border-[var(--line)] pt-3 text-[13.5px]">One SIM box with {rig.sims.length} SIMs made the calls behind {m.casesOfRig.get(rig.id)?.length ?? 0} separate cases.</p>
         </div>
@@ -52,9 +52,9 @@ export default async function Home() {
         <h2>How a case moves</h2>
         <ol className="steps mt-4">
           {[
-            ["Follow", "Police requests and complaints arrive at the bank. Scalpel joins complaints that share accounts or phones into one case, traces where the money went, and draws the network. Telco-A traces the calls back to the handset."],
-            ["Decide", "Scalpel drafts a call for every account: how much to hold, why, and the payments that prove it. The officer checks the rows it is unsure of, changes what is wrong, and owns the plan. A supervisor answers Scalpel's brief and approves."],
-            ["Close", "The holder is told and can explain online, deadlines are tracked, and the money goes back to the victims on an order. Compliance signs the case closed, and anyone can verify the evidence file."],
+            ["Follow", "Complaints that share accounts or phones become one case. Scalpel traces the money; Telco-A traces the calls."],
+            ["Decide", "Scalpel drafts a hold for each account with the payments behind it. The officer reviews it; a supervisor approves."],
+            ["Close", "The holder can explain online, the police order the money back to the victims, and compliance closes the case."],
           ].map(([t, d]) => (
             <li key={t} className="step"><h3>{t}</h3><p className="mt-1 text-[14px] muted">{d}</p></li>
           ))}

@@ -93,7 +93,7 @@ export function AlertDesk(p: AlertDeskProps) {
 
       {p.pending ? (
         <div id="signoff" className="mt-4 rounded-xl border border-[var(--line)] p-3" data-testid="pending-signoff">
-          <p className="font-semibold">Waiting for a second analyst: {p.pending.action}</p>
+          <p className="font-semibold">Waiting for Ravi Menon (shift lead) to sign: {p.pending.action}</p>
           <p className="mt-0.5 text-[12.5px] muted">Asked by {p.pending.by}, {p.pending.at}. Nothing changes on the network until it is signed.</p>
           <ul className="mt-1.5 list-disc pl-5 text-[13px]">{p.pending.why.map((w) => <li key={w}>{w}</li>)}</ul>
           {!p.pending.mine && (
@@ -110,7 +110,7 @@ export function AlertDesk(p: AlertDeskProps) {
           )}
         </div>
       ) : p.checks && (
-        <ActForm action={telcoDecideAction} hidden={{ alert: p.alert }} label={needsSecond ? "Ask a second analyst to sign" : "Record decision"} variant="phone" testid="desk-decide" className="mt-4 space-y-3" disabled={!ready}>
+        <ActForm action={telcoDecideAction} hidden={{ alert: p.alert }} label={needsSecond ? "Ask Ravi (shift lead) to sign" : "Record decision"} variant="phone" testid="desk-decide" className="mt-4 space-y-3" disabled={!ready}>
           <p className="label">4 · Decide</p>
           {p.sentBack && <p className="rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13px] text-[var(--warn)]">{p.sentBack.by} sent {p.sentBack.mine ? "your" : `${p.sentBack.to}'s`} last call back: &ldquo;{p.sentBack.note}&rdquo;</p>}
           <fieldset className="grid gap-1.5 sm:grid-cols-2">
@@ -145,7 +145,7 @@ export function AlertDesk(p: AlertDeskProps) {
             <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" name="report" defaultChecked className="mt-0.5" data-testid="desk-report" />
               <span>Report the linked phones to DoT ({p.linked.join(", ")}). The report states only what your trace shows.</span></label>
           )}
-          {needsSecond && <p className="text-[12.5px]" data-testid="desk-second">A second analyst signs this on their own login, because {[h?.high && "it is high impact", h?.second && "it cuts off genuine lines", against.length > 0 && "you overrule a red check"].filter(Boolean).join(" and ")}.</p>}
+          {needsSecond && <p className="text-[12.5px]" data-testid="desk-second">Ravi Menon, the shift lead, signs this on his own login, because {[h?.high && "it is high impact", h?.second && "it cuts off genuine lines", against.length > 0 && "you overrule a red check"].filter(Boolean).join(" and ")}.</p>}
           {!ready && <p className="text-[12.5px] text-[var(--warn)]" data-testid="desk-why-not">{blockers[0] ?? "Checking…"}</p>}
         </ActForm>
       )}

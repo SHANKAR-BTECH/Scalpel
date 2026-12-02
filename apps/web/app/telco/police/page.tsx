@@ -15,7 +15,7 @@ export default async function PoliceRequests() {
   return (
     <div>
       <h1>Police requests for call records</h1>
-      <p className="mt-1 max-w-[780px] muted">Check who really sent each one before anything leaves Telco-A: the officer in the directory, a call back on the directory number, every number, and the dates. Then release what was asked, release less, or refuse. Records go to the officer only, never to a bank.</p>
+      <p className="mt-1 max-w-[780px] muted">Check who sent each request, then release, release less, or refuse. Records go to the officer only, never to a bank.</p>
       <section className="card board mt-5" data-testid="lea-list">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line-strong)] px-4 py-3">
           <h2>{open.length} to answer</h2>

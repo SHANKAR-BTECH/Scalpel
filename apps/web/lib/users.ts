@@ -13,7 +13,7 @@ export const USERS: User[] = [
   { id: "imran", name: "Imran Shaikh", role: "telco", org: "Telco-A", title: "Telecom fraud analyst", home: "/telco",
     can: ["Finds the phone behind many cases (SIM boxes, shared handsets)", "Blocks handsets, SIMs and routes", "Refuses to block spoofed or protected numbers"] },
   { id: "ravi", name: "Ravi Menon", role: "telco", org: "Telco-A", title: "Shift lead, Telco-A fraud desk", home: "/telco",
-    can: ["Signs off high-impact steps and overruled red checks, on his own login", "Sends a call back with a reason"] },
+    can: ["Imran's shift lead: the second person on big steps (blocking a gateway, barring a handset with many SIMs) and on any red check Imran overrules", "Signs on his own login, or sends the call back with a reason"] },
   { id: "io", name: "Sunil Pandey", role: "police", org: "Cyber Police (demo)", title: "Investigating officer, Cyber Crime PS", home: "/police",
     can: ["Sees the holds placed on police requests and the holders' explanations", "Orders held money back to victims, or keeps the hold with reasons"] },
   { id: "sp", name: "Anjali Mehta", role: "sp", org: "Cyber Police (demo)", title: "Superintendent of Police, Cyber", home: "/police",
