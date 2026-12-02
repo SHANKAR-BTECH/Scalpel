@@ -34,7 +34,19 @@ export function victimStatus(user: User, d: Desk) {
     || d.police.some((o) => o.kind === "REFUND" && ["pending", "approved"].includes(o.status) && mineHeld.has(o.holdId));
   const current = returned > 0 ? 4 : ordered ? 3 : held > 0 ? 2 : d.trails.has(c.id) ? 1 : 0;
   const v = m.victimById.get(cp.victim)!;
+  // The holds that contain her money (never whose account, never its reference: those belong to the holder).
+  const trail = d.trails.get(c.id);
+  const placed = (h: (typeof rows)[number]) => h.hold.events[0]?.at ?? 0;
+  const holds = rows.map((h) => ({ id: h.hold.id, mine: mine(h.hold.account, h.hold.amount), at: placed(h), state: h.returned ? "Sent back to you" : h.hold.state === "ACTIVE" ? "On hold" : "Released" }))
+    .filter((h) => h.mine > 0).sort((a, b) => a.at - b.at);
+  const timeline = [
+    { at: cp.reportedAt, text: "You filed the complaint." },
+    ...(trail ? [{ at: trail.at, text: "The bank traced where your money went." }] : []),
+    ...holds.map((h, i) => ({ at: h.at, text: `Hold ${i + 1} placed on an account that holds part of your money.` })),
+    ...rows.filter((h) => h.returned && (h.returned.split.find((l) => l.victim === cp.victim)?.amount ?? 0) > 0).map((h) => ({ at: h.returned!.at, text: "Money was sent back to your account." })),
+  ].sort((a, b) => a.at - b.at);
   return {
+    tracedYet: Boolean(trail), holds, timeline,
     complaint: cp.id, ack: cp.ack, name: v.name, reportedAt: cp.reportedAt, asOf: d.now, scamType: cp.scamType,
     lost: lossOf(cp.id), traced, held, returned, current, next: NEXT[current]!, closed: d.closed.has(c.id),
   };

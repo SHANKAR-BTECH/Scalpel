@@ -1,5 +1,5 @@
 "use client";
-/** Live updates: asks the server every 4 seconds whether anything changed; if so, redraws the page and rings the bell. */
+/** Live updates: asks the server about once a second whether anything changed; if so, redraws the page and rings the bell. */
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -16,6 +16,13 @@ export function LiveBell({ signedIn }: { signedIn: boolean }) {
   const [toast, setToast] = useState<Note | null>(null);
   const version = useRef<string | null>(null);
   const seen = useRef<number>(-1);
+  const busy = useRef(0);
+  useEffect(() => {
+    // Someone mid-click or mid-typing isn't redrawn under their hands: the refresh waits until they pause (about 2 s).
+    const mark = () => { busy.current = Date.now(); };
+    for (const ev of ["pointerdown", "keydown", "input", "change"]) window.addEventListener(ev, mark, true);
+    return () => { for (const ev of ["pointerdown", "keydown", "input", "change"]) window.removeEventListener(ev, mark, true); };
+  }, []);
   useEffect(() => {
     let alive = true;
     const tick = async () => {
@@ -27,12 +34,15 @@ export function LiveBell({ signedIn }: { signedIn: boolean }) {
         const top = j.notes[0]?.id ?? 0;
         if (seen.current >= 0 && top > seen.current && j.notes[0] && !j.notes[0].read) setToast(j.notes[0]);
         seen.current = top;
-        if (version.current !== null && version.current !== j.version) router.refresh();
+        if (version.current !== null && version.current !== j.version) {
+          if (Date.now() - busy.current < 2000) return; // try again next tick
+          router.refresh();
+        }
         version.current = j.version;
       } catch { /* offline: try again next tick */ }
     };
     tick();
-    const t = setInterval(tick, 4000);
+    const t = setInterval(tick, 1000);
     return () => { alive = false; clearInterval(t); };
   }, [router]);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); } }, [toast]);

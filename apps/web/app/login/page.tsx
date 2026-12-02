@@ -4,7 +4,7 @@ import { ArrowRight } from "lucide-react";
 import { loginAs } from "@/app/actions";
 import { USERS } from "@/lib/users";
 
-const ORGS = ["Bharat Demo Bank", "Telco-A", "Cyber Police (demo)", "Scalpel demo", "Fraud victim"];
+const ORGS = ["Bharat Demo Bank", "Telco-A", "Cyber Police (demo)", "Scalpel demo"];
 
 export default async function Login({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
   const { denied } = await searchParams;
@@ -36,6 +36,10 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
         ))}
         <Link href="/portal" className="sheet flex items-center gap-4 px-4 py-3.5 transition-colors hover:bg-white/80">
           <span className="flex-1"><span className="block font-semibold">Account holder</span><span className="block text-[13.5px] muted">Money on hold? Sign in with the reference from your SMS and the last 4 digits of your phone.</span></span>
+          <ArrowRight size={18} className="text-[var(--muted)]" aria-hidden />
+        </Link>
+        <Link href="/victim" className="sheet flex items-center gap-4 px-4 py-3.5 transition-colors hover:bg-white/80" data-testid="victim-entry">
+          <span className="flex-1"><span className="block font-semibold">Fraud victim</span><span className="block text-[13.5px] muted">Follow your complaint with its complaint and acknowledgement numbers.</span></span>
           <ArrowRight size={18} className="text-[var(--muted)]" aria-hidden />
         </Link>
       </div>

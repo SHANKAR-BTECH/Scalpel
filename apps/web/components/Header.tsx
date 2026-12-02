@@ -9,6 +9,7 @@ import { leaRequests } from "@/lib/server/lea";
 import { logout } from "@/app/actions";
 import { LiveBell } from "./Live";
 import { NavLinks } from "./NavLinks";
+import { StaffSignIn } from "./StaffSignIn";
 import { when } from "@/lib/format";
 import type { Role } from "@/lib/users";
 
@@ -47,7 +48,7 @@ export async function Header() {
         <div className="ml-auto flex items-center gap-2.5">
           {d && <span className="hidden items-center gap-1.5 text-[12.5px] muted md:flex" title="Demo clock" data-testid="demo-clock"><span className="live-dot" />{when(d.now)}</span>}
           {s.kind === "memory" && u?.role === "admin" && <span className="chip chip-warn">Memory store</span>}
-          {u?.role !== "victim" && <LiveBell signedIn={Boolean(u || ref)} />}
+          <LiveBell signedIn={Boolean(u || ref)} />
           {u ? (
             <form action={logout} className="flex items-center gap-2">
               <span className="hidden text-right leading-tight sm:block"><span className="block text-[13px] font-semibold">{u.name}</span><span className="block text-[11.5px] muted">{u.title} · {u.org}</span></span>
@@ -60,7 +61,7 @@ export async function Header() {
               <Link href="/login" className="btn btn-ghost btn-sm" data-testid="sign-in">Staff sign in</Link>
             </div>
           ) : (
-            <Link href="/login" className="btn btn-primary btn-sm" data-testid="sign-in">Sign in</Link>
+            <StaffSignIn />
           )}
         </div>
       </div>

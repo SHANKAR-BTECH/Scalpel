@@ -80,8 +80,11 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
   const add = (p: PinRef) => { if (!has(p.kind, p.ref)) { setPins((x) => [...x, p]); setCheck(null); } };
   const drop = (p: PinRef) => { setPins((x) => x.filter((y) => !(y.kind === p.kind && y.ref === p.ref))); setCheck(null); };
 
+  const [blank, setBlank] = useState(false);
   const run = (t: Tool, value = q[t]) => go(async () => {
     const v = value.trim();
+    // An empty look-up says why nothing happened, instead of doing nothing.
+    setBlank(!v);
     if (!v) return;
     if (t === "sub") { const r = await lookupSubscriber(v); setRes((x) => ({ ...x, sub: r })); }
     if (t === "cdr") { const r = await lookupCalls(v, from, to); setRes((x) => ({ ...x, cdr: r })); }
@@ -148,6 +151,7 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
             )}
             <button type="submit" className="btn btn-primary" disabled={pending} data-testid="tool-run"><Search size={14} aria-hidden /> {pending ? "Looking up…" : "Look up"}</button>
           </form>
+          {blank && <p className="mt-2 text-[13px] text-[var(--warn)]" data-testid="tool-blank">Type what to look up first: {cur[2].toLowerCase()}.</p>}
 
           <div className="mt-4 text-[14px]" data-testid={`result-${tool}`}>
             {tool === "sub" && r.sub && (

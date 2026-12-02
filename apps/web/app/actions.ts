@@ -45,8 +45,27 @@ export async function loginAs(f: FormData) {
   redirect(/^\/[a-z]/i.test(next) ? next : u.home);
 }
 export async function logout() {
-  const holder = !(await currentUser()) && Boolean(await holderRef());
-  await signOut(); revalidatePath("/", "layout"); redirect(holder ? "/portal" : "/login");
+  const u = await currentUser();
+  const holder = !u && Boolean(await holderRef());
+  await signOut(); revalidatePath("/", "layout"); redirect(holder ? "/portal" : u?.role === "victim" ? "/victim" : "/login");
+}
+
+/** The victim's own sign-in at /victim: her complaint number and the acknowledgement number she was given. */
+export async function victimSignIn(_: Result | null, f: FormData): Promise<Result> {
+  const complaint = str(f, "complaint").trim().toUpperCase();
+  const ack = str(f, "ack").trim();
+  const key = `victim:${complaint.slice(0, 40)}`;
+  if (await lookupLocked(key)) return { ok: false, message: "Too many wrong tries. Wait 15 minutes, or call the 1930 helpline.", at: Date.now() };
+  const { VICTIM_COMPLAINT } = await import("@/lib/server/victim");
+  const { W } = await import("@/lib/server/world");
+  const cp = W.complaints.find((c) => c.id === VICTIM_COMPLAINT);
+  if (!cp || complaint !== cp.id || ack.replace(/\s/g, "") !== cp.ack.replace(/\s/g, "")) {
+    await lookupFailed(key);
+    return { ok: false, message: "We couldn't find a complaint with those details.", at: Date.now() };
+  }
+  await lookupPassed(key);
+  await signIn("victim");
+  redirect("/victim");
 }
 
 export async function proposeHoldAction(_: Result | null, f: FormData) {

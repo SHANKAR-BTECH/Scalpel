@@ -3,6 +3,17 @@ import { test, expect, type Browser, type Page } from "@playwright/test";
 async function as(browser: Browser, who: string): Promise<Page> {
   const ctx = await browser.newContext();
   const p = await ctx.newPage();
+  if (who === "victim") {
+    // The victim has her own entry: complaint and acknowledgement numbers, no staff sign-in.
+    await p.goto("/victim");
+    const helper = await p.getByTestId("victim-helper").innerText();
+    const [, complaint, ack] = helper.match(/Complaint (\S+) · acknowledgement (\S+)/)!;
+    await p.locator("#complaint").fill(complaint!);
+    await p.locator("#ack").fill(ack!);
+    await p.getByTestId("victim-lookup").click();
+    await p.getByTestId("victim-progress").waitFor();
+    return p;
+  }
   await p.goto("/login");
   await p.getByTestId(`login-${who}`).click();
   await p.waitForURL((u) => !u.pathname.startsWith("/login"));
@@ -729,22 +740,31 @@ test("victim sees only their complaint, live: Priya's trace moves it forward", a
   await expect(p.getByTestId("v-lost")).toContainText("₹");
   await expect(p.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
   await expect(main.locator('[aria-current="step"]')).toContainText("Complaint filed");
+  await expect(p.getByTestId("v-traced")).toHaveText("Not traced yet");
+  await expect(p.getByTestId("victim-helpline")).toContainText("1930");
+  await expect(p.getByTestId("sign-in")).toHaveCount(0);
   await expect(main).not.toContainText(/balance|mule|score/i);
   const priya = await as(browser, "priya");
   await priya.goto("/case/CASE-001");
   await priya.getByTestId("trace-it").click();
   await expect(priya.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
-  await p.reload();
-  await expect(main.locator('[aria-current="step"]')).toContainText("Money traced");
+  // No reload: her page picks up Priya's trace by itself, in about a second.
+  await expect(main.locator('[aria-current="step"]')).toContainText("Money traced", { timeout: 5_000 });
+  await expect(p.getByTestId("v-traced")).toContainText("₹");
   await p.goto("/portal");
   await expect(p).toHaveURL(/\/victim$/);
   expect((await p.request.get("/api/evidence-sample")).status()).toBe(403);
   await p.goto("/holds");
-  await expect(p).toHaveURL(/\/login\?denied=/);
+  await expect(p).toHaveURL(/\/victim$/);
   await p.getByTestId("sign-out").click();
-  await expect(p.getByTestId("sign-in")).toBeVisible();
-  await p.goto("/victim");
-  await expect(p).toHaveURL(/\/login$/);
+  // Signed out, she is back at her own entry, still without staff sign-in in sight.
+  await expect(p).toHaveURL(/\/victim$/);
+  await expect(p.getByTestId("victim-lookup")).toBeVisible();
+  await expect(p.getByTestId("sign-in")).toHaveCount(0);
+  await p.locator("#complaint").fill("C00012");
+  await p.locator("#ack").fill("wrong");
+  await p.getByTestId("victim-lookup").click();
+  await expect(p.getByTestId("victim-lookup-result")).toContainText("couldn't find");
   await p.context().close();
 });
 
@@ -908,6 +928,8 @@ test("main path: Priya traces and sends, Vikram reviews, Meera signs, the victim
 
   const victim = await as(browser, "victim");
   await expect(victim.getByTestId("v-held")).not.toHaveText("₹0", { timeout: 10_000 });
+  await expect(victim.getByTestId("victim-hold").first()).toContainText("On hold");
+  await expect(victim.getByTestId("victim-timeline")).toContainText("traced where your money went");
 
   // The holder: own header, wrong tries lock the look-up after 5, and the staff sign-in still works after.
   const holder = await (await browser.newContext()).newPage();

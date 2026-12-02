@@ -52,7 +52,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
           <h1>{a.title}</h1>
           <p className="mt-1 mono text-[13px] muted">{a.sub}</p>
         </div>
-        <span className="chip chip-phone" title="The rule that raised this alert">{a.rule}</span>
+        <span className="chip chip-phone chip-wrap" title="The rule that raised this alert">{a.rule}</span>
       </div>
       {a.after && (() => {
         const e = d.telcoByAlert.get(a.after.alert);

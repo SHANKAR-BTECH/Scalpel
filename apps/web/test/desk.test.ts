@@ -927,6 +927,11 @@ describe("Scalpel as co-worker: Priya", () => {
     await expect(sendPlan(priya, c1().id, answers.map((a) => a.account === bs.account ? { ...a, amount: Math.floor(bs.fix / 100) * 100 + 1000_00 } : a))).rejects.toThrow(/more than this account may hold/);
     const res = await sendPlan(priya, c1().id, answers);
     expect(res.message).toMatch(/caught Scalpel's salary mistake/);
+    // One notification for the whole plan, not one per row.
+    const { store } = await import("@/lib/server/store");
+    const vn = (await (await store()).notes("vikram")).filter((n) => n.text.includes(c1().id));
+    expect(vn).toHaveLength(1);
+    expect(vn[0]!.text).toMatch(/sent the plan/);
     const d = await desk();
     expect(draftPlan(d, c1().id, name)).toEqual([]);
     const dec = d.decisionByAccount.get(bs.account)!;

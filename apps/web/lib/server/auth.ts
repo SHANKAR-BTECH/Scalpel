@@ -46,7 +46,8 @@ export async function currentUser(): Promise<User | null> {
 export async function requireUser(...roles: Role[]): Promise<User> {
   const u = await currentUser();
   if (!u) redirect("/login");
-  if (roles.length && !roles.includes(u.role)) redirect(`/login?denied=${encodeURIComponent(roles.join(","))}`);
+  // The victim never lands on staff sign-in: any page that isn't hers sends her back to her own.
+  if (roles.length && !roles.includes(u.role)) redirect(u.role === "victim" ? "/victim" : `/login?denied=${encodeURIComponent(roles.join(","))}`);
   return u;
 }
 

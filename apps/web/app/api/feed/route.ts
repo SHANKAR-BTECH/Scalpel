@@ -1,4 +1,4 @@
-/** Polled every few seconds by signed-in browsers: a version number (to know when to refresh) and the bell's messages. */
+/** Polled about once a second by signed-in browsers: a version number (to know when to refresh) and the bell's messages. */
 import { NextResponse } from "next/server";
 import { currentUser, holderRef } from "@/lib/server/auth";
 import { store } from "@/lib/server/store";
