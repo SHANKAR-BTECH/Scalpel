@@ -103,7 +103,13 @@ export async function telcoDecideAction(_: Result | null, f: FormData) {
   const answers: Record<string, string> = {};
   for (const [k, v] of f.entries()) if (k.startsWith("answer:") && typeof v === "string" && v) answers[k.slice(7)] = v;
   return run(async () => D.telcoDecide(await me(), str(f, "alert"), str(f, "action"), str(f, "reason"), str(f, "note"), str(f, "report") === "on",
-    { ceir: str(f, "ceir") === "on", second: str(f, "second"), cite: f.getAll("cite").map(String), answers }));
+    { ceir: str(f, "ceir") === "on", cite: f.getAll("cite").map(String), answers }));
+}
+export async function runChecksAction(_: Result | null, f: FormData) {
+  return run(async () => D.runAlertChecks(await me(), str(f, "alert")));
+}
+export async function telcoSignoffAction(_: Result | null, f: FormData) {
+  return run(async () => D.telcoSignoff(await me(), str(f, "sid"), str(f, "approve") === "yes", str(f, "note")));
 }
 export async function proofCheckAction(_: Result | null, f: FormData) {
   return run(async () => D.proofCheck(await me(), str(f, "case"), str(f, "pid"), exactRupees(str(f, "amount"))));

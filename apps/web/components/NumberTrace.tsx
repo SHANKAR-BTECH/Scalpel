@@ -17,7 +17,7 @@ import { TelcoGroup, type GroupView, type GroupLogView, type ShopView } from "./
 const PACE = 1500;
 const STEPS = 6;
 
-export interface DoneView { action: string; agreed: boolean; reason: string; note: string; by: string; at: number; reported: string[] }
+export interface DoneView { action: string; agreed: boolean; reason: string; note: string; by: string; at: number; reported: string[]; second?: string | null }
 export interface TraceSummary {
   version: number; by: string; at: number; pins: number; shows: string[]; offAlert: string[]; empty: string[]; meanings: PinMeaning[];
   actions: { action: TAction; label: string; ready: boolean; missing: string[]; steps?: { text: string; tool: string; q: string }[] }[];
@@ -85,7 +85,7 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
             <div className="mt-3 text-[13.5px]" data-testid="telco-decided">
               <p className="font-semibold">{done.action}</p>
               <p className="mt-1"><span className={`chip ${done.agreed ? "chip-good" : "chip-warn"}`}>{done.agreed ? "Agreed with the AI" : "Overruled the AI"}</span> <span className="muted">{done.reason}{done.note ? `: ${done.note}` : ""}</span></p>
-              <p className="mt-1 muted">{done.by} · {when(done.at)}</p>
+              <p className="mt-1 muted">{done.by} · {when(done.at)}{done.second ? ` · signed off by ${done.second}` : ""}</p>
               {done.reported.length > 0 && <p className="mt-2 text-[var(--phone)]">Reported to DoT: {done.reported.length} linked number{done.reported.length > 1 ? "s" : ""} now rated High for banks.</p>}
               <div className="mt-3 border-t border-[var(--line)] pt-3">
                 <p className="label">What the records hold</p>

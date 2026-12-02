@@ -107,9 +107,9 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
 
       <section className="mt-6 grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="min-w-0">
-          {!trail ? <div className="panel p-4 text-[14px] muted" data-testid="board-locked">The case board fills in once the money is traced: every account the money reached, its mule score and Scalpel&apos;s suggestion.</div> : <>
+          {!trail ? <div className="panel p-4 text-[14px] muted" data-testid="board-locked">After you send the plan, every account the money reached shows here with where it stands: held, waiting for Vikram, or decided.</div> : <>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2>Case board</h2>
+            <h2>After you send</h2>
             <p className="text-[13px] muted">{decidedN} of {withMoney.length} decided · {heldN} held · {waitingN} waiting approval</p>
           </div>
           <div className="thread mt-2" aria-label={`${inr(heldTotal)} of ${inr(tracedTotal)} victims' money held`}>
@@ -117,7 +117,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
           </div>
           <p className="mt-1.5 text-[13px] muted"><span className="money text-[var(--fg)]">{inr(heldTotal)}</span> of <span className="money text-[var(--fg)]">{inr(tracedTotal)}</span> victims&apos; money in these accounts is held. A hold is never more than the victims&apos; money in the account.</p>
           <div id="accounts" className="card board mt-3 scroll-mt-24" data-testid="accounts">
-            <div className="board-head"><span>Account</span><span>Layer</span><span>Mule score</span><span className="text-right">Victims&apos; money</span><span className="text-right">Status</span><span /></div>
+            <div className="board-head"><span>Account</span><span>Layer</span><span>Mule score</span><span className="text-right">Victims&apos; money here</span><span className="text-right">Status</span><span /></div>
             {withMoney.map((v) => <AccountRow key={v.a.id} v={v} desk={d} />)}
           </div>
           {rest.length > 0 && (

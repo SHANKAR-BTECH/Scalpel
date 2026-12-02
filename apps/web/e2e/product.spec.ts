@@ -73,6 +73,16 @@ async function reviewAndApprove(p: Page) {
   await p.getByTestId("approve").click();
 }
 
+/** Ravi, the second Telco-A analyst, signs a waiting call on his own login. */
+async function raviSigns(browser: Browser, alert: string) {
+  const ravi = await as(browser, "ravi");
+  await ravi.goto(`/telco/${alert}`);
+  await expect(ravi.getByTestId("pending-signoff")).toBeVisible();
+  await ravi.getByTestId("signoff-sign").click();
+  await expect(ravi.getByTestId("flash")).toContainText("Signed", { timeout: 10_000 });
+  await ravi.context().close();
+}
+
 async function reset(browser: Browser, seeds: boolean) {
   const admin = await as(browser, "asha");
   if (!seeds) await admin.getByTestId("reset-seeds").uncheck();
@@ -148,7 +158,7 @@ test("each person only reaches their own pages", async ({ browser }) => {
 test("Telco-A engineer builds the trace, the decision opens only when the evidence fits, DoT gets the report; spoofed numbers are refused", async ({ browser }) => {
   const imran = await as(browser, "imran");
   await expect(imran.getByTestId("alert-card")).toHaveCount(11);
-  await imran.goto("/telco/RIG-1");
+  await imran.goto("/telco/RIG-1?more=1");
   // Reset leaves a half-built trace: handset and tower only. Barring the handset is not open yet.
   await expect(imran.getByTestId("trace-saved")).toContainText("2 clues pinned");
   await expect(imran.getByTestId("opt-BAR_IMEI")).toHaveAttribute("data-ready", "no");
@@ -174,7 +184,7 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await expect(imran.getByTestId("ready-BAR_IMEI")).toHaveAttribute("data-ready", "true");
   await imran.getByTestId("save-trace").click();
   await expect(imran.getByTestId("save-result")).toContainText("version 2");
-  await imran.goto("/telco/RIG-1");
+  await imran.goto("/telco/RIG-1?more=1");
   await expect(imran.getByTestId("opt-BAR_IMEI")).toHaveAttribute("data-ready", "yes");
   const csv = imran.waitForEvent("download");
   await imran.getByTestId("download-calls").click();
@@ -202,7 +212,7 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await checks.getByTestId("pin").filter({ hasText: "company papers" }).click();
   await imran.getByTestId("save-trace").click();
   await expect(imran.getByTestId("save-result")).toContainText("version 3");
-  await imran.goto("/telco/RIG-1");
+  await imran.goto("/telco/RIG-1?more=1");
   await imran.getByTestId("t-option-BAR_IMEI").check();
   await imran.locator("[data-testid=cite][data-key^='stats::']").check();
   await expect(imran.getByTestId("challenge-row").first()).toHaveAttribute("data-done", "yes");
@@ -210,8 +220,11 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await imran.getByTestId("t-reason").selectOption("Signals match the suggestion");
   await imran.getByTestId("t-ceir").check();
   await imran.getByTestId("t-report").check();
-  if (await imran.getByTestId("t-second").count()) await imran.getByTestId("t-second").selectOption({ index: 1 });
   await imran.getByTestId("telco-decide").click();
+  // Barring a handset many SIMs have used is high impact: Ravi signs it on his own login before anything happens.
+  await expect(imran.getByTestId("telco-decide-result")).toContainText("for sign-off", { timeout: 10_000 });
+  await raviSigns(browser, "RIG-1");
+  await imran.goto("/telco/RIG-1?more=1");
   // A SIM box uses no shared route, so the scorecard and he agree: bar the handset.
   await expect(imran.getByTestId("telco-decided")).toContainText("Agreed with the AI", { timeout: 10_000 });
   await expect(imran.getByTestId("telco-decided")).toContainText("Reported to DoT");
@@ -282,7 +295,7 @@ test("pages fit a phone screen", async ({ browser }) => {
   await p.getByTestId("login-imran").click();
   await p.waitForURL("**/telco");
   await fits();
-  await p.goto("/telco/RIG-1");
+  await p.goto("/telco/RIG-1?more=1");
   await fits();
   await p.goto("/telco/work");
   await fits();
@@ -337,7 +350,7 @@ test("Scalpel drafts, the officer reviews; a missed draft mistake goes to the su
 
 test("an alert with no trace keeps the decision locked; the free workbench only looks things up", async ({ browser }) => {
   const imran = await as(browser, "imran");
-  await imran.goto("/telco/SIM-2");
+  await imran.goto("/telco/SIM-2?more=1");
   await expect(imran.getByTestId("trace-empty")).toBeVisible();
   await expect(imran.getByTestId("decide-locked")).toBeVisible();
   await expect(imran.getByTestId("ai-locked")).toBeVisible();
@@ -428,7 +441,7 @@ test("Imran hunts the linked SIMs, spares the real owner of a stolen ID, and sus
   await imran.getByTestId("pin-shop").click();
   await imran.getByTestId("save-trace").click();
   await expect(imran.getByTestId("save-result")).toContainText("version");
-  await imran.goto("/telco/RIG-3");
+  await imran.goto("/telco/RIG-3?more=1");
   // Block everyone: refused as a near miss, with a count but no name. He finds her in the list himself.
   await imran.getByTestId("group-all").click();
   await imran.getByTestId("group-BLOCK").check();
@@ -493,7 +506,7 @@ test("a saved trace that is still short keeps the decision button on screen, wit
   await imran.getByTestId("pin-handset").click();
   await imran.getByTestId("save-trace").click();
   await expect(imran.getByTestId("save-result")).toBeVisible();
-  await imran.goto("/telco/RIG-2");
+  await imran.goto("/telco/RIG-2?more=1");
   await expect(imran.getByTestId("none-ready")).toBeVisible();
   await expect(imran.getByTestId("telco-decide")).toBeDisabled();
   const find = imran.locator("[data-testid^=find-]").first();
@@ -525,7 +538,7 @@ test("ABUSE-1: real papers tempt a clear; Imran cites the reports, answers his o
   await imran.getByTestId("pin-stats").click();
   await imran.getByTestId("save-trace").click();
   await expect(imran.getByTestId("save-result")).toBeVisible();
-  await imran.goto("/telco/ABUSE-1");
+  await imran.goto("/telco/ABUSE-1?more=1");
   await expect(imran.getByTestId("trace-shows")).toContainText("none on record");
   await imran.getByTestId("t-option-DISCONNECT").check();
   await imran.locator("[data-testid=cite][data-key^='chakshu::']").check();
@@ -534,14 +547,21 @@ test("ABUSE-1: real papers tempt a clear; Imran cites the reports, answers his o
   const row = imran.getByTestId("against-row").first();
   await expect(row).toContainText("registered business sender");
   await expect(imran.getByTestId("telco-decide")).toBeDisabled();
-  await row.getByTestId("answer").selectOption({ index: 1 });
+  // Picking an unrelated pin no longer counts: only his own words do.
+  await row.getByTestId("answer").fill("ok");
+  await expect(imran.getByTestId("call-ok")).toHaveCount(0);
+  await row.getByTestId("answer").fill("The registration belongs to a lender whose calls pretend to be the bank's KYC desk");
   await expect(imran.getByTestId("call-ok")).toBeVisible();
   await expect(imran.getByTestId("t-second")).toBeVisible();
   await imran.getByTestId("t-reason").selectOption({ index: 1 });
   await imran.getByTestId("telco-decide").click();
-  await expect(imran.getByTestId("telco-decide-result")).toContainText(/second person/);
-  await imran.getByTestId("t-second").selectOption("Arjun Nair, senior analyst");
-  await imran.getByTestId("telco-decide").click();
+  await expect(imran.getByTestId("telco-decide-result")).toContainText("Sent to Ravi");
+  // Still waiting: a second try is refused.
+  await imran.goto("/telco/ABUSE-1");
+  await expect(imran.getByTestId("pending-signoff")).toContainText("Waiting for a second analyst");
+  await expect(imran.getByTestId("signoff-sign")).toHaveCount(0);
+  await raviSigns(browser, "ABUSE-1");
+  await imran.goto("/telco/ABUSE-1?more=1");
   await expect(imran.getByTestId("telco-decided")).toContainText("Agreed with the AI", { timeout: 10_000 });
   await expect(imran.getByTestId("telco-clash")).toContainText("registration says who owns the line");
   const meera = await as(browser, "meera");
@@ -789,6 +809,49 @@ test("Priya fixes Scalpel's salary carve-out once; the same fix ripples to the r
   await expect(p.getByTestId("flash")).toContainText("Plan sent", { timeout: 30_000 });
 });
 
+/** Imran decides GW-1 on the one alert page: run the checks, pick the call, pick a reason, record. */
+async function imranDecidesGw1(imran: Page) {
+  await imran.goto("/telco/GW-1");
+  await imran.getByTestId("run-checks").click();
+  await expect(imran.locator("[data-testid=auto-check][data-key=shares]")).toHaveAttribute("data-red", "yes", { timeout: 15_000 });
+  await expect(imran.locator("[data-testid=auto-check][data-key=police]")).toHaveAttribute("data-red", "no");
+  await imran.getByTestId("desk-opt-SUSPEND_TRUNK").locator("input").check();
+  await imran.getByTestId("desk-reason").selectOption("Signals match the suggestion");
+  await expect(imran.getByTestId("desk-decide")).toBeEnabled({ timeout: 10_000 });
+  await imran.getByTestId("desk-decide").click();
+  await expect(imran.getByTestId("telco-decided")).toContainText("Suspend", { timeout: 10_000 });
+}
+
+test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 4 clicks; blocking the gateway waits for Ravi", async ({ browser }) => {
+  const imran = await as(browser, "imran");
+  await imran.goto("/telco/GW-1");
+  // The decision form waits for the checks; the grey options say what they need.
+  await expect(imran.getByTestId("desk-decide")).toHaveCount(0);
+  await imran.getByTestId("run-checks").click();
+  await expect(imran.getByTestId("auto-check")).toHaveCount(4, { timeout: 15_000 });
+  await expect(imran.getByTestId("desk-opt-KEEP_LIVE")).toContainText("Needs: the police letter");
+  // Blocking the whole gateway is high impact and cuts genuine lines: it goes to Ravi.
+  await imran.getByTestId("desk-opt-BLOCK_ROUTE").locator("input").check();
+  await expect(imran.getByTestId("desk-second")).toContainText("high impact");
+  await imran.getByTestId("desk-reason").selectOption("Signals match the suggestion");
+  await expect(imran.getByTestId("desk-decide")).toBeEnabled({ timeout: 10_000 });
+  await imran.getByTestId("desk-decide").click();
+  await expect(imran.getByTestId("pending-signoff")).toBeVisible({ timeout: 10_000 });
+  // Ravi sends it back with a reason; Imran sees it and makes the narrower call himself.
+  const ravi = await as(browser, "ravi");
+  await ravi.goto("/telco/GW-1");
+  await ravi.getByTestId("signoff-note").fill("Two genuine business lines share that gateway. Suspend the trunk.");
+  await ravi.getByTestId("signoff-sendback").click();
+  await expect(ravi.getByTestId("flash")).toContainText("Sent back", { timeout: 10_000 });
+  await imran.reload();
+  await expect(imran.getByTestId("alert-desk")).toContainText("Suspend the trunk");
+  await imran.getByTestId("desk-opt-SUSPEND_TRUNK").locator("input").check();
+  await imran.getByTestId("desk-reason").selectOption("Signals match the suggestion");
+  await expect(imran.getByTestId("desk-decide")).toBeEnabled({ timeout: 10_000 });
+  await imran.getByTestId("desk-decide").click();
+  await expect(imran.getByTestId("telco-decided")).toContainText("Suspend", { timeout: 10_000 });
+});
+
 test("Imran starts from the AI's draft on the gateway: it suggests blocking the whole route, and the check still asks who else uses it", async ({ browser }) => {
   const imran = await as(browser, "imran");
   await imran.goto("/telco/work?alert=GW-1");
@@ -841,6 +904,7 @@ test("main path: Priya traces and sends, Vikram reviews, Meera signs, the victim
   await reviewAndApprove(vikram);
   await expect(vikram.getByTestId("flash")).toContainText("Hold H-", { timeout: 10_000 });
   await meeraSigns(await as(browser, "meera"));
+  await imranDecidesGw1(await as(browser, "imran"));
 
   const victim = await as(browser, "victim");
   await expect(victim.getByTestId("v-held")).not.toHaveText("₹0", { timeout: 10_000 });

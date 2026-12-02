@@ -106,8 +106,8 @@ export function alerts(): Alert[] {
     };
   }).sort((a, b) => a.at - b.at);
   const days = (calls: WCall[]) => Math.max(1, Math.round((Math.max(...calls.map((c) => c.at)) - Math.min(...calls.map((c) => c.at))) / DAY));
-  // Mule accounts on the same cases whose phones were activated through the same retailer the week the box's SIMs were:
-  // Telco-A can see that link; the bank can't. Reporting it lets DoT raise those phones' risk rating.
+  // Telco-A phones on likely-mule accounts in the same cases (from the bank's trace and mule score). That is all the
+  // record shows: no shop or date link is claimed. Reporting them lets DoT raise those phones' risk rating.
   const linkedFor = (cases: string[]): Linked[] => {
     const out: Linked[] = [];
     for (const cid of cases) {

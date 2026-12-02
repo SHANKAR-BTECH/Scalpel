@@ -9,14 +9,18 @@ import { WatchLink, DraftPanel } from "@/components/Slice3Panels";
 import { dotDraft, REPORTED } from "@/lib/server/drafts";
 import { NumberTrace } from "@/components/NumberTrace";
 import { userById } from "@/lib/users";
-import { checkTrace } from "@/lib/server/tracecheck";
+import { checkTrace, autoChecks } from "@/lib/server/tracecheck";
+import { AlertDesk } from "@/components/AlertDesk";
+import { highImpact } from "@/lib/server/desk";
+import { when } from "@/lib/format";
 import { blast, sisters, shopDocCount } from "@/lib/server/telcogroup";
 import { GROUP_LABEL } from "@/lib/server/desk";
 import { T, norm } from "@/lib/server/telcodata";
 
-export default async function TelcoAlert({ params }: { params: Promise<{ id: string }> }) {
-  await requireUser("telco");
+export default async function TelcoAlert({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ more?: string }> }) {
+  const me = await requireUser("telco");
   const { id } = await params;
+  const { more } = await searchParams;
   const a = alertById(id);
   if (!a) notFound();
   const d = await desk();
@@ -59,13 +63,32 @@ export default async function TelcoAlert({ params }: { params: Promise<{ id: str
           linked={lk ? { why: lk.why, docs: lk.docs.length, towers: lk.towers.length, shops: lk.shops.length } : null} /></div>;
       })()}
       <div className="mt-5">
+        {(() => {
+          const pend = [...d.telcoPending].reverse().find((x) => x.alert === a.id);
+          const ran = Boolean(tr?.pins.some((x) => x.kind === "police"));
+          const opts = (chk ?? checkTrace(a.id, [])).actions.filter((x) => a.options.includes(x.action));
+          return <AlertDesk alert={a.id} title={a.title} labels={ACTION_LABEL} reasons={TREASONS}
+            ai={{ suggest: a.ai.suggest, confidence: a.ai.confidence, drivers: a.ai.drivers }}
+            hurt={a.options.map((o) => ({ action: o, genuine: blasts[o]!.genuine, line: blasts[o]!.lines[0] ?? "", second: blasts[o]!.second, high: highImpact(a, o) }))}
+            checks={ran ? autoChecks(a.id).checks : null}
+            options={opts.map((x) => ({ action: x.action, ready: x.ready, missing: x.missing }))}
+            meanings={chk?.pins ?? []} reportable={a.reportable} linked={a.linked.map((l) => l.msisdn)}
+            pending={pend && pend.status === "pending" ? { sid: pend.sid, by: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id, action: ACTION_LABEL[pend.action], why: pend.why, at: when(pend.at) } : null}
+            sentBack={pend && pend.status === "sent-back" ? { by: userById(pend.signedBy ?? "")?.name ?? "", note: pend.signNote ?? "" } : null}
+            decided={t ? ACTION_LABEL[t.action] : null} />;
+        })()}
+      </div>
+      <details className="mt-5" open={Boolean(more) || Boolean(t)} data-testid="investigate">
+        <summary className="cursor-pointer text-[14px] font-medium">Investigate more: the full trace, the workbench, and the step-by-step decision form</summary>
+      <div className="mt-3">
         <NumberTrace
           a={a} view={traceView(a)} labels={ACTION_LABEL} reasons={TREASONS} now={d.now} trace={trace} needs={checkTrace(a.id, []).actions} packetAt={d.packets.get(a.id) ?? null}
           blasts={blasts} peers={TELCO_PEERS} groups={groups} groupLog={groupLog} shops={shops} groupLabels={GROUP_LABEL}
           linked={a.linked.map((l) => ({ ...l, band: BAND[band(l.msisdn)] ?? band(l.msisdn) }))}
-          done={t ? { action: ACTION_LABEL[t.action], agreed: t.agreed, reason: t.reason, note: t.note, by: userById(t.by)?.name ?? t.by, at: t.at, reported: t.reported } : null}
+          done={t ? { action: ACTION_LABEL[t.action], agreed: t.agreed, reason: t.reason, note: t.note, by: userById(t.by)?.name ?? t.by, at: t.at, reported: t.reported, second: t.second } : null}
         />
       </div>
+      </details>
       {t && tr && chk && REPORTED.includes(t.action) && (() => {
         const sd = d.drafts.get(a.id);
         return <div className="mt-5"><DraftPanel alert={a.id} lines={dotDraft(a.id, t, tr.pins)} pins={chk.pins.map((m) => ({ key: m.key, kind: m.kind, label: m.label }))}

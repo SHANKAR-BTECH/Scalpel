@@ -25,6 +25,8 @@ export interface DraftRow {
   why: string[]; clash: string | null; rules: string[];
   /** Named money-network rules that fired (one of them may be "Early warning"). */
   network: string[];
+  /** How sure the one verdict is (0-1), and what Scalpel says it is unsure of. */
+  sure: number; unsure: string[];
   /** Why Scalpel wants her eye on this row; null if it is sure. */
   flag: string | null;
   /** The assumption this draft leans on, so one correction can ripple to the other rows that share it. */
@@ -164,6 +166,13 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
       // "Strong" comes from the same verdict as the sentence: sure, unflagged, and not leaning on the salary carve-out.
       choice: dr.choice, amount: dr.amount, strong: flag === null && !dr.wrong && ai.confidence >= 0.85,
       headline: dr.headline, why: ai.clues ?? [], clash: ai.clash, rules: ai.rules, network: (ai.network ?? []).map((x) => x.label),
+      sure: dr.wrong ? Math.min(ai.confidence, 0.7) : ai.confidence,
+      unsure: [
+        ...(dr.carve ? [`whether keeping the latest salary (${inr(dr.carve.amount)}) out is right: the trace may already keep the holder's own money out`] : []),
+        ...(ai.clash ? [ai.clash] : []),
+        ...(score !== null && score >= 0.2 && score < 0.8 && !ai.clash ? [`who the holder is: the mule-score model is unsure (${Math.round(score * 100)}/100)`] : []),
+        ...(magistrateState(v, d.now).late ? ["whether the magistrate was told within 24 hours"] : []),
+      ],
       flag, lean: dr.wrong ? "salary" : null, fix: dr.ai.suggest === "HOLD" ? dr.ai.amount : 0, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
       evidence: ev, answers: answersFor(v, caseId, dr, { now: d.now, lessons: { ...L, after: LEARN_AFTER }, carve: dr.carve ?? undefined, ids: ev.filter((e) => e.kind === "victim" || e.kind === "move").map((e) => e.id), network: (ai.network ?? []).map((x) => x.label), clues: ai.clues, clash: ai.clash }), whyBars: v.a.score?.why ?? [], whatIf: whatIf(v),
       returned: back?.signoff ? { by: returnedBy(back.signoff.by), note: back.signoff.note } : null,
@@ -213,7 +222,7 @@ export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; t
     path: step ? `First step: ${step.from} → ${step.to}, ${inr(step.amount)} (${step.id})` : "No pinned payment leads into this account.",
     amount: `Hold ${inr(r.hold)} · victims' money here ${inr(Math.round(r.traced / 100) * 100)}`,
     income: `${r.income ?? "No regular salary or pension comes into this account."} Left to use after the hold: ${inr(left)}.`,
-    police: `${police.issuer} · signed: ${r.signed ? "yes" : "no"} · magistrate told: ${r.magistrate && !r.magistrateLate ? "yes" : r.magistrateLate ? (r.magistrate ? "late, after 24 hours" : "no, 24 hours have passed") : `not yet, due by ${when(r.magistrateDue)}`} · asks for ${police.asked}${r.failed.length && !r.usable ? ` · rule check: ${r.failed[0]}` : ""}`,
+    police: `${police.issuer} · signed: ${r.signed ? "yes" : "no"} · magistrate told: ${r.magistrate && !r.magistrateLate ? "yes" : r.magistrateLate ? (r.magistrate ? "late, after 24 hours" : "no, 24 hours have passed") : `not yet, due by ${when(r.magistrateDue)}`} · asks for ${police.asked}${r.failed.length && !r.usable ? ` · state court rule check: ${[...r.failed].sort((a, b) => Number(/HC|High Court/.test(b)) - Number(/HC|High Court/.test(a))).join(" ")}` : ""}`,
   };
   const says: Record<BriefKey, [string, string]> = {
     path: ["The trail reaches a victim's payment, step by step.", "The trail doesn't reach a victim's payment."],

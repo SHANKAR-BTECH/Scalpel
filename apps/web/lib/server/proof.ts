@@ -66,7 +66,12 @@ export function caseProof(d: Desk, caseId: string): Proof | null {
   const m = model();
   const c = m.cases.find((x) => x.id === caseId);
   if (!c) return null;
-  const rows: ProofRow[] = c.accounts.map((acct) => {
+  // An account on two cases' trails counts on the case its hold or decision was made under, never on both.
+  const elsewhere = (acct: string) => {
+    const on = d.holdByAccount.get(acct)?.caseId ?? d.pendingByAccount.get(acct)?.caseId ?? d.decisionByAccount.get(acct)?.caseId;
+    return on !== undefined && on !== caseId;
+  };
+  const rows: ProofRow[] = c.accounts.filter((acct) => !elsewhere(acct)).map((acct) => {
     const v = m.accounts.get(acct)!;
     const askedWhole = v.request.asksWholeAccount;
     const asked = askedWhole ? v.balance : Math.min(v.balance, v.request.amountRequested ?? 0);

@@ -48,7 +48,7 @@ export default async function Approvals() {
     ...overrules.map((x): ApprovalItem => {
       const v = m.accounts.get(x.account)!;
       return {
-        key: x.did, did: x.did, kind: "OVERRULE", name: holderName(v.a), account: x.account, caseId: x.caseId, amount: null, amountText: null,
+        key: x.did, did: x.did, kind: "OVERRULE", asDrafted: x.agreed, name: holderName(v.a), account: x.account, caseId: x.caseId, amount: null, amountText: null,
         by: userById(x.by)?.name ?? x.by, ago: ago(x.at, d.now), mine: false, agreed: false,
         aiText: `${CHOICE_LABEL[x.ai.suggest]} · ${Math.round(x.ai.confidence * 100)}% sure`, clash: x.ai.clash, traced: inr(v.traced), withinTraced: null,
         rules: null, score: v.a.score ? `${Math.round(v.a.score.muleScore * 100)}/100: ${muleClues(v, d.now).join(" · ")}` : null,

@@ -75,12 +75,7 @@ export function DecideForm({ alert, options, trace, labels, reasons, blasts, pee
                 {check.against.map((x) => (
                   <li key={x.key} data-testid="against-row" data-answered={x.answer ? "yes" : "no"}>
                     <p><b>{x.label}</b> <span className="muted">shows {x.says}.</span></p>
-                    {x.options.length ? (
-                      <select name={`answer:${x.key}`} className="input mt-1.5" value={answers[x.key] ?? ""} onChange={(e) => setAnswers((a) => ({ ...a, [x.key]: e.target.value }))} data-testid="answer">
-                        <option value="">Answer it with one of your pins…</option>
-                        {x.options.map((o) => <option key={o.key} value={o.key}>{o.label} ({o.says})</option>)}
-                      </select>
-                    ) : <p className="mt-1 text-[12.5px] text-[var(--warn)]">None of your pins answers this. Find evidence that does, or choose another call.</p>}
+                    <textarea name={`answer:${x.key}`} rows={2} className="input mt-1.5" placeholder="In your own words: why doesn't this change the call?" value={answers[x.key] ?? ""} onChange={(e) => setAnswers((a) => ({ ...a, [x.key]: e.target.value }))} data-testid="answer" />
                   </li>
                 ))}
               </ul>
@@ -124,14 +119,10 @@ export function DecideForm({ alert, options, trace, labels, reasons, blasts, pee
         </select>
       </label>
       <input name="note" placeholder="Note (what you checked)" className="input" />
-      {second && (
-        <label className="block rounded-2xl bg-[var(--warn-tint)] px-3.5 py-3 text-[13px]">
-          <b>This needs a second person.</b> It cuts off lines that look genuine, so a colleague must check it with you. Their name goes into the record.
-          <select name="second" className="input mt-2" defaultValue="" data-testid="t-second">
-            <option value="">Who checked it with you…</option>
-            {peers.map((p) => <option key={p}>{p}</option>)}
-          </select>
-        </label>
+      {(second || (check?.against.length ?? 0) > 0) && (
+        <p className="rounded-2xl bg-[var(--warn-tint)] px-3.5 py-3 text-[13px]" data-testid="t-second">
+          <b>A second analyst signs this on their own login.</b> {second ? "It cuts off lines that look genuine." : "You are overruling a red check."} It goes to them when you record it; nothing changes on the network until they sign.
+        </p>
       )}
       {ceirOffer && (
         <label className="flex items-start gap-3 rounded-2xl bg-[var(--phone-tint)] px-3.5 py-3 text-[13px]">
@@ -142,12 +133,13 @@ export function DecideForm({ alert, options, trace, labels, reasons, blasts, pee
       {reportable && linked.length > 0 && (
         <label className="flex items-start gap-3 rounded-2xl bg-[var(--phone-tint)] px-3.5 py-3 text-[13px]">
           <input type="checkbox" name="report" className="switch mt-0.5" data-testid="t-report" />
-          <span><b>Report to DoT</b> (through DIP). These phones were activated through the same retailer the same week and sit on mule accounts:
+          <span><b>Report to DoT</b> (through DIP). These Telco-A phones belong to accounts the bank's trace marks as likely mules on the same cases (that is all the record shows):
             <span className="mt-1 block mono text-[12px]">{linked.map((l) => `${l.msisdn} (${l.name}, now ${l.band})`).join(" · ")}</span>
             <span className="mt-1 block muted">DoT can raise their fraud-risk rating to High. Banks see only that rating.</span>
           </span>
         </label>
       )}
+      {!ok && <p className="text-[12.5px] text-[var(--warn)]" data-testid="why-grey">{!act ? "Pick your call above to record it." : !check ? "Checking your call…" : "Fix what is listed above to record it."}</p>}
     </ActForm>
   );
 }

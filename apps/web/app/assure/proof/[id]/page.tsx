@@ -96,8 +96,9 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
                 <p className="font-medium">{x.holder} <span className="mono text-[12px] muted">{x.account}</span></p>
                 <p className="mt-1">Payment <span className="mono">{x.txn}</span> on {when(x.at)}: <b>{inr(x.amount)}</b> out. Balance just before: <b>{inr(x.balanceBefore)}</b>, of which victims&apos; money: <b>{inr(x.victimBefore)}</b>.</p>
                 {x.check ? (
-                  <p className={`mt-2 ${x.check.issues.length ? "text-[var(--bad)]" : "text-[var(--good)]"}`} data-testid="pick-result">
-                    <ShieldCheck size={14} className="mr-1 inline" aria-hidden />You found {inr(x.check.typed)}. {x.check.issues.length ? `Sent back to ${x.check.sentTo.map((u) => userById(u)?.name ?? u).join(", ")}: ${x.check.issues.join(" ")}` : "The line holds up."}
+                  <p className="mt-2 text-[var(--good)]" data-testid="pick-result">
+                    <ShieldCheck size={14} className="mr-1 inline" aria-hidden /><b>Verdict on what you checked:</b> you found {inr(x.check.typed)}, which matches the record&apos;s victims&apos; share of {x.txn}. This line&apos;s split is right.
+                    {x.check.issues.length > 0 && <span className="mt-1 block text-[var(--bad)]" data-testid="pick-other">Separately, on this hold: {x.check.issues.join(" ")} Sent to {x.check.sentTo.map((u) => userById(u)?.name ?? u).join(", ")}.</span>}
                   </p>
                 ) : (
                   <ActForm action={proofCheckAction} hidden={{ case: p.caseId, pid: x.pid }} label="Check" variant="ghost" size="sm" testid="pick-check" className="mt-2 flex flex-wrap items-center gap-2">

@@ -278,7 +278,8 @@ export function checkTrace(alertId: string, pins: PinRef[]): TraceCheck {
     ({ key, label, seen, why: seen ? yes : can ? no : `Not pinned yet: ${no}` });
   const maxSims = Math.max(0, ...hsF.map((h) => h.sims.length));
   const minIn = st.length ? Math.min(...st.map((r) => r.stats.inRatio)) : 1;
-  const oneTower = st.some((r) => r.stats.total >= 20 && r.stats.towers.length === 1);
+  // Ten calls from one tower already say "never moves" (GW-1 has 18); twenty was too strict.
+  const oneTower = st.some((r) => r.stats.total >= 10 && r.stats.towers.length === 1);
   const reused = shopsF.some((r) => r.docsReused.length > 0) || docsF.some((r) => r.sims.length > 1) || groupsF.some((r) => r.docCount > 1);
   const maxDoc = Math.max(0, ...docsF.map((r) => r.sims.length), ...groupsF.map((r) => (r.overLimit || r.docCount <= DOT_SIM_LIMIT ? r.docCount : 0)));
   const swapNo = inPins.find((p) => p.kind === "swap"), spoofNo = inPins.find((p) => p.kind === "spoof"), dltNo = inPins.find((p) => p.kind === "dlt");
@@ -318,14 +319,17 @@ export function checkCall(alertId: string, pins: PinRef[], action: TAction, cite
   const supporters = sorted.meanings.filter((m) => m.for.includes(action));
   const against = sorted.meanings.filter((m) => m.against.includes(action)).map((m) => {
     const a = answers[m.key];
-    return { key: m.key, label: m.label, says: m.says, answer: a && supporters.some((x) => x.key === a) ? a : null, options: supporters.map((x) => ({ key: x.key, label: x.label, says: x.says })) };
+    // A red check is overruled only in his own words (at least 4 words), never by pointing at some other pin; the
+    // call then goes to a second analyst. A pin key or a few letters don't count.
+    const words = (a ?? "").trim();
+    return { key: m.key, label: m.label, says: m.says, answer: words.split(/\s+/).length >= 4 && !words.includes("::") ? words.slice(0, 300) : null, options: supporters.map((x) => ({ key: x.key, label: x.label, says: x.says })) };
   });
   const verb = ACTION_LABEL[action].toLowerCase();
   const challenge = challengeFor(s, sorted.inScope, action);
   const problems = [
     ...(citedSet.size === 0 ? ["Tick the pins your call rests on."] : missing.length ? [`The pins you ticked don't yet give it: ${missing.join("; ")}.`] : []),
     ...badCites.map((l) => `${l} argues against "${verb}", so it can't support it. Untick it.`),
-    ...against.filter((x) => !x.answer).map((x) => x.options.length ? `${x.label} says ${x.says}. Answer it with one of your pins that supports this call.` : `${x.label} says ${x.says}, and none of your pins answers it. Find evidence that does, or choose another action.`),
+    ...against.filter((x) => !x.answer).map((x) => `${x.label} says ${x.says}. To go ahead anyway, say in your own words why it doesn't change the call; a second analyst then signs it.`),
     ...challenge.filter((c) => !c.done).map((c) => `Before you record: ${c.text}`),
   ];
   return { ready: problems.length === 0, missing, badCites, cited: [...citedSet], challenge, against, problems };
@@ -388,4 +392,48 @@ export function overlap(alertId: string, toId: string, pins: PinRef[]): Overlap 
     : towers.length ? "Only the tower matches. Many people use one tower. Pin a shared ID document, or the same shop as well."
     : `None of your pins on this alert matches ${toId}'s ID documents, tower or shop.`;
   return { ok, docs, towers, shops, why };
+}
+
+// ---- Imran's one alert page: the checks run by themselves ----
+
+/** One automatic check on an alert, green (nothing on record argues against blocking) or red (something does). */
+export interface AutoCheck { key: "police" | "papers" | "swap" | "shares"; title: string; red: boolean; says: string }
+
+/** The four checks Telco-A runs on every alert before a person decides: a police letter, company papers (or a
+ *  registered business sender), a SIM swap, and who else shares the line. Each result, found or "none on record",
+ *  becomes a pin in his trace, so the decision and the DoT report rest on the same record. */
+export function autoChecks(alertId: string): { pins: PinRef[]; checks: AutoCheck[] } {
+  const s = scope(alertId);
+  if (!s) return { pins: [], checks: [] };
+  const nums = (s.a.kind === "MSISDN" ? [s.a.value] : T.attach.filter((x) => s.imeis.has(x.imei)).map((x) => x.msisdn))
+    .filter((n, i, xs) => xs.findIndex((y) => norm(y) === norm(n)) === i).slice(0, 8);
+  const pins: PinRef[] = [];
+  const pin = (p: PinRef) => { if (belongs(p, s) && !pins.some((x) => pinKey(x) === pinKey(p))) pins.push(p); };
+  for (const n of nums) {
+    const r = subscriber(n);
+    if (!r.found) continue;
+    // Every check below reads the subscriber record, so the record itself is pinned too.
+    pin({ kind: "number", ref: r.msisdn, label: `${r.msisdn} · ${r.kycName ?? ""}` });
+    pin({ kind: "police", ref: r.msisdn, label: r.police ? `${r.msisdn}: police letter on file` : `${r.msisdn}: no police letter` });
+    pin({ kind: "bulk", ref: r.msisdn, label: r.bulk ? `${r.msisdn}: company papers on file` : `${r.msisdn}: no company papers` });
+    pin({ kind: "swap", ref: r.msisdn, label: r.swaps?.length ? `${r.msisdn} swapped` : `${r.msisdn}: no SIM swap` });
+    if (s.a.kind === "MSISDN") pin({ kind: "dlt", ref: r.msisdn, label: r.dlt ? `${r.msisdn}: registered business sender` : `${r.msisdn}: no sender registration` });
+  }
+  for (const id of s.routes) pin({ kind: "route", ref: id, label: `${id} · ${route(id).lines.length} other lines` });
+  if (s.a.kind === "MSISDN" && sisters(s.a.value).rows.length > 1) pin({ kind: "group", ref: s.a.value, label: `linked SIMs of ${s.a.value}` });
+  if (s.a.kind === "IMEI") { const h = handset(s.a.value); if (h.found) { pin({ kind: "handset", ref: h.imei, label: `${h.imei} · ${h.model ?? ""}` }); if (h.sims.length > 1) pin({ kind: "sims", ref: h.imei, label: `${h.sims.length} SIMs in ${h.imei}` }); } }
+
+  const got = (k: PinKind) => pins.filter((p) => p.kind === k && holds(p));
+  const police = got("police"), papers = [...got("bulk"), ...got("dlt")];
+  const swaps = got("swap").map((p) => ({ p, m: meaning(p, true) }));
+  const longOwner = swaps.filter((x) => x.m.says.startsWith("a long-time owner"));
+  const routeLines = [...s.routes].reduce((t, id) => t + route(id).lines.length, 0);
+  const shared = s.a.kind === "MSISDN" ? sisters(s.a.value).rows.filter((r) => r.why.includes("same ID")).length : 0;
+  const checks: AutoCheck[] = [
+    { key: "police", title: "Police letter", red: police.length > 0, says: police.length ? `A police letter asks to keep ${police.map((p) => p.ref).join(", ")} live.` : `No police letter on ${nums.length} number${nums.length === 1 ? "" : "s"} checked.` },
+    { key: "papers", title: "Company papers", red: papers.length > 0, says: papers.length ? `${papers.map((p) => p.ref).join(", ")} ${papers.length === 1 ? "is" : "are"} a registered business (papers or sender registration on file).` : "No company papers or business sender registration on file." },
+    { key: "swap", title: "SIM swap", red: longOwner.length > 0, says: longOwner.length ? `A long-time owner's SIM was swapped (${longOwner.map((x) => x.p.ref).join(", ")}): the owner may be a victim.` : swaps.length ? `Swapped on a new connection (${swaps.map((x) => x.p.ref).join(", ")}).` : "No SIM swap on record." },
+    { key: "shares", title: "Who shares the line", red: routeLines > 0 || shared > 0, says: routeLines ? `${routeLines} registered business line${routeLines === 1 ? "" : "s"} share the same gateway route.` : shared ? `${shared} other SIM${shared === 1 ? "" : "s"} sit on the same person's ID.` : "Nobody else shares this line or handset." },
+  ];
+  return { pins, checks };
 }

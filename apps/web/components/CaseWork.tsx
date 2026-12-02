@@ -92,7 +92,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone }:
           </div>
         </div>
         <div className="mt-3 grid gap-4 xl:grid-cols-[1fr_300px]">
-          <TrailGraph g={graph} reveal={shown} />
+          <div className="min-w-0 overflow-x-auto"><TrailGraph g={graph} reveal={shown} /></div>
           <ol className="panel space-y-2 p-4 text-[13px]" data-testid="trace-log">
             {playing && !info && <li className="muted">Asking the rules engine…</li>}
             {!playing && <li>The engine follows each victim&apos;s payment, share by share, through every account it passed. Press <b>Replay</b> to watch it again.</li>}
@@ -257,7 +257,7 @@ function Plan({ caseId, version, rows }: { caseId: string; version: number; rows
             <li key={r.account} className={`rounded-xl border ${needs(r) && !answered ? "border-[var(--accent)]" : "border-[var(--line)]"}`} data-testid="plan-row" data-account={r.account} data-must={r.must ? "yes" : "no"} data-draft={r.choice} data-lean={r.lean ?? ""} data-fix={r.fix}>
               <button type="button" className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-left" aria-expanded={isOpen} data-testid="open-row"
                 onClick={() => { setOpen(isOpen ? null : r.account); setSeen((s) => new Set(s).add(r.account)); }}>
-                <span className="min-w-[180px] flex-1"><span className="font-semibold">{r.name}</span><span className="block text-[12px] muted"><span className="mono">{r.account}</span> · layer {r.hop ?? "?"} · {r.sub}</span></span>
+                <span className="min-w-0 flex-1 basis-[180px]"><span className="font-semibold">{r.name}</span><span className="block text-[12px] muted"><span className="mono">{r.account}</span> · layer {r.hop ?? "?"} · {r.sub}</span></span>
                 <span className="chip chip-grey" data-testid="draft-chip">Draft: {r.choice === "HOLD" ? `hold ${inr(r.amount)}` : CHOICE[r.choice].toLowerCase()}</span>
                 <span className={`chip ${r.strong ? "chip-good" : "chip-warn"}`}>Evidence {r.strong ? "strong" : "thin"}</span>
                 {r.must && !r.spot && <span className="chip chip-warn inline-flex items-center gap-1" data-testid="flag-chip"><Eye size={12} aria-hidden />Needs your eye</span>}
@@ -268,17 +268,22 @@ function Plan({ caseId, version, rows }: { caseId: string; version: number; rows
               </button>
               {isOpen && (
                 <div className="grid gap-4 border-t border-[var(--line)] px-3 py-3 text-[13.5px] lg:grid-cols-[1fr_340px]" data-testid="row-detail">
-                  <div className="space-y-2">
-                    <p className="font-semibold">{r.headline}</p>
+                  <div className="min-w-0 space-y-2">
+                    <div className="rounded-xl border border-[var(--line)] p-2.5" data-testid="scalpel-view">
+                      <p className="label">Scalpel&apos;s view</p>
+                      <p className="mt-1 font-semibold">{r.headline}</p>
+                      <p className="mt-1 text-[12.5px]"><b>How sure:</b> {r.sure >= 0.85 ? "sure" : r.sure >= 0.7 ? "fairly sure" : "unsure"} <span className="muted">({Math.round(r.sure * 100)}/100, from the trace)</span></p>
+                      <p className="mt-0.5 text-[12.5px]" data-testid="scalpel-unsure"><b>Unsure of:</b> {r.unsure.length ? r.unsure.join("; ") : "nothing it can see. That is why a sure row can still be picked for a random check."}</p>
+                    </div>
                     {r.flag && <p className="rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[var(--warn)]" data-testid="flag-text">{r.flag}</p>}
                     {r.spot && <p className="rounded-xl bg-[var(--accent-tint,#eef4ff)] px-3 py-2" data-testid="spot-text">Scalpel was sure of this one. It was picked at random so a sure row gets checked too.</p>}
-                    <table className="table w-full text-[12.5px]" data-testid="evidence">
+                    <div className="overflow-x-auto"><table className="table w-full text-[12.5px]" data-testid="evidence">
                       <thead><tr><th>Payment</th><th>From</th><th>What</th><th className="text-right">Amount</th></tr></thead>
                       <tbody>{r.evidence.map((e) => (
                         <tr key={e.id} data-kind={e.kind}><td className="mono whitespace-nowrap">{e.id}<span className="block muted">{when(e.at)}</span></td><td>{e.from}</td>
                           <td><span className={`chip ${e.kind === "salary" || e.kind === "pension" ? "chip-blue" : "chip-grey"}`}>{KIND[e.kind]}</span></td><td className="money text-right">{inr(e.amount)}</td></tr>
                       ))}</tbody>
-                    </table>
+                    </table></div>
                     <dl className="grid grid-cols-3 gap-2">
                       <div><dt className="label">Victims&apos; money here</dt><dd className="money">{inr(r.traced)}</dd></div>
                       <div><dt className="label">Balance</dt><dd className="money">{inr(r.balance)}</dd></div>
@@ -297,8 +302,8 @@ function Plan({ caseId, version, rows }: { caseId: string; version: number; rows
                       <div data-testid="reasons">
                         <p className="label">Why Scalpel thinks so</p>
                         <ul className="mt-1 flex flex-wrap gap-1.5">
-                          {r.network.map((x) => <li key={x} className={`chip ${x.startsWith("Early warning") ? "chip-warn" : "chip-blue"}`} data-testid={x.startsWith("Early warning") ? "early-chip" : "network-chip"}>{x}</li>)}
-                          {r.why.map((x) => <li key={x} className="chip chip-grey" data-testid="clue-chip">{x}</li>)}
+                          {r.network.map((x) => <li key={x} className={`chip chip-wrap ${x.startsWith("Early warning") ? "chip-warn" : "chip-blue"}`} data-testid={x.startsWith("Early warning") ? "early-chip" : "network-chip"}>{x}</li>)}
+                          {r.why.map((x) => <li key={x} className="chip chip-wrap chip-grey" data-testid="clue-chip">{x}</li>)}
                         </ul>
                       </div>
                     )}

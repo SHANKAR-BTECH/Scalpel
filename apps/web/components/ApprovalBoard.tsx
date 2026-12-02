@@ -13,6 +13,8 @@ import type { BriefCheck } from "@/lib/server/coworker";
 
 export interface ApprovalItem {
   key: string; kind: "HOLD" | "RELEASE" | "RETURN" | "OVERRULE";
+  /** An OVERRULE-kind item where the officer sent Scalpel's draft as it was: the draft, not a person, differs from the trace. */
+  asDrafted?: boolean;
   name: string; account: string; caseId: string; amount: number | null; amountText: string | null;
   by: string; ago: string; mine: boolean;
   agreed: boolean | null; aiText: string | null; clash: string | null;
@@ -60,7 +62,7 @@ export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; 
                 className={`queue-item ${on ? "queue-item-on" : ""}`}>
                 <span className="min-w-0 flex-1 text-left">
                   <span className="flex items-baseline justify-between gap-3">
-                    <span className="truncate font-semibold">{KIND[i.kind]} {i.amountText ? <span className="money">{i.amountText}</span> : null} · {i.name}</span>
+                    <span className="truncate font-semibold">{i.kind === "OVERRULE" && i.asDrafted ? "Differs from the trace" : KIND[i.kind]} {i.amountText ? <span className="money">{i.amountText}</span> : null} · {i.name}</span>
                     <span className="shrink-0 text-[12px] muted">{i.ago}</span>
                   </span>
                   <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px]">
@@ -85,7 +87,7 @@ export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; 
           className="card sticky top-20 p-5" data-testid="detail" aria-live="polite">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <h2 className="text-[21px]">{KIND[cur.kind]} {cur.amountText ? <span className="money">{cur.amountText}</span> : null} on {cur.name}</h2>
+              <h2 className="text-[21px]">{cur.kind === "OVERRULE" && cur.asDrafted ? "Differs from the trace" : KIND[cur.kind]} {cur.amountText ? <span className="money">{cur.amountText}</span> : null} on {cur.name}</h2>
               <p className="mt-0.5 text-[13px] muted">{cur.by} · {cur.ago} · <Link className="link" href={`/case/${cur.caseId}#acct-${cur.account}`}>{cur.caseId}</Link> · <span className="mono">{cur.account}</span></p>
             </div>
             {!cur.review && <div className="text-right"><p className="label">Victims&apos; money in it (record)</p><p className="money text-[20px]">{cur.traced}</p></div>}
@@ -120,6 +122,9 @@ export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; 
             {cur.mine ? <p className="chip chip-warn">You proposed this. Another supervisor must decide.</p>
               : cur.kind === "OVERRULE" ? (
                 <div className="flex flex-wrap items-start gap-3">
+                  <p className="w-full text-[13.5px]" data-testid="signoff-why">{cur.asDrafted
+                    ? "Sent as Scalpel drafted, but the trace says otherwise. Nobody went against the draft; the draft itself may be wrong. Check the payments."
+                    : "The officer went against Scalpel's draft. Check their reason against the payments."}</p>
                   <ActForm action={signoffAction} hidden={{ did: cur.did!, approve: "yes", note: "" }} label="Agree with the officer" testid="signoff-approve" />
                   <ActForm action={signoffAction} hidden={{ did: cur.did!, approve: "no" }} label="Send back" variant="danger" testid="signoff-back" className="flex min-w-[320px] flex-1 items-center gap-2">
                     <input name="note" placeholder="Why (the officer sees this)" className="input flex-1 py-2" />

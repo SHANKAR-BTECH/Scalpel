@@ -87,10 +87,38 @@ export default async function Assure() {
         </section>
       )}
 
+      {(() => {
+        // Who agreed without looking: rows the officer sent unopened; brief answers the supervisor gave on checks whose
+        // evidence he never opened; holds approved in a group (the picked hold had his full review).
+        const people = new Map<string, { total: number; blind: number; what: string }>();
+        const add = (by: string, total: number, blind: number, what: string) => { const k = `${by}|${what}`; const x = people.get(k) ?? { total: 0, blind: 0, what }; x.total += total; x.blind += blind; people.set(k, x); };
+        for (const x of d.decisions.filter((y) => y.draft && !y.by.startsWith("system"))) add(x.by, 1, x.reviewed === "unopened" ? 1 : 0, "plan rows sent without opening");
+        for (const f of d.findings.values()) {
+          const answered = Object.entries(f.answers).filter(([, a]) => a.verdict).map(([k]) => k);
+          add(f.by, answered.length, answered.filter((k) => !f.viewed.includes(k)).length, "brief answers without opening the evidence");
+        }
+        for (const p of d.proposals.filter((y) => y.review?.batch)) add(p.decidedBy ?? "", 1, 1, "holds approved in a group");
+        const list = [...people.entries()].map(([k, x]) => [k.split("|")[0]!, x] as const).filter(([by, x]) => by && x.total > 0);
+        if (!list.length) return null;
+        return (
+          <section className="mt-6 card p-4" data-testid="blind-rate">
+            <h2>Agreed without looking</h2>
+            <p className="mt-1 text-[13.5px] muted">How often each person went along without opening the evidence. One-click agreeing is fast; it shows up here.</p>
+            <table className="table mt-3 w-full text-[13.5px]">
+              <thead><tr><th>Person</th><th>What counts</th><th className="text-right">Without looking</th></tr></thead>
+              <tbody>{list.map(([by, x]) => (
+                <tr key={`${by}|${x.what}`} data-testid="blind-row" data-person={by}><td>{userById(by)?.name ?? by}</td><td className="muted">{x.what}</td>
+                  <td className={`text-right ${x.blind / x.total > 0.5 ? "text-[var(--warn)]" : ""}`}>{x.blind} of {x.total} ({Math.round((x.blind / x.total) * 100)}%)</td></tr>
+              ))}</tbody>
+            </table>
+          </section>
+        );
+      })()}
+
       <section className="mt-6 card p-4" data-testid="ledger">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2>Person and AI: every decision</h2>
-          <p className="text-[13px] muted">{count(d.decisions.length, "decisions")} · {d.decisions.filter(withAi).length} agreed with the AI · {d.decisions.filter((x) => !withAi(x)).length} overruled · <span data-testid="changed-after-ai">{d.decisions.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>
+          <p className="text-[13px] muted">{count(d.decisions.length, "decisions")} · <span data-testid="agreed-opened">{d.decisions.filter((x) => withAi(x) && x.reviewed !== "unopened").length} agreed after looking</span> · <span data-testid="as-drafted">{d.decisions.filter((x) => withAi(x) && x.reviewed === "unopened").length} sent as drafted without opening</span> · <span data-testid="overruled">{d.decisions.filter((x) => !withAi(x)).length} changed the draft</span> · <span data-testid="changed-after-ai">{d.decisions.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>
         </div>
         {d.decisions.length === 0 ? <p className="mt-2 text-[13.5px] muted">No decisions yet. They appear here as the fraud officer works cases.</p> : (
           <>

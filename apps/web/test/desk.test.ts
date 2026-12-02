@@ -170,7 +170,7 @@ describe("person and AI decide together", () => {
   });
 });
 
-import { telcoDecide, policePacket, saveTrace } from "@/lib/server/desk";
+import { telcoDecide, telcoSignoff, highImpact, policePacket, saveTrace } from "@/lib/server/desk";
 import { alerts, traceView } from "@/lib/server/telco";
 import { T } from "@/lib/server/telcodata";
 import { checkTrace, checkCall, pinKey } from "@/lib/server/tracecheck";
@@ -180,8 +180,17 @@ const commit = (alert: string, pins: PinRef[], act: TAction) => {
   const m = checkTrace(alert, pins).pins;
   const cite = m.filter((x) => !x.against.includes(act) && x.positive).map((x) => x.key);
   const sup = m.find((x) => x.for.includes(act));
-  const answers = Object.fromEntries(m.filter((x) => x.against.includes(act)).map((x) => [x.key, sup?.key ?? ""]));
+  const answers = Object.fromEntries(m.filter((x) => x.against.includes(act)).map((x) => [x.key, `I checked it and ${sup?.says ?? "the record"} outweighs it`]));
   return { cite, answers };
+};
+const ravi = userById("ravi")!;
+/** Decide; when the call needs a second analyst, Ravi signs it on his own login. */
+const td = async (...args: Parameters<typeof telcoDecide>) => {
+  const r = await telcoDecide(...args);
+  if (!/for sign-off/.test(r.message)) return r;
+  const x = (await desk()).telcoPending.at(-1)!;
+  expect(x.status).toBe("pending");
+  return telcoSignoff(ravi, x.sid, true, "");
 };
 import type { PinRef } from "@/lib/pins";
 
@@ -209,7 +218,7 @@ describe("Telco-A analyst decides with its AI", () => {
     await expect(telcoDecide(imran, a.id, "BAR_IMEI", "Signals match the suggestion", "", true)).rejects.toThrow(/Still missing/);
     await saveTrace(imran, a.id, rigPins(), ["many"], "");
     await expect(telcoDecide(imran, a.id, "BAR_IMEI", "Would cut off genuine customers", "", true)).rejects.toThrow(/Tick the pins/);
-    const r = await telcoDecide(imran, a.id, "BAR_IMEI", "Would cut off genuine customers", "route has 2 business lines", true, { ...commit(a.id, rigPins(), "BAR_IMEI"), second: "Ritu Sharma, shift lead" });
+    const r = await td(imran, a.id, "BAR_IMEI", "Would cut off genuine customers", "route has 2 business lines", true, commit(a.id, rigPins(), "BAR_IMEI"));
     expect(r.message).toMatch(/Reported to DoT/);
     const d = await desk();
     expect(d.telcoByAlert.get(a.id)!.agreed).toBe(true); // a SIM box uses no route: the AI also said bar the handset
@@ -252,7 +261,7 @@ describe("Telco-A analyst decides with its AI", () => {
   });
   it("a lookalike is never reported, and call records go only to police", async () => {
     await saveTrace(imran, "BIZ-1", bizPins(), [], "");
-    await telcoDecide(imran, "BIZ-1", "GENUINE", "Registered business traffic", "", true, commit("BIZ-1", bizPins(), "GENUINE"));
+    await td(imran, "BIZ-1", "GENUINE", "Registered business traffic", "", true, commit("BIZ-1", bizPins(), "GENUINE"));
     expect((await desk()).fri.size).toBe(0);
     await expect(policePacket(imran, "BIZ-1")).rejects.toThrow(/stay with Telco-A/);
     await expect(policePacket(imran, "RIG-1")).rejects.toThrow(/Save a trace/);
@@ -534,11 +543,19 @@ describe("Imran works beyond one alert: linked SIMs, the shop, who else gets cut
     const pins = [pin("number", GATEWAY.pilot), pin("spoof", GATEWAY.pilot), pin("stats", `${GATEWAY.pilot}||`), pin("route", r.id), pin("police", GATEWAY.pilot)];
     await saveTrace(imran, a.id, pins, [], "");
     const c = commit(a.id, pins, "BLOCK_ROUTE");
-    await expect(telcoDecide(imran, a.id, "BLOCK_ROUTE", "Signals match the suggestion", "", false, c)).rejects.toThrow(/second person/);
-    await expect(telcoDecide(imran, a.id, "BLOCK_ROUTE", "Signals match the suggestion", "", false, { ...c, second: "Anyone at all" })).rejects.toThrow(/second person/);
-    await telcoDecide(imran, a.id, "BLOCK_ROUTE", "Signals match the suggestion", "", false, { ...c, second: "Ritu Sharma, shift lead" });
+    // High impact and genuine lines cut: it waits for a second analyst, on their own login.
+    expect(highImpact(a, "BLOCK_ROUTE")).toBe(true);
+    expect(highImpact(a, "SUSPEND_TRUNK")).toBe(false);
+    const sent = await telcoDecide(imran, a.id, "BLOCK_ROUTE", "Signals match the suggestion", "", false, c);
+    expect(sent.message).toMatch(/Sent to Ravi for sign-off/);
+    expect((await desk()).telcoByAlert.has(a.id)).toBe(false);
+    await expect(telcoDecide(imran, a.id, "SUSPEND_TRUNK", "Signals match the suggestion", "", false, commit(a.id, pins, "SUSPEND_TRUNK"))).rejects.toThrow(/waiting for a second analyst/);
+    const sid = (await desk()).telcoPending.at(-1)!.sid;
+    await expect(telcoSignoff(imran, sid, true, "")).rejects.toThrow(/Another analyst/);
+    await expect(telcoSignoff(ravi, sid, false, "")).rejects.toThrow(/Say why/);
+    await telcoSignoff(ravi, sid, true, "");
     const t = (await desk()).telcoByAlert.get(a.id)!;
-    expect(t.second).toBe("Ritu Sharma, shift lead");
+    expect(t.second).toBe("Ravi Menon");
     expect(t.cutOff).toBeGreaterThan(0);
   });
 
@@ -570,11 +587,13 @@ describe("Imran commits first: cited pins, answers to the pins against him, and 
     const gen = checkCall("BIZ-1", pins, "GENUINE", [pinKey(pins[4]!), pinKey(pins[2]!)], {});
     expect(gen.against.map((x) => x.label).join(" ")).toMatch(/Handset/);
     expect(gen.ready).toBe(false);
-    expect(checkCall("BIZ-1", pins, "GENUINE", [pinKey(pins[0]!), pinKey(pins[4]!)], { [pinKey(pins[0]!)]: pinKey(pins[4]!) }).badCites).toHaveLength(1);
-    const ok = checkCall("BIZ-1", pins, "GENUINE", [pinKey(pins[4]!), pinKey(pins[2]!)], { [pinKey(pins[0]!)]: pinKey(pins[4]!) });
+    const words = "The registration shows a real business sender";
+    expect(checkCall("BIZ-1", pins, "GENUINE", [pinKey(pins[0]!), pinKey(pins[4]!)], { [pinKey(pins[0]!)]: words }).badCites).toHaveLength(1);
+    const ok = checkCall("BIZ-1", pins, "GENUINE", [pinKey(pins[4]!), pinKey(pins[2]!)], { [pinKey(pins[0]!)]: words });
     expect(ok.problems).toEqual([]);
-    // An answer must be a pin that supports the call.
-    expect(checkCall("BIZ-1", pins, "GENUINE", [pinKey(pins[4]!), pinKey(pins[2]!)], { [pinKey(pins[0]!)]: pinKey(pins[3]!) }).ready).toBe(false);
+    // Only his own words count: pointing at another pin, or a word or two, does not.
+    expect(checkCall("BIZ-1", pins, "GENUINE", [pinKey(pins[4]!), pinKey(pins[2]!)], { [pinKey(pins[0]!)]: pinKey(pins[4]!) }).ready).toBe(false);
+    expect(checkCall("BIZ-1", pins, "GENUINE", [pinKey(pins[4]!), pinKey(pins[2]!)], { [pinKey(pins[0]!)]: "fine" }).ready).toBe(false);
   });
   it("a 'no' is a finding: no police letter argues against keeping a line live", () => {
     const sim = T.attach.find((x) => x.imei === W.rigs[0]!.imei)!.msisdn;
@@ -597,8 +616,8 @@ describe("Imran commits first: cited pins, answers to the pins against him, and 
     await saveTrace(imran, "ABUSE-1", pins, [], "");
     const k = commit("ABUSE-1", pins, "DISCONNECT");
     expect(Object.keys(k.answers).length).toBeGreaterThanOrEqual(2); // the registration and the papers both argue back
-    await expect(telcoDecide(imran, "ABUSE-1", "DISCONNECT", "Signals match the suggestion", "", false, k)).rejects.toThrow(/second person/);
-    await telcoDecide(imran, "ABUSE-1", "DISCONNECT", "Signals match the suggestion", "", false, { ...k, second: "Arjun Nair, senior analyst" });
+    await expect(telcoDecide(imran, "ABUSE-1", "DISCONNECT", "Signals match the suggestion", "", false, { ...k, answers: {} })).rejects.toThrow(/own words/);
+    await td(imran, "ABUSE-1", "DISCONNECT", "Signals match the suggestion", "", false, k);
     const t = (await desk()).telcoByAlert.get("ABUSE-1")!;
     expect(t.agreed).toBe(true);
     expect(t.answers.length).toBeGreaterThanOrEqual(2);
@@ -767,7 +786,7 @@ describe("Slice 3: the rig comes back, past decisions return, the assistant chal
   beforeEach(() => useStore(new MemoryStore()));
   const barRig1 = async () => {
     await saveTrace(imran, "RIG-1", rigPins(), [], "");
-    await telcoDecide(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, { ...commit("RIG-1", rigPins(), "BAR_IMEI"), second: "Ritu Sharma, shift lead" });
+    await td(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, commit("RIG-1", rigPins(), "BAR_IMEI"));
   };
   const subOf = (n: string) => T.subscribers.find((x) => x.msisdn === n)!;
   it("the watch alerts appear only after RIG-1 is barred", async () => {
@@ -800,7 +819,7 @@ describe("Slice 3: the rig comes back, past decisions return, the assistant chal
     expect(c1.challenge.filter((x) => !x.done)).toHaveLength(2); // overruling the scorecard: reports and police not checked
     const pins = [...base, pin("chakshu", sim), pin("police", sim)];
     await saveTrace(imran, "NEW-2", pins, [], "");
-    await telcoDecide(imran, "NEW-2", "CLOSE", "Would cut off genuine customers", "own IDs, calls both ways", false, commit("NEW-2", pins, "CLOSE"));
+    await td(imran, "NEW-2", "CLOSE", "Would cut off genuine customers", "own IDs, calls both ways", false, commit("NEW-2", pins, "CLOSE"));
     expect((await desk()).telcoByAlert.get("NEW-2")!.agreed).toBe(false);
   });
   it("the DoT draft can't be signed with an unbacked line; tying or deleting it signs", async () => {
@@ -1063,5 +1082,32 @@ describe("Imran's trace against the AI's draft", () => {
     expect(t.vsAi!.drafted).toBe(dr.pins.length);
     expect(t.vsAi!.kept).toBe(dr.pins.length - 1);
     expect(res.message).toMatch(/of the AI's/);
+  });
+});
+
+describe("Imran's one alert page: the checks run by themselves", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("GW-1: four checks, only 'who shares the line' is red, and they open the trunk suspension", async () => {
+    const { autoChecks } = await import("@/lib/server/tracecheck");
+    const { checks, pins } = autoChecks("GW-1");
+    expect(checks.map((c) => c.key)).toEqual(["police", "papers", "swap", "shares"]);
+    expect(checks.filter((c) => c.red).map((c) => c.key)).toEqual(["shares"]);
+    expect(pins.some((p) => p.kind === "number")).toBe(true);
+    const { runAlertChecks } = await import("@/lib/server/desk");
+    await runAlertChecks(imran, "GW-1");
+    const tr = (await desk()).traces.get("GW-1")!;
+    expect(checkTrace("GW-1", tr.pins).actions.find((x) => x.action === "SUSPEND_TRUNK")!.ready).toBe(true);
+    // Suspending only this customer's trunk needs no second analyst.
+    const m = checkTrace("GW-1", tr.pins).pins;
+    const cite = m.filter((x) => !x.against.includes("SUSPEND_TRUNK")).map((x) => x.key);
+    const r = await telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} });
+    expect(r.message).toMatch(/^Recorded/);
+  });
+  it("a long-time owner's SIM swap shows red; a police letter shows red", async () => {
+    const { autoChecks } = await import("@/lib/server/tracecheck");
+    for (const id of ["SIM-2", "FWD-1"]) {
+      const c = autoChecks(id).checks;
+      expect(c.some((x) => x.red), id).toBe(true);
+    }
   });
 });
