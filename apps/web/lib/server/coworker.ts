@@ -62,13 +62,22 @@ export function blindSpot(v: AccountView): boolean {
  *  that mistake and says so. Only people's catches count (seeded work never does). */
 export const LEARN_AFTER = 2;
 export interface Lessons { salary: number; police: number }
-export function lessonsOf(d: Desk): Lessons {
+/** Scalpel's mistakes and people's catches, counted one way everywhere: an officer's plan counts once however many
+ *  rows it corrected, and a supervisor's review counts once per check. Assure and the learning panel both use this. */
+export function catchesOf(d: Desk) {
   const human = (by: string) => !by.startsWith("system");
-  // One plan counts once, however many rows it corrected: a lesson needs separate people or separate cases.
-  const salary = new Set(d.decisions.filter((x) => x.draftWrong && x.caught && human(x.by)).map((x) => `${x.caseId}|${x.by}`)).size
-    + [...d.findings.values()].filter((f) => human(f.by) && f.caught.includes("path")).length;
-  const police = [...d.findings.values()].filter((f) => human(f.by) && f.caught.includes("police")).length;
-  return { salary, police };
+  const plan = (x: { caseId: string; by: string }) => `${x.caseId}|${x.by}`;
+  const decs = d.decisions.filter((x) => human(x.by));
+  const officer = { wrong: new Set(decs.filter((x) => x.draftWrong).map(plan)).size, caught: new Set(decs.filter((x) => x.draftWrong && x.caught).map(plan)).size };
+  const reviews = [...d.findings.values()].filter((f) => human(f.by));
+  const supervisor = { wrong: reviews.reduce((n, f) => n + (f.aiWrong?.length ?? 0), 0), caught: reviews.reduce((n, f) => n + (f.caught?.length ?? 0), 0) };
+  const path = reviews.filter((f) => f.caught?.includes("path")).length, police = reviews.filter((f) => f.caught?.includes("police")).length;
+  return { officer, supervisor, salary: officer.caught + path, police };
+}
+
+export function lessonsOf(d: Desk): Lessons {
+  const c = catchesOf(d);
+  return { salary: c.salary, police: c.police };
 }
 export const learned = (n: number) => n >= LEARN_AFTER;
 
@@ -126,7 +135,8 @@ function evidenceFor(v: AccountView, caseId: string): Evidence[] {
   ];
   const seen = new Set<string>();
   const money = [...fromVictims, ...moves].filter((e) => !seen.has(e.id) && seen.add(e.id));
-  return [...money.sort((a, b) => b.amount - a.amount).slice(0, 4), ...own.sort((a, b) => b.at - a.at).slice(0, 3)];
+  // The 4 biggest payments that brought victims' money here, shown in time order (Ask cites these same ids).
+  return [...money.sort((a, b) => b.amount - a.amount).slice(0, 4).sort((a, b) => a.at - b.at), ...own.sort((a, b) => a.at - b.at).slice(-3)];
 }
 
 const YEAR = 365 * 86_400_000;
@@ -160,21 +170,22 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
       : swap ? "The SIM was swapped just before the money arrived. The real owner may have lost control of this account."
       : null;
     const age = d.now - v.a.openedAt;
+    const sure = dr.wrong ? Math.min(ai.confidence, 0.7) : ai.confidence;
+    const unsure = [
+      ...(dr.carve ? [`whether keeping the latest salary (${inr(dr.carve.amount)}) out is right: the trace may already keep the holder's own money out`] : []),
+      ...(ai.clash ? [ai.clash] : []),
+      ...(score !== null && score >= 0.2 && score < 0.8 && !ai.clash ? [`who the holder is: the mule-score model is unsure (${Math.round(score * 100)}/100)`] : []),
+      ...(magistrateState(v, d.now).late ? ["whether the magistrate was told within 24 hours"] : []),
+    ];
     return {
       account: v.a.id, name: holderName(v.a), hop: v.hop,
       sub: `${TYPE[v.a.type] ?? v.a.type}, ${v.a.holder.city}, opened ${age > YEAR ? `${Math.floor(age / YEAR)} yr ago` : `${Math.max(1, Math.round(age / 86_400_000))} days ago`}`,
       // "Strong" comes from the same verdict as the sentence: sure, unflagged, and not leaning on the salary carve-out.
-      choice: dr.choice, amount: dr.amount, strong: flag === null && !dr.wrong && ai.confidence >= 0.85,
-      headline: dr.headline, why: ai.clues ?? [], clash: ai.clash, rules: ai.rules, network: (ai.network ?? []).map((x) => x.label),
-      sure: dr.wrong ? Math.min(ai.confidence, 0.7) : ai.confidence,
-      unsure: [
-        ...(dr.carve ? [`whether keeping the latest salary (${inr(dr.carve.amount)}) out is right: the trace may already keep the holder's own money out`] : []),
-        ...(ai.clash ? [ai.clash] : []),
-        ...(score !== null && score >= 0.2 && score < 0.8 && !ai.clash ? [`who the holder is: the mule-score model is unsure (${Math.round(score * 100)}/100)`] : []),
-        ...(magistrateState(v, d.now).late ? ["whether the magistrate was told within 24 hours"] : []),
-      ],
+      choice: dr.choice, amount: dr.amount, strong: flag === null && !dr.wrong && !ai.clash && ai.confidence >= 0.85,
+      headline: dr.headline, why: ai.clues ?? [], clash: ai.clash, rules: magistrateState(v, d.now).late ? ["No proof yet that the magistrate was told within 24 hours of the seizure.", ...ai.rules] : ai.rules, network: (ai.network ?? []).map((x) => x.label),
+      sure, unsure,
       flag, lean: dr.wrong ? "salary" : null, fix: dr.ai.suggest === "HOLD" ? dr.ai.amount : 0, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
-      evidence: ev, answers: answersFor(v, caseId, dr, { now: d.now, lessons: { ...L, after: LEARN_AFTER }, carve: dr.carve ?? undefined, ids: ev.filter((e) => e.kind === "victim" || e.kind === "move").map((e) => e.id), network: (ai.network ?? []).map((x) => x.label), clues: ai.clues, clash: ai.clash }), whyBars: v.a.score?.why ?? [], whatIf: whatIf(v),
+      evidence: ev, answers: answersFor(v, caseId, dr, { now: d.now, lessons: { ...L, after: LEARN_AFTER }, carve: dr.carve ?? undefined, ids: ev.filter((e) => e.kind === "victim" || e.kind === "move").map((e) => e.id), network: (ai.network ?? []).map((x) => x.label), clues: ai.clues, clash: ai.clash, sure, unsure }), whyBars: v.a.score?.why ?? [], whatIf: whatIf(v),
       returned: back?.signoff ? { by: returnedBy(back.signoff.by), note: back.signoff.note } : null,
     };
   });
@@ -220,7 +231,7 @@ export const aiWrong = (r: BriefRecord, L: Lessons): BriefKey[] => BRIEF_KEYS.fi
 export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; to: string; amount: number; id: string } | null, police: { issuer: string; asked: string }, left: number, L: Lessons, changed = false): BriefCheck[] {
   const fact: Record<BriefKey, string> = {
     path: step ? `First step: ${step.from} → ${step.to}, ${inr(step.amount)} (${step.id})` : "No pinned payment leads into this account.",
-    amount: `Hold ${inr(r.hold)} · victims' money here ${inr(Math.round(r.traced / 100) * 100)}`,
+    amount: `Hold ${inr(r.hold)} · victims' money here ${inr(r.traced)}`,
     income: `${r.income ?? "No regular salary or pension comes into this account."} Left to use after the hold: ${inr(left)}.`,
     police: `${police.issuer} · signed: ${r.signed ? "yes" : "no"} · magistrate told: ${r.magistrate && !r.magistrateLate ? "yes" : r.magistrateLate ? (r.magistrate ? "late, after 24 hours" : "no, 24 hours have passed") : `not yet, due by ${when(r.magistrateDue)}`} · asks for ${police.asked}${r.failed.length && !r.usable ? ` · state court rule check: ${[...r.failed].sort((a, b) => Number(/HC|High Court/.test(b)) - Number(/HC|High Court/.test(a))).join(" ")}` : ""}`,
   };

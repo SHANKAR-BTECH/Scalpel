@@ -87,8 +87,12 @@ async function reviewAndApprove(p: Page) {
 /** Ravi, the second Telco-A analyst, signs a waiting call on his own login. */
 async function raviSigns(browser: Browser, alert: string) {
   const ravi = await as(browser, "ravi");
+  // His own page lists what waits for his signature.
+  await expect(ravi.getByTestId("to-sign")).toContainText("Waiting for your sign-off");
   await ravi.goto(`/telco/${alert}`);
   await expect(ravi.getByTestId("pending-signoff")).toBeVisible();
+  // Over a red check he signs in his own words too.
+  if (await ravi.getByTestId("signoff-why").count()) await ravi.getByTestId("signoff-why").fill("I checked the reports myself and agree the calls pretend to be the bank");
   await ravi.getByTestId("signoff-sign").click();
   await expect(ravi.getByTestId("flash")).toContainText("Signed", { timeout: 10_000 });
   await ravi.context().close();
@@ -849,10 +853,15 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await expect(imran.getByTestId("desk-decide")).toHaveCount(0);
   await imran.getByTestId("run-checks").click();
   await expect(imran.getByTestId("auto-check")).toHaveCount(4, { timeout: 15_000 });
-  await expect(imran.getByTestId("desk-opt-KEEP_LIVE")).toContainText("Needs: the police letter");
+  await expect(imran.getByTestId("desk-opt-KEEP_LIVE")).toContainText("Needs: a police letter");
   // Blocking the whole gateway is high impact and cuts genuine lines: it goes to Ravi.
   await imran.getByTestId("desk-opt-BLOCK_ROUTE").locator("input").check();
   await expect(imran.getByTestId("desk-second")).toContainText("high impact");
+  // The red "who shares the line" check argues against it: only his own words get past it, and "ok ok ok ok" doesn't.
+  await imran.getByTestId("desk-answer").fill("ok ok ok ok ok ok");
+  await imran.getByTestId("desk-reason").selectOption("Signals match the suggestion");
+  await expect(imran.getByTestId("desk-decide")).toBeDisabled();
+  await imran.getByTestId("desk-answer").fill("The gateway carried every spoofed call, so the business lines must move");
   await imran.getByTestId("desk-reason").selectOption("Signals match the suggestion");
   await expect(imran.getByTestId("desk-decide")).toBeEnabled({ timeout: 10_000 });
   await imran.getByTestId("desk-decide").click();
@@ -860,6 +869,7 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   // Ravi sends it back with a reason; Imran sees it and makes the narrower call himself.
   const ravi = await as(browser, "ravi");
   await ravi.goto("/telco/GW-1");
+  await expect(ravi.getByTestId("pending-signoff")).toContainText("Overrules a red check");
   await ravi.getByTestId("signoff-note").fill("Two genuine business lines share that gateway. Suspend the trunk.");
   await ravi.getByTestId("signoff-sendback").click();
   await expect(ravi.getByTestId("flash")).toContainText("Sent back", { timeout: 10_000 });

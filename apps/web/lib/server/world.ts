@@ -174,7 +174,9 @@ export function model(): Model {
     };
     const asked: Action = r.asksWholeAccount ? { kind: "WHOLE_FREEZE", account: a.id } : { kind: "EXACT_HOLD", account: a.id, amount: r.amountRequested ?? 0 };
     const gate = evaluateGate(asked, ctx, policy);
-    const suggested = gate.action?.kind === "EXACT_HOLD" ? gate.action.amount : gate.action?.kind === "WHOLE_FREEZE" ? Math.max(0, t.balance) : 0;
+    // Holds are whole rupees: the suggestion is floored once, here, so every screen shows the same figure.
+    const raw = gate.action?.kind === "EXACT_HOLD" ? gate.action.amount : gate.action?.kind === "WHOLE_FREEZE" ? Math.max(0, t.balance) : 0;
+    const suggested = Math.floor(raw / 100) * 100;
     accounts.set(a.id, {
       a, balance: Math.max(0, t.balance), traced: t.tainted, received: t.receivedTaint, hop: t.hop, victimShares: t.taint,
       request: r, req, role, asked, gate, suggested, phone: phoneOfAcct.get(a.id),

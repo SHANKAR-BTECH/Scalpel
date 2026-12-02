@@ -128,6 +128,7 @@ function meaning(p: PinRef, positive: boolean): PinMeaning {
       if (r.sims.length > 2) return m(`${r.sims.length} SIMs on one person's ID`, ["BAR_IMEI"], ["CLOSE"]);
       return r.found ? m(`an ID with only ${r.sims.length} SIM${r.sims.length === 1 ? "" : "s"} on it`, ["CLOSE"]) : m("the ID document");
     }
+    case "route": { const r = route(key); return r.lines.length ? m(`${r.lines.length} registered business line${r.lines.length === 1 ? "" : "s"} share this gateway route`, ["SUSPEND_TRUNK"], ["BLOCK_ROUTE"]) : m("the gateway route"); }
     case "group": { const r = sisters(key); return r.overLimit ? m(`${r.docCount} SIMs on one person's ID`, ["BAR_IMEI", "BLOCK_ROUTE"], ["GENUINE", "CLOSE"]) : m("the linked SIMs"); }
     case "shop": { const r = shopLookup(key); return r.found && (!r.verified || r.docsReused.length > 0) ? m("a shop that reused ID documents or is not verified", ["BAR_IMEI", "BLOCK_ROUTE"]) : m("the shop"); }
     case "spoof": return m("calls that carried someone else's caller ID", ["SUSPEND_TRUNK", "BLOCK_ROUTE"], ["BAR_IMEI"]);
@@ -167,7 +168,7 @@ function needs(s: Scope, inPins: PinRef[]): Record<TAction, Need[]> {
     BAR_IMEI: [[hs.length > 0, "the handset (look it up and pin it)", "imei", imei], [enoughSims && pinnedSims.size > 0, "the SIMs in the handset (pin them all)", "imei", imei], [statsHandset, "call statistics for the handset", "cdr", imei], [has("tower"), "the tower it uses (click one of the handset's towers, then pin it)", "imei", imei]],
     BLOCK_ROUTE: [[has("route"), "the gateway lookup (who else uses it)", "route", GATEWAY.trunk], [has("spoof"), "the switch log (whose numbers the calls carried)", "switch", num], [statsAny, "call statistics", "cdr", imei || num]],
     SUSPEND_TRUNK: [[has("number"), "the trunk's subscriber record (who rents it)", "sub", num], [has("spoof"), "the switch log (whose numbers the calls carried)", "switch", num], [statsAny, "call statistics", "cdr", num]],
-    KEEP_LIVE: [[has("police"), "the police letter on file", "sub", policeSim], [has("number") || hs.length > 0, "the number or handset", "sub", num]],
+    KEEP_LIVE: [[has("police"), "a police letter asking to keep the line live", "sub", policeSim], [has("number") || hs.length > 0, "the number or handset", "sub", num]],
     DISCONNECT: [[has("number"), "the number's subscriber record", "sub", num], [statsAny, "call statistics", "cdr", num], [has("swap") || has("forwarding") || has("spoof") || impersonation, "what makes the line bad (a swap, forwarding, the switch log, or reports of what the calls were)", "sub", num]],
     REVERIFY: [[has("number"), "the number's subscriber record", "sub", num], [has("swap"), "the SIM swap history", "sub", num]],
     LABEL_SPAM: [[has("number"), "the number", "sub", num], [has("chakshu"), "the citizen reports", "sub", num], [statsAny, "call statistics", "cdr", num]],
@@ -305,6 +306,12 @@ export interface CallCheck {
   against: { key: string; label: string; says: string; answer: string | null; options: { key: string; label: string; says: string }[] }[];
   problems: string[];
 }
+/** His own words: at least 6 words, at least 4 different real words, never a pin key. "ok ok ok ok" doesn't count. */
+export function ownWords(t: string): boolean {
+  const w = t.toLowerCase().split(/\s+/).filter(Boolean);
+  const real = new Set(w.filter((x) => /^[a-z\u0900-\u097f]{3,}/.test(x)));
+  return w.length >= 6 && real.size >= 4 && !t.includes("::");
+}
 export function checkCall(alertId: string, pins: PinRef[], action: TAction, cited: string[], answers: Record<string, string>): CallCheck {
   const s = scope(alertId);
   if (!s) return { ready: false, missing: [], badCites: [], cited: [], challenge: [], against: [], problems: ["Unknown alert."] };
@@ -319,10 +326,10 @@ export function checkCall(alertId: string, pins: PinRef[], action: TAction, cite
   const supporters = sorted.meanings.filter((m) => m.for.includes(action));
   const against = sorted.meanings.filter((m) => m.against.includes(action)).map((m) => {
     const a = answers[m.key];
-    // A red check is overruled only in his own words (at least 4 words), never by pointing at some other pin; the
+    // A red check is overruled only in his own words (ownWords), never by pointing at some other pin; the
     // call then goes to a second analyst. A pin key or a few letters don't count.
     const words = (a ?? "").trim();
-    return { key: m.key, label: m.label, says: m.says, answer: words.split(/\s+/).length >= 4 && !words.includes("::") ? words.slice(0, 300) : null, options: supporters.map((x) => ({ key: x.key, label: x.label, says: x.says })) };
+    return { key: m.key, label: m.label, says: m.says, answer: ownWords(words) ? words.slice(0, 300) : null, options: supporters.map((x) => ({ key: x.key, label: x.label, says: x.says })) };
   });
   const verb = ACTION_LABEL[action].toLowerCase();
   const challenge = challengeFor(s, sorted.inScope, action);
@@ -417,6 +424,8 @@ export function autoChecks(alertId: string): { pins: PinRef[]; checks: AutoCheck
     pin({ kind: "police", ref: r.msisdn, label: r.police ? `${r.msisdn}: police letter on file` : `${r.msisdn}: no police letter` });
     pin({ kind: "bulk", ref: r.msisdn, label: r.bulk ? `${r.msisdn}: company papers on file` : `${r.msisdn}: no company papers` });
     pin({ kind: "swap", ref: r.msisdn, label: r.swaps?.length ? `${r.msisdn} swapped` : `${r.msisdn}: no SIM swap` });
+    // What people who reported it said the calls were: the assistant's "before you record" asks for it on some calls.
+    pin({ kind: "chakshu", ref: r.msisdn, label: r.chakshu ? `${r.msisdn}: ${r.chakshu} citizen reports` : `${r.msisdn}: no citizen reports` });
     if (s.a.kind === "MSISDN") pin({ kind: "dlt", ref: r.msisdn, label: r.dlt ? `${r.msisdn}: registered business sender` : `${r.msisdn}: no sender registration` });
   }
   for (const id of s.routes) pin({ kind: "route", ref: id, label: `${id} · ${route(id).lines.length} other lines` });
@@ -433,7 +442,7 @@ export function autoChecks(alertId: string): { pins: PinRef[]; checks: AutoCheck
     { key: "police", title: "Police letter", red: police.length > 0, says: police.length ? `A police letter asks to keep ${police.map((p) => p.ref).join(", ")} live.` : `No police letter on ${nums.length} number${nums.length === 1 ? "" : "s"} checked.` },
     { key: "papers", title: "Company papers", red: papers.length > 0, says: papers.length ? `${papers.map((p) => p.ref).join(", ")} ${papers.length === 1 ? "is" : "are"} a registered business (papers or sender registration on file).` : "No company papers or business sender registration on file." },
     { key: "swap", title: "SIM swap", red: longOwner.length > 0, says: longOwner.length ? `A long-time owner's SIM was swapped (${longOwner.map((x) => x.p.ref).join(", ")}): the owner may be a victim.` : swaps.length ? `Swapped on a new connection (${swaps.map((x) => x.p.ref).join(", ")}).` : "No SIM swap on record." },
-    { key: "shares", title: "Who shares the line", red: routeLines > 0 || shared > 0, says: routeLines ? `${routeLines} registered business line${routeLines === 1 ? "" : "s"} share the same gateway route.` : shared ? `${shared} other SIM${shared === 1 ? "" : "s"} sit on the same person's ID.` : "Nobody else shares this line or handset." },
+    { key: "shares", title: "Who shares the line", red: routeLines > 0, says: routeLines ? `${routeLines} registered business line${routeLines === 1 ? "" : "s"} share the same gateway route.` : shared ? `${shared} other SIM${shared === 1 ? " sits" : "s sit"} on the same person's ID: the hunt for linked SIMs covers ${shared === 1 ? "it" : "them"}.` : "Nobody else shares this line or handset." },
   ];
   return { pins, checks };
 }

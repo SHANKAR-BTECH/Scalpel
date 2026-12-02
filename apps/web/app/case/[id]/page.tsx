@@ -13,11 +13,11 @@ import { CountUp } from "@/components/CountUp";
 import { CaseWork, type DoneItem, type PhoneHelp } from "@/components/CaseWork";
 import { draftPlan } from "@/lib/server/coworker";
 import { askTelcoAction } from "@/app/actions";
-import { ago, inr, when, count } from "@/lib/format";
+import { ago, inr, when, count, plainRefusal } from "@/lib/format";
 import { userById } from "@/lib/users";
 import { LearningPanel } from "@/components/LearningPanel";
 import { learningView } from "@/lib/server/coworker";
-import { alerts, ACTION_LABEL } from "@/lib/server/telco";
+import { alerts, alertForTarget, ACTION_LABEL } from "@/lib/server/telco";
 
 export default async function CasePage({ params }: { params: Promise<{ id: string }> }) {
   const u = await requireUser("officer", "supervisor");
@@ -115,7 +115,8 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
           <div className="thread mt-2" aria-label={`${inr(heldTotal)} of ${inr(tracedTotal)} victims' money held`}>
             <span className="thread-fill" style={{ width: `${tracedTotal ? Math.min(100, (heldTotal / tracedTotal) * 100) : 0}%` }} />
           </div>
-          <p className="mt-1.5 text-[13px] muted"><span className="money text-[var(--fg)]">{inr(heldTotal)}</span> of <span className="money text-[var(--fg)]">{inr(tracedTotal)}</span> victims&apos; money in these accounts is held. A hold is never more than the victims&apos; money in the account.</p>
+          <p className="mt-1.5 text-[13px] muted"><span className="money text-[var(--fg)]">{inr(heldTotal)}</span> of <span className="money text-[var(--fg)]">{inr(tracedTotal)}</span> victims&apos; money in these accounts is held. A hold is never more than the victims&apos; money in the account.
+            {tracedTotal - c.catchable >= 100 && <> Of it, <span className="money text-[var(--fg)]">{inr(c.catchable)}</span> is this case&apos;s victims&apos; money (the figure on the inbox); <span className="money text-[var(--fg)]">{inr(tracedTotal - c.catchable)}</span> belongs to victims on other cases whose money reached the same accounts, and goes back to them.</>}</p>
           <div id="accounts" className="card board mt-3 scroll-mt-24" data-testid="accounts">
             <div className="board-head"><span>Account</span><span>Layer</span><span>Mule score</span><span className="text-right">Victims&apos; money here</span><span className="text-right">Status</span><span /></div>
             {withMoney.map((v) => <AccountRow key={v.a.id} v={v} desk={d} />)}
@@ -154,14 +155,17 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
               {rigTargets.map(({ rig, gw, t, kind, value }) => {
                 const ask = asks.find((a) => a.kind === kind && a.value === value);
                 const done = d.actions.find((a) => a.kind === kind && a.value === value && a.outcome === "BLOCKED");
+                // The alert's decision at Telco-A is the latest word on this phone.
+                const al = alertForTarget(value), dec = al ? d.telcoByAlert.get(al.id) : undefined;
                 return (
                   <li key={value} className="rounded-xl bg-[var(--phone-tint)] p-3 text-[13.5px]">
                     <p className="font-semibold text-[var(--phone)]">{gw ? `Internet calling line (SIP trunk ${GATEWAY.trunk})` : rig ? `${rig.kind === "simbox" ? "SIM box" : "One handset"} with ${rig.sims.length} SIMs` : "One SIM, swapped recently"}</p>
                     <p className="mono text-[12px] muted">{kind === "IMEI" ? `IMEI ${value}` : value}</p>
                     {gw && <p className="mt-1 text-[12.5px] muted">Rented by {GATEWAY.company}. On this kind of line the caller sets the number shown, so victims saw other people&apos;s numbers (below).</p>}
                     {rig && <p className="mt-1 text-[12.5px] muted">Cell {rig.cell}. {rig.kind === "simbox" ? "Its calls go out over the radio network through its own SIMs, so victims saw those SIMs' real numbers." : ""}</p>}
-                    {done ? <p className="mt-2 chip chip-good">Blocked by Telco-A {ago(done.at, d.now)}</p>
-                      : ask?.done ? <p className="mt-2 chip chip-bad">Telco-A refused: {ask.done.reasons[0]}</p>
+                    {dec ? <p className="mt-2 chip chip-wrap chip-good" data-testid="phone-decided">Telco-A decided on alert {al!.id}: {ACTION_LABEL[dec.action]}, {ago(dec.at, d.now)}</p>
+                      : done ? <p className="mt-2 chip chip-good">Blocked by Telco-A {ago(done.at, d.now)}</p>
+                      : ask?.done ? <p className="mt-2 chip chip-wrap chip-bad">Telco-A did not block it: {plainRefusal(ask.done.reasons[0] ?? "")}</p>
                       : ask ? <p className="mt-2 chip chip-warn">Asked Telco-A {ago(ask.at, d.now)}</p>
                       : u.role === "officer" && (
                         <ActForm action={askTelcoAction} hidden={{ case: c.id, kind, value, note: `Calls behind ${c.id}` }} label={kind === "IMEI" ? "Ask Telco-A to block this handset" : gw ? "Ask Telco-A to stop this line" : "Ask Telco-A to block this SIM"} variant="phone" size="sm" className="mt-2" testid={`ask-${kind}`} />
@@ -224,6 +228,22 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "TELCO_SHOP": return `Telco-A (${who}) ${p.outcome === "SUSPENDED" ? "suspended" : "could not suspend"} shop ${p.pos}`;
     case "POLICE_PACKET": return `Telco-A packed call records for ${p.alert} for the police (not shared with the bank)`;
     case "DRAFT_SIGNED": return `Telco-A (${who}) signed its report to DoT on ${p.alert}`;
-    default: return `${who}: ${e.type}`;
+    case "TELCO_PENDING": return `Telco-A (${who}) asked a second analyst to sign off ${(ACTION_LABEL as Record<string, string>)[p.action]?.toLowerCase() ?? "an action"} on ${p.alert}`;
+    case "TELCO_SIGNOFF": return `${who} ${p.approved ? "signed off" : "sent back"} Telco-A's call${p.note ? `: "${p.note}"` : ""}`;
+    case "TELCO_LINK": return `Telco-A (${who}) ${p.ok ? "linked" : "could not link"} ${p.alert} to ${p.to}`;
+    case "CEIR_REQUEST": return `Telco-A asked DoT's stolen-handset register to bar handset ${p.imei} (${p.alert})`;
+    case "DOT_FRI": return `DoT raised the fraud-risk rating of ${count((p.msisdns as unknown[] ?? []).length, "numbers")} to high after Telco-A's report on ${p.alert}`;
+    case "SIM_CHECK": return `${who} checked whether ${p.msisdn}'s SIM was swapped: ${p.swappedHoursAgo === null ? "no recent swap" : `swapped ${p.swappedHoursAgo} hours ago`}`;
+    case "SIGNOFF": return `${who} ${p.approved ? "signed off" : "turned down"} a change to Scalpel's draft${p.note ? `: "${p.note}"` : ""}`;
+    case "REVIEW_FINDINGS": return `${who} recorded their checks of the hold${p.afterAssistant ? " (revised)" : ""}`;
+    case "PROOF_CHECK": return `${who} spot-checked a hold on ${acct}: ${p.ok ? "it matched the record" : "it did not match the record"}`;
+    case "PROOF_SIGNED": return `${who} signed the proof of the case's holds`;
+    case "SEED_HOLDS": return "Four holds were placed for the supervisor's review";
+    case "CLOCK_MOVED": return `${who} moved the demo clock on ${count(Number(p.days) || 0, "days")}`;
+    case "LEA_CHECK": return `${who} checked a police request (${p.ref}): ${p.ok ? "it matched" : "it did not match"}`;
+    case "LEA_DECISION": return `${who} decided a police request: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;
+    case "RETURN_CHECK": return `${who} checked a request to bring numbers back into service`;
+    case "RETURN_DECISION": return `${who} decided a request to bring numbers back into service: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;
+    default: return `${who} made a change to the case`;
   }
 }

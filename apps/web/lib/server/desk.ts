@@ -15,7 +15,7 @@ import { store, type Store, type Note } from "./store";
 import { model, policyNow, START, W, isProtectedNumber, holderName, type AccountView, type WRig } from "./world";
 import type { User } from "@/lib/users";
 import { aiView, REASONS, SIGNOFF_AT, CHOICE_LABEL, type Choice } from "./judge";
-import { alertById, alertShown, ACTION_LABEL, TREASONS, TELCO_PEERS, type TAction } from "./telco";
+import { alertById, alertForTarget, alertShown, ACTION_LABEL, TREASONS, TELCO_PEERS, type TAction } from "./telco";
 import { returnById, returnShown, returnCheck, outcomeLabel, type ReturnOutcome, type ReturnCheckKind } from "./returns";
 import { dotDraft, checkDraft, REPORTED } from "./drafts";
 import { leaById, officerLookup, LEA_MAX_DAYS, RANK_OK, type LeaOutcome } from "./lea";
@@ -259,7 +259,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         const row = holds.get(p.holdId);
         if (!row || row.hold.state === "RELEASED") break;
         ev(row, "REPLY_RECEIVED", e);
-        row.reply = { text: p.text, fileName: p.fileName, at: e.at };
+        row.reply = { text: p.text, fileName: typeof p.fileName === "string" && p.fileName !== "undefined" && p.fileName !== "null" ? p.fileName : "", at: e.at };
         break;
       }
       case "TELCO_ASK":
@@ -424,6 +424,7 @@ export async function proposeHold(u: User, account: string, amount: number, note
   const caseId = m.caseOfAccount.get(account) ?? "CASE-?";
   must(Number.isSafeInteger(amount) && amount > 0, "Enter an amount.");
   must(amount <= v.traced, `The hold can't be more than the victim money still in the account (${inr(v.traced)}).`);
+  must(amount % 100 === 0, "Holds are whole rupees.");
   const s = await store();
   const now = await demoNow(s);
   const pid = id("P");
@@ -603,8 +604,9 @@ export async function decideAccount(u: User, account: string, choice: Choice, re
   const ai = aiView(v, now, d0.fri.get(v.phone?.msisdn ?? "")?.band);
   const tr = d0.trailOfAccount.get(account);
   must(tr, "Follow the money to this account in the trail workbench and save your trail before deciding.");
-  const hold = choice === "HOLD" ? (amount ?? tr.holds[account] ?? ai.amount) : 0;
-  must(Number.isInteger(hold) && hold >= 0, "Type the hold amount in rupees.");
+  // Holds are whole rupees on every path: a typed amount must be, and a trail or draft figure is floored once here.
+  const hold = choice === "HOLD" ? (amount ?? Math.floor((tr.holds[account] ?? ai.amount) / 100) * 100) : 0;
+  must(Number.isInteger(hold) && hold >= 0 && hold % 100 === 0, "Type the hold amount in whole rupees.");
   must(!(choice === "HOLD" && hold > ai.amount), `That is more than this account may hold: at most ${inr(ai.amount)} (the victims' money here, within what the police asked).`);
   must(!(choice === "HOLD" && hold < 1000_00 && ai.amount >= 1000_00), "A hold must be at least ₹1,000.");
   must(!(choice === "HOLD" && ai.suggest === "SEND_BACK"), `This police request can't be used as it is (${ai.rules[0] ?? "rules"}). Send it back, or wait for a valid one.`);
@@ -775,7 +777,14 @@ export async function telcoAct(u: User, kind: TelcoAction["kind"], value: string
   const now = await demoNow(s);
   const d = fold(await s.chain(), now);
   must(!d.actions.some((a) => a.kind === kind && a.value === value && a.outcome === "BLOCKED"), "Already blocked.");
-  const t = phoneTarget(kind, value, now, d.checks);
+  // A phone with an alert is decided on the alert (checks, who gets hurt, a second analyst), never by one click.
+  const al = alertForTarget(value);
+  must(!al || d.telcoByAlert.has(al.id), `Decide this on alert ${al?.id}: its checks and sign-off apply.`);
+  const t0 = phoneTarget(kind, value, now, d.checks);
+  // Already decided on its alert: the bank gets that decision, not a second, possibly different one.
+  const done = al ? d.telcoByAlert.get(al.id) : undefined;
+  const cut = done && ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"].includes(done.action);
+  const t = done ? { ...t0, refusal: cut ? [] : [`Telco-A decided this on alert ${al!.id}: ${lc(ACTION_LABEL[done.action])}.`] } : t0;
   const outcome = t.refusal.length ? "REFUSED" : "BLOCKED";
   const ask = d.asks.find((a) => !a.done && a.kind === kind && a.value === value);
   const caseId = ask?.caseId ?? (model().casesOfRig.get(model().rigByImei.get(value)?.id ?? value)?.[0] ?? "TELCO");
@@ -843,6 +852,10 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
     { at: now, actor: u.id, type: "TELCO_DECISION", caseId, payload: { tid, alert: a.id, value: a.value, ai: a.ai.suggest === undefined ? null : { suggest: a.ai.suggest, confidence: a.ai.confidence }, action: act, reason, note: note.trim().slice(0, 500), agreed, reported, packet: false, trace: { version: tr.version, hash: tr.hash }, ceir: ceir && act === "BAR_IMEI", cutOff: radius.genuine, second: second || null, cited: call.cited, answers: call.against.map((x) => ({ against: x.key, with: x.answer })), linkedTo: dk.linkOf.get(a.id)?.to ?? null } },
   ];
   if (ceir && act === "BAR_IMEI") drafts.push({ at: now, actor: u.id, type: "CEIR_REQUEST", caseId, payload: { alert: a.id, imei: a.value, to: "DoT (CEIR)", basis: `Telco-A trace v${tr.version}` } });
+  // Any bank request on this phone is answered by this decision, so the bank's case shows what Telco-A did.
+  const cutsLine = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"].includes(act);
+  for (const ask of dk.asks.filter((x) => !x.done && alertForTarget(x.value)?.id === a.id))
+    drafts.push({ at: now, actor: u.id, type: "TELCO_ACTION", caseId: ask.caseId, payload: { kind: ask.kind, value: ask.value, outcome: cutsLine ? "BLOCKED" : "REFUSED", reasons: cutsLine ? [] : [`Telco-A decided this on alert ${a.id}: ${lc(ACTION_LABEL[act])}.`], aid: ask.aid, signals: [], alert: a.id, decision: ACTION_LABEL[act] } });
   if (reported.length) drafts.push({ at: now, actor: "dot", type: "DOT_FRI", caseId, payload: { alert: a.id, msisdns: reported, band: "HIGH", source: "Telco-A report via DIP" } });
   await s.append(drafts, (c) => must(!fold(c, now).telcoByAlert.has(a.id), "This alert has already been decided."));
   const notes: Omit<Note, "id" | "read">[] = [];
@@ -864,6 +877,9 @@ export async function telcoSignoff(u: User, sid: string, approved: boolean, note
   must(x && x.status === "pending", "Nothing is waiting for a sign-off here.");
   must(x.by !== u.id, "You asked for this sign-off. Another analyst must sign it.");
   must(approved || note.trim().length >= 5, "Say why you're sending it back (the analyst sees this).");
+  // Signing over a red check takes his own words too, not one click.
+  const { ownWords } = await import("./tracecheck");
+  must(!approved || !x.why.some((w) => w.startsWith("Overrules")) || ownWords(note), "This overrules a red check: say in your own words why you sign it (at least 6 words).");
   const { userById } = await import("@/lib/users");
   const a = alertById(x.alert)!;
   let done = "";
@@ -1049,7 +1065,7 @@ export async function runAlertChecks(u: User, alertId: string): Promise<ActionRe
   for (const p of [...(aiDraftTrace(alertId)?.pins ?? []), ...autoChecks(alertId).pins]) if (!all.some((x) => pinKey(x) === pinKey(p))) all.push(p);
   if (prev.length && all.length === prev.length) return { message: "The checks are already in your trace." };
   const r = await saveTrace(u, alertId, all, [], "Checks run automatically (police letter, company papers, SIM swap, who shares the line), plus the AI's draft pins.");
-  return { message: `Checks run. ${r.message}` };
+  return { message: `Checks run: ${all.length - prev.length} findings from Telco-A's records added to the trace (version ${r.version}).` };
 }
 
 export async function saveTrace(u: User, alertId: string, rawPins: unknown, ticks: string[], note: string): Promise<ActionResult & { version: number }> {

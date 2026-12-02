@@ -79,6 +79,11 @@ export function muleClues(v: AccountView, now: number): string[] {
   });
 }
 
+/** A rule check that cut the hold down to what is allowed is not a failure of the police request: the request is
+ *  still usable, at the smaller amount. Everything else that did not pass is something to fix. */
+export const isReduction = (c: { rule: string; ok: boolean; note: string }) => !c.ok && c.rule === "R1" && /Hold reduced/.test(c.note);
+export const blocking = (checks: { rule: string; ok: boolean; note: string }[]) => checks.filter((c) => !c.ok && !isReduction(c)).map((c) => c.note);
+
 /** `fri` is DoT's current rating for the account's phone when it changed after a telecom report. */
 export function aiView(v: AccountView, now: number, fri?: string): AiView {
   const score = v.a.score?.muleScore ?? null;
@@ -113,10 +118,10 @@ export function aiView(v: AccountView, now: number, fri?: string): AiView {
   const swap = v.phone?.swappedAt, first = firstIn.get(v.a.id);
   if (swap && first && swap <= first && first - swap < 30 * 86_400_000) clashes.push("The SIM was swapped just before the money arrived: the real owner may have lost control of the account.");
   const clash = clashes.length ? clashes.join(" ") : null;
-  // How sure the draft is comes from the trace: a direct or mostly-complaint account is surest; clashing evidence
-  // lowers it. It never comes from inverting the mule score.
-  const base = network.some((r) => r.id === "direct" || r.id === "traces") ? 0.92 : hold ? 0.85 : 0.8;
-  const confidence = Math.max(0.5, base - (clash ? 0.2 : 0));
+  // How sure the draft is comes from the trace alone: a direct or mostly-complaint account is surest. Clashes about
+  // who the holder is (mule score, account age, risk rating, a SIM swap) are shown as doubts, and send the row to a
+  // person, but they don't change how sure the trace is.
+  const confidence = network.some((r) => r.id === "direct" || r.id === "traces") ? 0.92 : hold ? 0.85 : 0.8;
   // A rating raised by DoT after a telecom report agrees with a high mule score: the AI is surer.
   const sure = raised && score !== null && score >= 0.5 ? Math.min(0.97, confidence + 0.05) : confidence;
   const update = raised ? `DoT raised this phone's fraud-risk rating to ${friNow === "HIGH" ? "High" : friNow} after Telco-A's report.` : null;

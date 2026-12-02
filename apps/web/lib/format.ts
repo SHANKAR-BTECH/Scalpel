@@ -8,8 +8,9 @@ export function inr(p: number, opts: { paise?: boolean } = {}): string {
 /** Short form for big totals: ₹6.79 lakh, ₹1.2 crore. */
 export function inrShort(p: number): string {
   const r = p / 100;
-  if (r >= 1e7) return `₹${(r / 1e7).toFixed(2)} crore`;
-  if (r >= 1e5) return `₹${(r / 1e5).toFixed(2)} lakh`;
+  // Rounded down like every other figure, so a short form never reads more than the exact one.
+  if (r >= 1e7) return `₹${(Math.floor(r / 1e5) / 100).toFixed(2)} crore`;
+  if (r >= 1e5) return `₹${(Math.floor(r / 1e3) / 100).toFixed(2)} lakh`;
   return inr(p);
 }
 const IST = 5.5 * 3_600_000;
@@ -42,3 +43,9 @@ export function inDays(due: number, now: number): string {
 export const pct = (x: number) => `${Math.round(x * 100)}%`;
 /** "1 decision", "2 decisions": the word is given in its plural form. */
 export const count = (n: number, plural: string) => `${n} ${n === 1 ? plural.replace(/ies$/, "y").replace(/s$/, "") : plural}`;
+
+/** The block rule's short code text, said in plain words for people. */
+export function plainRefusal(r: string): string {
+  const m = r.match(/^(\d+) signals \((\d+) telecom\); needs (\d+) incl\. (\d+) telecom/);
+  return m ? `Not enough signs yet: ${m[1]} found (${m[2]} from the phone network). Telco-A needs ${m[3]}, including ${m[4]} from the phone network.` : r;
+}

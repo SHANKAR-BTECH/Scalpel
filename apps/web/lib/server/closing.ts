@@ -17,7 +17,11 @@ export function returnSplit(account: string, caseId: string, amount: number): Sp
   const c = m.cases.find((x) => x.id === caseId);
   const v = m.accounts.get(account);
   if (!c || !v) return [];
-  const shares = c.complaints.map((cp) => ({ cp, s: v.victimShares[cp.victim] ?? 0 })).filter((x) => x.s > 0);
+  // Every victim whose money is in the account shares in it, whichever case their complaint sits on: an account
+  // reached by two cases never pays one case's victims with the other's money.
+  const shares = Object.entries(v.victimShares).filter(([, s]) => s > 0)
+    .map(([victim, s]) => ({ cp: c.complaints.find((x) => x.victim === victim) ?? W.complaints.find((x) => x.victim === victim)!, s }))
+    .filter((x) => x.cp);
   const total = shares.reduce((t, x) => t + x.s, 0);
   if (!total) return [];
   const lines = shares.map(({ cp, s }) => ({ victim: cp.victim, complaint: cp.id, name: m.victimById.get(cp.victim)?.name ?? cp.victim, amount: Math.floor((amount * s) / total) }));

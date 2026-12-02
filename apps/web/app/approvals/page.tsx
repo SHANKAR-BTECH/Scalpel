@@ -67,7 +67,7 @@ export default async function Approvals() {
         officerChoice: null, reason: x?.reason ?? null, note: (x ? x.note : p.note) || null,
         review: p.kind === "HOLD" ? hideTrap(holdReview(d, p.pid)) : null, seed: Boolean(p.seed),
         split: p.kind === "RETURN" ? (p.split ?? []).map((l) => ({ name: l.name, complaint: l.complaint, amount: inr(l.amount) })) : null, order: p.order ? p.order.ref : null,
-        brief: p.kind === "HOLD" ? briefOf(p.pid) : null, ask: p.kind === "HOLD" ? [officerAnswer(priyaOf(p.pid)), ...answersFor(v, p.caseId, { choice: "HOLD", amount: p.amount }, { now: d.now, lessons: { ...lessonsOf(d), after: LEARN_AFTER }, brief: true, ...(() => { const ai = aiView(v, d.now, d.fri.get(v.phone?.msisdn ?? "")?.band); return { network: (ai.network ?? []).map((x) => x.label), clues: ai.clues, clash: ai.clash }; })() })] : null, saved: p.kind === "HOLD" ? savedOf(p.pid) : null, priya: p.kind === "HOLD" ? priyaOf(p.pid) : null,
+        brief: p.kind === "HOLD" ? briefOf(p.pid) : null, ask: p.kind === "HOLD" ? [officerAnswer(priyaOf(p.pid)), ...answersFor(v, p.caseId, { choice: "HOLD", amount: p.amount }, { now: d.now, lessons: { ...lessonsOf(d), after: LEARN_AFTER }, brief: true, ...(() => { const ai = aiView(v, d.now, d.fri.get(v.phone?.msisdn ?? "")?.band); return { network: (ai.network ?? []).map((x) => x.label), clues: ai.clues, clash: ai.clash, sure: ai.confidence, unsure: ai.clash ? [ai.clash] : [] }; })() })] : null, saved: p.kind === "HOLD" ? savedOf(p.pid) : null, priya: p.kind === "HOLD" ? priyaOf(p.pid) : null,
       };
     }),
   ];

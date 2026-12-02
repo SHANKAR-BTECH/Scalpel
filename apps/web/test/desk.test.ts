@@ -15,8 +15,8 @@ const target = () => [...model().accounts.values()].find((v) => v.traced > 500_0
 
 async function flow() {
   const v = target();
-  await proposeHold(priya, v.a.id, v.traced, "exact traced amount");
-  await expect(proposeHold(priya, v.a.id, v.traced, "again")).rejects.toThrow(DeskError);
+  await proposeHold(priya, v.a.id, Math.floor(v.traced / 100) * 100, "exact traced amount");
+  await expect(proposeHold(priya, v.a.id, Math.floor(v.traced / 100) * 100, "again")).rejects.toThrow(DeskError);
   let d = await desk();
   const p = d.proposals[0]!;
   await expect(decide(priya, p.pid, true, "")).rejects.toThrow(/supervisor/);
@@ -26,7 +26,7 @@ async function flow() {
   await expect(decide(vikram, p.pid, true, "twice", CHECKED)).rejects.toThrow(/already decided/);
   d = await desk();
   const h = d.holds[0]!;
-  expect(h.hold.amount).toBe(v.traced);
+  expect(h.hold.amount).toBe(Math.floor(v.traced / 100) * 100);
   expect(h.ref).toMatch(/^H-\d{5}$/);
   await holderReply(h.ref, "This was payment for a blouse order from a customer.", "order-book.jpg");
   await uploadGrievance(priya, h.hold.id);
@@ -57,7 +57,7 @@ describe("desk on Postgres (PGlite)", () => {
   it("same flow on a real SQL database", flow);
   it("two supervisors clicking at once give one decision", async () => {
     const v = target();
-    await proposeHold(priya, v.a.id, v.traced, "");
+    await proposeHold(priya, v.a.id, Math.floor(v.traced / 100) * 100, "");
     const pid = (await desk()).proposals[0]!.pid;
     await lockFindings(vikram, pid, OK);
     const r = await Promise.allSettled([decide(vikram, pid, true, "", CHECKED), decide(vikram, pid, true, "", CHECKED)]);
@@ -88,8 +88,10 @@ describe("telecom rules", () => {
     expect(phoneTarget("IMEI", rig.imei, W.now).refusal).toEqual([]);
     expect(phoneTarget("MSISDN", W.spoofedOwners[0]!.msisdn, W.now).refusal.join(" ")).toMatch(/spoofed/);
     expect(phoneTarget("MSISDN", W.protectedNumbers[0]!.msisdn, W.now).refusal.join(" ")).toMatch(/registered businesses/);
-    const msg = await telcoAct(imran, "IMEI", rig.imei);
-    expect(msg.message).toMatch(/blocked/);
+    // The handset has an alert: a bank's block request is decided there, with its checks and sign-off.
+    await expect(telcoAct(imran, "IMEI", rig.imei)).rejects.toThrow(/Decide this on alert/);
+    const msg = await telcoAct(imran, "MSISDN", W.spoofedOwners[0]!.msisdn);
+    expect(msg.message).toMatch(/Not blocked/);
   });
 });
 
@@ -190,7 +192,7 @@ const td = async (...args: Parameters<typeof telcoDecide>) => {
   if (!/for sign-off/.test(r.message)) return r;
   const x = (await desk()).telcoPending.at(-1)!;
   expect(x.status).toBe("pending");
-  return telcoSignoff(ravi, x.sid, true, "");
+  return telcoSignoff(ravi, x.sid, true, "I read the record myself and agree with this call");
 };
 import type { PinRef } from "@/lib/pins";
 
@@ -553,7 +555,7 @@ describe("Imran works beyond one alert: linked SIMs, the shop, who else gets cut
     const sid = (await desk()).telcoPending.at(-1)!.sid;
     await expect(telcoSignoff(imran, sid, true, "")).rejects.toThrow(/Another analyst/);
     await expect(telcoSignoff(ravi, sid, false, "")).rejects.toThrow(/Say why/);
-    await telcoSignoff(ravi, sid, true, "");
+    await telcoSignoff(ravi, sid, true, "Two business lines share it but the spoofing is worse");
     const t = (await desk()).telcoByAlert.get(a.id)!;
     expect(t.second).toBe("Ravi Menon");
     expect(t.cutOff).toBeGreaterThan(0);
@@ -1114,5 +1116,28 @@ describe("Imran's one alert page: the checks run by themselves", () => {
       const c = autoChecks(id).checks;
       expect(c.some((x) => x.red), id).toBe(true);
     }
+  });
+});
+
+describe("Review fixes (2 Dec)", () => {
+  it("own words need a real sentence", async () => {
+    const { ownWords } = await import("@/lib/server/tracecheck");
+    expect(ownWords("ok ok ok ok")).toBe(false);
+    expect(ownWords("ok ok ok ok ok ok")).toBe(false);
+    expect(ownWords("x::y the a b c d")).toBe(false);
+    expect(ownWords("The reports say the caller pretends to be the bank")).toBe(true);
+  });
+  it("an account two cases reached returns its money to every victim in it, not one case's", async () => {
+    const { returnSplit } = await import("@/lib/server/closing");
+    const m = model();
+    const multi = [...m.accounts.values()].find((v) => m.cases.filter((c) => c.accounts.includes(v.a.id)).length > 1 && v.traced > 0)!;
+    const c = m.cases.find((x) => x.accounts.includes(multi.a.id))!;
+    const lines = returnSplit(multi.a.id, c.id, multi.traced);
+    const victims = Object.entries(multi.victimShares).filter(([, s]) => s > 0).length;
+    expect(lines.length).toBe(victims);
+    for (const l of lines) expect(Math.abs(l.amount - (multi.victimShares[l.victim] ?? 0))).toBeLessThanOrEqual(1);
+  });
+  it("every suggested hold is whole rupees", () => {
+    for (const v of model().accounts.values()) expect(v.suggested % 100).toBe(0);
   });
 });

@@ -56,7 +56,7 @@ export function HoldReview({ pid, r, brief, saved, priya, ask }: { pid: string; 
       )}
 
       <div className="rounded-2xl border border-[var(--line)]">
-        <p className="flex items-center gap-1.5 border-b border-[var(--line)] px-3 py-2 label"><Bot size={13} aria-hidden />Scalpel&apos;s review brief · {brief.filter((c) => !c.pass).length} flagged · answer {brief.filter((c) => c.must).length}</p>
+        <p className="flex items-center gap-1.5 border-b border-[var(--line)] px-3 py-2 label"><Bot size={13} aria-hidden />Scalpel&apos;s review brief: {brief.filter((c) => !c.pass).length ? `${brief.filter((c) => !c.pass).length} flagged` : "nothing flagged"}, {brief.filter((c) => c.must).length} for you to answer</p>
         <ActForm action={reviewBriefAction} hidden={{ pid }} label={saved ? "Save my changed answers" : "Save my review"} testid="save-review" disabled={left.length > 0 || (Boolean(saved) && !dirty)} className="space-y-0">
           <input type="hidden" name="viewed" value={[...seen].join(",")} />
           <input type="hidden" name="seconds" value={secs} />

@@ -3,6 +3,7 @@ import { count } from "@/lib/format";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { model, holderName, exitLabel, W } from "@/lib/server/world";
+import { muleClues } from "@/lib/server/judge";
 import { MuleBoard, type MuleRow, type Link as Flow } from "@/components/MuleBoard";
 import { CountUp } from "@/components/CountUp";
 
@@ -33,7 +34,7 @@ export default async function Mules() {
       const ins = c.edges.filter((e) => e.to === id).sort((a, b) => b.amount - a.amount).slice(0, 5).map((e) => ({ ...name(e.from, false), amount: e.amount }));
       const outs = c.edges.filter((e) => e.from === id).sort((a, b) => b.amount - a.amount).slice(0, 5).map((e) => ({ ...name(e.to, e.exit), amount: e.amount }));
       rows.push({
-        id, name: holderName(v.a), caseId: c.id, scamType: c.scamType, layer: v.hop ?? 1, score: v.a.score.muleScore, reasons: v.a.score.reasons.slice(0, 3),
+        id, name: holderName(v.a), caseId: c.id, scamType: c.scamType, layer: v.hop ?? 1, score: v.a.score.muleScore, reasons: muleClues(v, W.now).slice(0, 3),
         traced: v.traced, received: v.received, balance: v.balance, type: v.a.type, city: v.a.holder.city,
         phone: v.phone?.msisdn ?? null, signs: v.a.signals.map((s) => SIGN[s]).filter(Boolean) as string[], devices,
         status: d.holdByAccount.has(id) ? "held" : d.pendingByAccount.has(id) ? "pending" : null, ins, outs,

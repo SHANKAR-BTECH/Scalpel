@@ -32,7 +32,13 @@ export async function Header() {
   const s = await store();
   const badge: Record<string, number> = {};
   if (d && u?.role === "supervisor") badge["/approvals"] = d.proposals.filter((p) => p.status === "pending").length + d.decisions.filter((x) => x.open && x.needsSignoff && !x.signoff && !x.pid).length;
-  if (d && u?.role === "telco") badge["/telco"] = d.asks.filter((a) => !a.done).length + alerts().filter((a) => alertShown(a, d.telcoByAlert) && !d.telcoByAlert.has(a.id)).length + returnItems().filter((r) => returnShown(r, d.telcoByAlert) && !d.returnByItem.has(r.id)).length;
+  if (d && u?.role === "telco") {
+    // The same count as the "need you" line on /telco: alerts not yet decided or waiting on a sign-off, open bank
+    // requests, numbers coming back, and calls another analyst asked this person to sign.
+    const waiting = new Set(d.telcoPending.filter((x) => x.status === "pending").map((x) => x.alert));
+    badge["/telco"] = d.asks.filter((a) => !a.done).length + alerts().filter((a) => alertShown(a, d.telcoByAlert) && !d.telcoByAlert.has(a.id) && !waiting.has(a.id)).length
+      + returnItems().filter((r) => returnShown(r, d.telcoByAlert) && !d.returnByItem.has(r.id)).length + d.telcoPending.filter((x) => x.status === "pending" && x.by !== u.id).length;
+  }
   if (d && u?.role === "sp") badge["/police"] = d.police.filter((o) => o.status === "pending").length;
   if (d && u?.role === "telco") badge["/telco/police"] = leaRequests().filter((r) => !d.leaByReq.has(r.id)).length;
   const links = (u ? LINKS[u.role] : LINKS.public).map((l) => ({ ...l, badge: badge[l.href] ?? 0 }));
@@ -56,9 +62,8 @@ export async function Header() {
             </form>
           ) : ref ? (
             <div className="flex items-center gap-2" data-testid="holder-bar">
-              <Link href="/portal/status" className="btn btn-sm" data-testid="my-hold">My hold <span className="mono">{ref}</span></Link>
-              <form action={logout}><button className="btn btn-ghost btn-sm" data-testid="holder-logout">Log out</button></form>
-              <Link href="/login" className="btn btn-ghost btn-sm" data-testid="sign-in">Staff sign in</Link>
+              <Link href="/portal/status" className="btn btn-sm whitespace-nowrap" data-testid="my-hold">My hold <span className="mono">{ref}</span></Link>
+              <form action={logout}><button className="btn btn-ghost btn-sm whitespace-nowrap" data-testid="holder-logout">Log out</button></form>
             </div>
           ) : (
             <StaffSignIn />

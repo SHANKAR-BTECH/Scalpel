@@ -39,7 +39,8 @@ const rupeesToPaise = (s: string) => wholeRupees(s);
 export async function loginAs(f: FormData) {
   const id = str(f, "user");
   const u = USERS.find((x) => x.id === id);
-  if (!u) redirect("/login");
+  // The victim has her own entry (/victim, with her complaint numbers); staff sign-in never opens her page.
+  if (!u || u.role === "victim") redirect("/login");
   await signIn(u.id);
   const next = str(f, "next");
   redirect(/^\/[a-z]/i.test(next) ? next : u.home);
@@ -55,11 +56,13 @@ export async function victimSignIn(_: Result | null, f: FormData): Promise<Resul
   const complaint = str(f, "complaint").trim().toUpperCase();
   const ack = str(f, "ack").trim();
   const key = `victim:${complaint.slice(0, 40)}`;
-  if (await lookupLocked(key)) return { ok: false, message: "Too many wrong tries. Wait 15 minutes, or call the 1930 helpline.", at: Date.now() };
   const { VICTIM_COMPLAINT } = await import("@/lib/server/victim");
   const { W } = await import("@/lib/server/world");
   const cp = W.complaints.find((c) => c.id === VICTIM_COMPLAINT);
-  if (!cp || complaint !== cp.id || ack.replace(/\s/g, "") !== cp.ack.replace(/\s/g, "")) {
+  const right = Boolean(cp && complaint === cp.id && ack.replace(/\s/g, "") === cp.ack.replace(/\s/g, ""));
+  // Wrong tries lock further guessing; the right pair always gets through, so nobody can lock the real person out.
+  if (!right && await lookupLocked(key)) return { ok: false, message: "Too many wrong tries. Wait 15 minutes, or call the 1930 helpline.", at: Date.now() };
+  if (!right) {
     await lookupFailed(key);
     return { ok: false, message: "We couldn't find a complaint with those details.", at: Date.now() };
   }
@@ -167,12 +170,14 @@ export async function holderLookup(_: Result | null, f: FormData): Promise<Resul
   if ((await currentUser())?.role === "victim") redirect("/victim");
   const ref = str(f, "ref").trim().toUpperCase();
   const last4 = str(f, "last4").trim();
-  if (await lookupLocked(ref)) return { ok: false, message: "Too many wrong tries. Wait 15 minutes, or call the bank on the number in your SMS.", at: Date.now() };
   const d = await D.desk();
   const row = d.holds.find((h) => h.ref === ref);
   const phone = row ? model().accounts.get(row.hold.account)?.a.phone ?? "" : "";
+  const right = Boolean(row && /^\d{4}$/.test(last4) && phone.replace(/\D/g, "").endsWith(last4));
+  // Wrong tries lock further guessing; the right pair always gets through, so a stranger can't lock the holder out.
+  if (!right && await lookupLocked(ref)) return { ok: false, message: "Too many wrong tries. Wait 15 minutes, or call the bank on the number in your SMS.", at: Date.now() };
   // The same answer for a wrong reference and a wrong phone, so nobody can probe which holds exist.
-  if (!row || !/^\d{4}$/.test(last4) || !phone.replace(/\D/g, "").endsWith(last4)) {
+  if (!right) {
     await lookupFailed(ref.slice(0, 40));
     return { ok: false, message: "We couldn't find a hold with those details.", at: Date.now() };
   }
@@ -184,7 +189,9 @@ export async function holderReplyAction(_: Result | null, f: FormData) {
   const ref = await holderRef();
   if (!ref) return { ok: false, message: "Your session ended. Look up your hold again.", at: Date.now() };
   const file = f.get("file");
-  const name = file && typeof file === "object" && "name" in file ? String((file as File).name) : "";
+  // No file picked still arrives as an empty File (some runtimes name it "undefined"): that is no file.
+  const picked = file && typeof file === "object" && "name" in file && (file as File).size > 0 ? String((file as File).name) : "";
+  const name = picked === "undefined" || picked === "null" ? "" : picked;
   return run(() => D.holderReply(ref, str(f, "text"), name));
 }
 export async function decideAccountAction(_: Result | null, f: FormData) {

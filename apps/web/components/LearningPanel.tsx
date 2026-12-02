@@ -14,7 +14,7 @@ export function LearningPanel({ view, compact = false }: { view: ReturnType<type
       <ul className="mt-2 space-y-2 text-[13.5px]">
         {shown.map((l) => (
           <li key={l.id} data-testid={`lesson-${l.id}`} data-learned={l.learned ? "yes" : "no"}>
-            <span className={`chip mr-2 ${l.learned ? "chip-good" : "chip-grey"}`}>{l.learned ? "Learned" : `${Math.min(l.caught, LEARN_AFTER)} of ${LEARN_AFTER} catches`}</span>
+            <span className={`chip mr-2 ${l.learned ? "chip-good" : "chip-grey"}`}>{l.learned ? "Learned" : `Caught ${l.caught} time${l.caught === 1 ? "" : "s"} · learns at ${LEARN_AFTER}`}</span>
             <b>{l.title}.</b> <span className="muted">{l.now}</span>
           </li>
         ))}

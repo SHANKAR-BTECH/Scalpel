@@ -20,8 +20,8 @@ export interface AlertDeskProps {
   options: { action: TAction; ready: boolean; missing: string[] }[];
   meanings: PinMeaning[];
   reportable: boolean; linked: string[];
-  pending: { sid: string; by: string; mine: boolean; action: string; why: string[]; at: string } | null;
-  sentBack: { by: string; note: string } | null;
+  pending: { sid: string; by: string; mine: boolean; action: string; why: string[]; at: string; overrules: boolean } | null;
+  sentBack: { by: string; note: string; to: string; mine: boolean } | null;
   decided: string | null;
 }
 
@@ -48,7 +48,7 @@ export function AlertDesk(p: AlertDeskProps) {
   const h = act ? p.hurt.find((x) => x.action === act) : null;
   const against = check?.against ?? [];
   const needsSecond = Boolean(act && (h?.second || h?.high || against.length > 0));
-  const blockers = !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : (check?.problems ?? []).filter((x) => !x.startsWith("Before you record") && !x.startsWith("Tick the pins"));
+  const blockers = !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : (check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins"));
   const ready = Boolean(act && reason && check && blockers.length === 0);
 
   if (p.decided) return null;
@@ -98,7 +98,11 @@ export function AlertDesk(p: AlertDeskProps) {
           <ul className="mt-1.5 list-disc pl-5 text-[13px]">{p.pending.why.map((w) => <li key={w}>{w}</li>)}</ul>
           {!p.pending.mine && (
             <div className="mt-3 flex flex-wrap items-start gap-3">
-              <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "yes", note: "" }} label="Sign it off" variant="phone" testid="signoff-sign" />
+              {p.pending.overrules
+                ? <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "yes" }} label="Sign it off" variant="phone" testid="signoff-sign" className="flex min-w-[260px] flex-1 items-center gap-2">
+                    <input name="note" placeholder="Why the red check doesn't change it (your words)" className="input flex-1 py-2" data-testid="signoff-why" />
+                  </ActForm>
+                : <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "yes", note: "" }} label="Sign it off" variant="phone" testid="signoff-sign" />}
               <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "no" }} label="Send back" variant="danger" testid="signoff-sendback" className="flex min-w-[260px] flex-1 items-center gap-2">
                 <input name="note" placeholder="Why (the analyst sees this)" className="input flex-1 py-2" data-testid="signoff-note" />
               </ActForm>
@@ -108,7 +112,7 @@ export function AlertDesk(p: AlertDeskProps) {
       ) : p.checks && (
         <ActForm action={telcoDecideAction} hidden={{ alert: p.alert }} label={needsSecond ? "Ask a second analyst to sign" : "Record decision"} variant="phone" testid="desk-decide" className="mt-4 space-y-3" disabled={!ready}>
           <p className="label">4 · Decide</p>
-          {p.sentBack && <p className="rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13px] text-[var(--warn)]">{p.sentBack.by} sent your last call back: &ldquo;{p.sentBack.note}&rdquo;</p>}
+          {p.sentBack && <p className="rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13px] text-[var(--warn)]">{p.sentBack.by} sent {p.sentBack.mine ? "your" : `${p.sentBack.to}'s`} last call back: &ldquo;{p.sentBack.note}&rdquo;</p>}
           <fieldset className="grid gap-1.5 sm:grid-cols-2">
             {p.options.map((o) => (
               <label key={o.action} className={`flex items-start gap-2 rounded-xl px-2.5 py-2 text-[13.5px] ${o.ready ? "cursor-pointer hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" : "opacity-60"}`} data-testid={`desk-opt-${o.action}`}>

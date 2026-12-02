@@ -49,7 +49,7 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2>Your trace</h2>
-              <p className="mt-0.5 text-[13.5px] muted">Built by hand in the workbench from Telco-A&apos;s own records. They stay inside Telco-A: banks only ever see DoT&apos;s risk rating.</p>
+              <p className="mt-0.5 text-[13.5px] muted">Built from Telco-A&apos;s own records: its automatic checks and anything pinned in the workbench. They stay inside Telco-A: banks only ever see DoT&apos;s risk rating.</p>
             </div>
             {!done && <Link href={bench} className="btn btn-phone" data-testid="open-workbench"><Wrench size={15} aria-hidden />{trace ? "Keep working in the workbench" : "Open the workbench"}</Link>}
           </div>
@@ -227,7 +227,7 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
               </li>
             ))}
           </ul>
-          {a.ai.why[0] && <p className="mt-2 text-[12.5px]" data-testid="telco-what-if">Without &ldquo;{a.ai.why[0].clue}&rdquo; the scorecard would be {Math.round(Math.min(0.97, 0.45 + 0.6 * a.ai.why.slice(1).reduce((t, w) => t + w.push, 0)) * 100)}/100.{a.ai.why.length === 1 ? " Nothing else fired." : ""}</p>}
+          {a.ai.why[0] && <p className="mt-2 text-[12.5px]" data-testid="telco-what-if">Without &ldquo;{a.ai.why[0].clue}&rdquo; the scorecard would be {Math.round(Math.min(0.97, 0.25 + 0.75 * a.ai.why.slice(1).reduce((t, w) => t + w.push, 0)) * 100)}/100.{a.ai.why.length === 1 ? " Nothing else fired." : ""}</p>}
           <p className="mt-2 text-[12.5px] muted">It reads network counters only. It does not see company registrations, police letters or who owned the number before. That part is your trace.</p>
         </section>
         </>}

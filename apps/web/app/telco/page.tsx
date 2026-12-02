@@ -4,30 +4,47 @@ import { ChevronRight, Smartphone, Phone } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk, phoneTarget } from "@/lib/server/desk";
 import { model, W } from "@/lib/server/world";
-import { alerts, alertShown, ACTION_LABEL } from "@/lib/server/telco";
+import { alerts, alertById, alertShown, ACTION_LABEL } from "@/lib/server/telco";
 import { returnItems, returnShown, outcomeLabel } from "@/lib/server/returns";
 import { checkTrace } from "@/lib/server/tracecheck";
+import { alertForTarget } from "@/lib/server/telco";
 import { ActForm } from "@/components/ActForm";
 import { simCheckAction, telcoActAction } from "@/app/actions";
 import { ago, count } from "@/lib/format";
 import { userById } from "@/lib/users";
 
 export default async function Telco() {
-  await requireUser("telco");
+  const me = await requireUser("telco");
   const d = await desk();
   const m = model();
   const list = alerts().filter((a) => alertShown(a, d.telcoByAlert));
   const back = returnItems().filter((r) => returnShown(r, d.telcoByAlert));
   const backOpen = back.filter((r) => !d.returnByItem.has(r.id));
-  const open = list.filter((a) => !d.telcoByAlert.has(a.id));
+  const waiting = d.telcoPending.filter((x) => x.status === "pending");
+  const waitingIds = new Set(waiting.map((x) => x.alert));
+  const open = list.filter((a) => !d.telcoByAlert.has(a.id) && !waitingIds.has(a.id));
+  const toSign = waiting.filter((x) => x.by !== me.id);
   const openAsks = d.asks.filter((a) => !a.done);
   const shown = [...new Set(W.calls.map((c) => c.shownCaller).filter((n) => m.spoofed.has(n)))].slice(0, 4);
   return (
     <div>
       <h1>Alerts from Telco-A&apos;s AI</h1>
-      <p className="mt-1 max-w-[780px] muted">The AI watches network counters and flags handsets and numbers that look like fraud. Open one and build the trace yourself in the workbench: the AI's suggestion opens only after you have saved your evidence. Your report goes to DoT, which rates the risk for banks; call records go only to police.</p>
+      <p className="mt-1 max-w-[780px] muted">The AI watches network counters and flags handsets and numbers that look like fraud. Open one: Telco-A's checks run on it, you see who gets hurt and what the AI suggests, and you decide. Big steps need a second analyst's sign-off. Your report goes to DoT, which rates the risk for banks; call records go only to police.</p>
 
-      <p className="mt-3 text-[14px]" data-testid="telco-need">{open.length + openAsks.length + backOpen.length} need you: {count(open.length, "alerts")} to decide, {count(openAsks.length, "bank requests")}, {backOpen.length} coming back. The number on the menu is this total.</p>
+      {(() => {
+        // Calls another analyst asked this person to sign: first thing on their page.
+        const mine = d.telcoPending.filter((x) => x.status === "pending" && x.by !== me.id);
+        if (!mine.length) return null;
+        return (
+          <section className="card mt-4 border-[var(--phone)] p-4" data-testid="to-sign">
+            <h2>Waiting for your sign-off ({mine.length})</h2>
+            <ul className="mt-2 space-y-1.5 text-[14px]">
+              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{ACTION_LABEL[x.action]} on {alertById(x.alert)?.title ?? x.alert}</Link> <span className="muted">· asked by {userById(x.by)?.name ?? x.by}</span></li>)}
+            </ul>
+          </section>
+        );
+      })()}
+      <p className="mt-3 text-[14px]" data-testid="telco-need">{open.length + openAsks.length + backOpen.length + toSign.length} need you: {count(open.length, "alerts")} to decide, {count(openAsks.length, "bank requests")}, {count(backOpen.length, "numbers")} coming back{toSign.length ? `, ${count(toSign.length, "calls")} to sign off` : ""}.{waiting.length - toSign.length > 0 ? ` ${count(waiting.length - toSign.length, "of your calls")} waiting for a second analyst.` : ""}</p>
       <section className="card board mt-5" data-testid="alerts">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line-strong)] px-4 py-3">
           <h2>{count(open.length, "alerts")} to decide</h2>
@@ -52,7 +69,7 @@ export default async function Telco() {
                   </span>
                   <span className="text-[13px]" data-testid="trace-state">
                     {t ? <><span className="label block">Decided</span><span className="block">{ACTION_LABEL[t.action]}</span></>
-                      : tr ? <><span className="label block">Your trace · version {tr.version}</span><span className="block">{tr.pins.length} clue{tr.pins.length === 1 ? "" : "s"} pinned · {ready} action{ready === 1 ? "" : "s"} with evidence</span></>
+                      : tr ? <><span className="label block">{tr.by && tr.by !== me.id ? `${userById(tr.by)?.name.split(" ")[0] ?? "Telco-A"}'s trace` : "Your trace"} · version {tr.version}</span><span className="block">{tr.pins.length} clue{tr.pins.length === 1 ? "" : "s"} pinned · {ready} action{ready === 1 ? "" : "s"} with evidence</span></>
                       : <><span className="label block">Your trace</span><span className="block muted">Not started</span></>}
                   </span>
                   <span>
@@ -100,7 +117,12 @@ export default async function Telco() {
             return (
               <li key={a.aid} className="card flex flex-wrap items-center justify-between gap-3 p-3">
                 <div className="text-[14px]"><p className="font-semibold">{t.label}</p><p className="muted text-[13px]">{userById(a.by)?.name}, Bharat Demo Bank · {a.caseId} · {ago(a.at, d.now)}</p></div>
-                <ActForm action={telcoActAction} hidden={{ kind: a.kind, value: a.value }} label={t.refusal.length ? "Check and answer" : "Block"} variant="phone" size="sm" testid="ask-block" />
+                {(() => {
+                  const al = alertForTarget(a.value);
+                  // On an alert, the bank's request is decided there (checks, who gets hurt, Ravi's sign-off).
+                  if (al && !d.telcoByAlert.has(al.id)) return <Link href={`/telco/${al.id}`} className="btn btn-phone btn-sm" data-testid="ask-alert">Decide on alert {al.id}</Link>;
+                  return <ActForm action={telcoActAction} hidden={{ kind: a.kind, value: a.value }} label={al ? "Send the bank the decision" : t.refusal.length ? "Check and answer" : "Block"} variant="phone" size="sm" testid="ask-block" />;
+                })()}
               </li>
             );
           })}

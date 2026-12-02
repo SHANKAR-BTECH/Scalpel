@@ -1,11 +1,11 @@
 /** One account on the case board: a one-line status that opens to what the police asked, what the rules allow, and why. */
 import type { AccountView } from "@/lib/server/world";
 import type { Desk } from "@/lib/server/desk";
-import { holderName } from "@/lib/server/world";
+import { holderName, W } from "@/lib/server/world";
 import { inr } from "@/lib/format";
 import { userById } from "@/lib/users";
 import { Check, ChevronDown, TriangleAlert, X } from "lucide-react";
-import { CHOICE_LABEL } from "@/lib/server/judge";
+import { CHOICE_LABEL, muleClues } from "@/lib/server/judge";
 
 const GROUP: Record<string, string> = { small_shop: "small shop", salaried: "salaried", gig_worker: "gig worker", student: "student", pensioner: "pensioner", homemaker: "homemaker", other: "customer" };
 const TYPE: Record<string, string> = { SAVINGS: "Savings", CURRENT: "Current (business)", SALARY: "Salary" };
@@ -61,7 +61,7 @@ export function AccountRow({ v, desk }: { v: AccountView; desk: Desk }) {
         <div className="space-y-2">
           <p className={s.tone === "blue" ? "" : s.tone === "warn" ? "text-[var(--warn)]" : "text-[var(--bad)]"} data-testid="suggestion"><span className="font-semibold">The rules say: </span>{s.text}</p>
           <div className="flex flex-wrap gap-1.5">{badge("allowed", "Allowed")}{badge("sized", "Right amount")}{badge("timed", "Has deadlines")}</div>
-          {v.a.score && <p><span className="muted">Mule score {Math.round(score! * 100)}/100 because: </span><span data-testid="reasons">{v.a.score.reasons.join(" · ")}</span></p>}
+          {v.a.score && <p><span className="muted">Mule score {Math.round(score! * 100)}/100 because: </span><span data-testid="reasons">{muleClues(v, W.now).join(" · ")}</span></p>}
           {ph && <p className="muted">Phone <span className="mono">{ph.msisdn}</span>{phoneSigns.length > 0 && <span className="text-[var(--phone)]"> · {phoneSigns.join(", ")}</span>}</p>}
         </div>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 self-start">

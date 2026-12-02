@@ -4,6 +4,7 @@
  *  Hover a box to light up its lines; click an account to jump to its row. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Graph, GNode } from "@/lib/server/graph";
+import { inr } from "@/lib/format";
 
 const W = 144, H = 50, MIN_GAP = 28, ROW = 62, TOP = 36;
 
@@ -86,7 +87,7 @@ export function TrailGraph({ g, reveal, pulse = true, showChain = true, legend =
               pathLength={e.kind === "call" ? undefined : 1} className={e.kind === "call" ? "node-in" : "edge-draw"}
               strokeDasharray={e.kind === "call" ? "4 4" : undefined} opacity={dim ? 0.12 : main ? 0.9 : e.kind === "exit" ? 0.7 : 0.55}
               style={{ transition: "opacity .25s", animationDelay: `${150 + q.col * 180}ms` }}>
-              <title>{e.kind === "call" ? `${e.calls ?? 1} call(s)` : `₹${Math.round(e.amount / 100).toLocaleString("en-IN")}`}</title>
+              <title>{e.kind === "call" ? `${e.calls ?? 1} call(s)` : inr(e.amount)}</title>
             </path>
           );
         })}

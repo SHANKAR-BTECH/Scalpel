@@ -88,6 +88,12 @@ function score(s: { sims: number; inRatio: number; cells: number; distinctPerDay
 
 let cache: Alert[] | null = null;
 
+/** The alert, if any, that covers this handset or number: a bank's block request on it is decided there, with the
+ *  same checks and sign-off, never by a one-click block. */
+export function alertForTarget(value: string): Alert | undefined {
+  const n = (x: string) => x.replace(/\D/g, "").slice(-10);
+  return alerts().find((a) => a.value === value || (n(value).length >= 10 && (n(a.value) === n(value) || a.sims.some((s) => n(s.msisdn) === n(value)))));
+}
 export function alerts(): Alert[] {
   if (cache) return cache;
   const m = model();
@@ -370,7 +376,7 @@ export const EXPECTED: Record<string, TAction> = { "RIG-1": "BAR_IMEI", "RIG-2":
 export const alertShown = (a: Alert, decided: Map<string, { action: TAction }>) => !a.after || a.after.actions.includes(decided.get(a.after.alert)?.action as TAction);
 
 /** Telco-A colleagues who can be the second person on an action that cuts off genuine lines. */
-export const TELCO_PEERS = ["Ritu Sharma, shift lead", "Arjun Nair, senior analyst"] as const;
+export const TELCO_PEERS = ["Ravi Menon, shift lead"] as const;
 
 // ---- The number trace: what the analyst's screen draws when they open an alert ----
 

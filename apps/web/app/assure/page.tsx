@@ -10,7 +10,7 @@ import { CHOICE_LABEL, REASONS } from "@/lib/server/judge";
 import { holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 import { LearningPanel } from "@/components/LearningPanel";
-import { learningView } from "@/lib/server/coworker";
+import { learningView, catchesOf } from "@/lib/server/coworker";
 import { alertById, ACTION_LABEL } from "@/lib/server/telco";
 import { GROUP_LABEL, type Decision } from "@/lib/server/desk";
 import { returnById, outcomeLabel, RETURN_EXPECTED } from "@/lib/server/returns";
@@ -51,7 +51,9 @@ export default async function Assure() {
         <p className="mt-1 text-[13.5px] muted">What the team did against freezing exactly as the police asked, harm counted both ways. Re-check a sample of lines and sign each case off.</p>
         <ul className="mt-3 grid gap-2 sm:grid-cols-2">
           {m.cases.map((c) => {
-            const n = c.accounts.filter((x) => d.decisionByAccount.has(x) || d.holdByAccount.has(x)).length;
+            // Counted the same way as the proof page: an account decided under another case counts there, not here.
+            const on = (x: string) => d.holdByAccount.get(x)?.caseId ?? d.pendingByAccount.get(x)?.caseId ?? d.decisionByAccount.get(x)?.caseId;
+            const n = c.accounts.filter((x) => on(x) === c.id).length;
             const sg = d.proofSigned.get(c.id);
             return (
               <li key={c.id}><Link href={`/assure/proof/${c.id}`} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] px-3 py-2 text-[13.5px] hover:bg-white/70" data-testid="proof-link">
@@ -123,7 +125,7 @@ export default async function Assure() {
         {d.decisions.length === 0 ? <p className="mt-2 text-[13.5px] muted">No decisions yet. They appear here as the fraud officer works cases.</p> : (
           <>
             <ul className="mt-3 flex flex-wrap gap-2">
-              {REASONS.map((r) => ({ r, n: d.decisions.filter((x) => x.reason === r && x.reviewed !== "unopened").length })).filter((x) => x.n).map((x) => <li key={x.r} className="chip chip-grey">{x.r}: {x.n}</li>)}
+              {REASONS.map((r) => ({ r, n: d.decisions.filter((x) => x.reason === r && x.reviewed !== "unopened" && x.reviewed !== "agree").length })).filter((x) => x.n).map((x) => <li key={x.r} className="chip chip-grey">{x.r}: {x.n}</li>)}
               {d.decisions.some((x) => x.reviewed === "unopened") && <li className="chip chip-warn">Sent as Scalpel drafted, not opened: {d.decisions.filter((x) => x.reviewed === "unopened").length}</li>}
             </ul>
             <div className="mt-3 overflow-x-auto">
@@ -136,7 +138,9 @@ export default async function Assure() {
                       <td>{holderName(m.accounts.get(x.account)!.a)} <span className="mono muted">{x.caseId}</span></td>
                       <td>{x.draft ? <>Draft: {CHOICE_LABEL[x.draft.choice]}{x.draft.amount !== null ? ` ${inr(x.draft.amount)}` : ""}</> : <>{CHOICE_LABEL[x.ai.suggest]} <span className="muted">({Math.round(x.ai.confidence * 100)}%)</span></>}</td>
                       <td><span className={`chip ${withAi(x) ? "chip-good" : "chip-warn"}`}>{CHOICE_LABEL[x.choice]}</span> <span className="muted">by {userById(x.by)?.name ?? x.by}</span></td>
-                      <td>{x.reviewed === "unopened" ? <span className="text-[var(--warn)]">Not opened: sent as Scalpel drafted</span> : <>{x.reason}{x.note ? <span className="muted">: {x.note}</span> : null}</>}</td>
+                      <td>{x.reviewed === "unopened" ? <span className="text-[var(--warn)]">Not opened: sent as Scalpel drafted</span>
+                        : x.reviewed === "agree" ? <span data-testid="ledger-agree">Agreed with the draft, after opening it{x.note.startsWith("Agreed with Scalpel's draft: ") ? <span className="muted">: {x.note.slice("Agreed with Scalpel's draft: ".length)}</span> : null}</span>
+                        : <>{withAi(x) ? "" : "Changed: "}{x.reason}{x.note ? <span className="muted">: {x.note}</span> : null}</>}</td>
                       <td>{x.signoff ? (x.signoff.approved ? <span className="text-[var(--good)]">agreed</span> : <span className="text-[var(--bad)]">sent back: {x.signoff.note}</span>) : x.needsSignoff || x.pid ? <span className="muted">waiting</span> : <span className="muted">not needed</span>}{(() => {
                         const rv = x.pid ? d.proposals.find((q) => q.pid === x.pid)?.review : undefined;
                         if (!rv) return null;
@@ -158,10 +162,9 @@ export default async function Assure() {
         const decs = d.decisions.filter((x) => x.draft);
         const changed = decs.filter((x) => x.changedAfterAi).length;
         const unopened = decs.filter((x) => x.reviewed === "unopened").length;
-        const pWrong = decs.filter((x) => x.draftWrong), pCaught = pWrong.filter((x) => x.caught);
-        const reviews = [...d.findings.values()].filter((f) => d.proposals.find((p) => p.pid === f.pid)?.status !== "pending");
-        const vWrong = reviews.reduce((n, f) => n + f.aiWrong.length, 0), vCaught = reviews.reduce((n, f) => n + f.caught.length, 0);
-        const wrong = pWrong.length + vWrong, caught = pCaught.length + vCaught;
+        const cc = catchesOf(d);
+        const pWrong = cc.officer.wrong, pCaught = cc.officer.caught, vWrong = cc.supervisor.wrong, vCaught = cc.supervisor.caught;
+        const wrong = pWrong + vWrong, caught = pCaught + vCaught;
         return (
           <section className="mt-6 card p-4" data-testid="coworker-card">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -171,10 +174,10 @@ export default async function Assure() {
             <dl className="mt-3 grid gap-3 text-[14px] sm:grid-cols-4">
               <div><dt className="label">Officer: drafts changed</dt><dd className="money text-[20px]" data-testid="cw-changed">{changed} of {decs.length}</dd></div>
               <div><dt className="label">Officer: sent unopened</dt><dd className="money text-[20px]" data-testid="cw-unopened">{unopened}</dd></div>
-              <div><dt className="label">Officer: draft mistakes caught</dt><dd className={`money text-[20px] ${pWrong.length > pCaught.length ? "text-[var(--bad)]" : ""}`} data-testid="cw-p-caught">{pCaught.length} of {pWrong.length}</dd></div>
+              <div><dt className="label">Officer: plans with a draft mistake caught</dt><dd className={`money text-[20px] ${pWrong > pCaught ? "text-[var(--bad)]" : ""}`} data-testid="cw-p-caught">{pCaught} of {pWrong}</dd></div>
               <div><dt className="label">Supervisor: brief mistakes caught</dt><dd className={`money text-[20px] ${vWrong > vCaught ? "text-[var(--bad)]" : ""}`} data-testid="cw-v-caught">{vCaught} of {vWrong}</dd></div>
             </dl>
-            <p className="mt-2 text-[12px] muted">Scalpel has two known blind spots, listed on the admin page: it reads salary credits as a sign of an innocent account or an ordinary transfer, and it checks a police request&apos;s signature, not the state&apos;s court rule. Each is dropped once people have caught it twice (below). A mistake counts as caught when the person changed the draft (officer) or disagreed with that check (supervisor).</p>
+            <p className="mt-2 text-[12px] muted">Scalpel has two known blind spots, listed on the admin page: it reads salary credits as a sign of an innocent account or an ordinary transfer, and it checks a police request&apos;s signature, not the state&apos;s court rule. Each is dropped once people have caught it twice (below). A mistake counts as caught when the person changed the draft (officer: once per plan, however many rows) or disagreed with that check (supervisor). The learning panel below counts the same catches.</p>
           </section>
         );
       })()}

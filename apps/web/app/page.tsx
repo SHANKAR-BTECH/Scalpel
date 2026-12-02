@@ -1,10 +1,14 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { currentUser } from "@/lib/server/auth";
 import { headline, model, W } from "@/lib/server/world";
 import { desk } from "@/lib/server/desk";
 import { inr } from "@/lib/format";
 import { CountUp } from "@/components/CountUp";
 
 export default async function Home() {
+  // The victim stays on her own page; the staff landing is not for her.
+  if ((await currentUser())?.role === "victim") redirect("/victim");
   const h = headline();
   const m = model();
   const d = await desk();
@@ -24,6 +28,7 @@ export default async function Home() {
           <div className="mt-6 flex flex-wrap gap-2">
             <Link href="/login" className="btn btn-primary">Sign in to the demo</Link>
             <Link href="/portal" className="btn btn-ghost">My money is on hold</Link>
+            <Link href="/victim" className="btn btn-ghost" data-testid="home-victim">I lost money to a fraud</Link>
             <Link href="/verify" className="btn btn-ghost">Verify an evidence file</Link>
           </div>
         </div>
@@ -37,7 +42,7 @@ export default async function Home() {
           </dl>
           <div className="mt-4 grid grid-cols-2 gap-4 border-t border-[var(--line)] pt-3" data-testid="live-headline">
             <div><p className="label">Victims&apos; money held</p><p className="money text-[22px]" data-testid="live-held">{inr(held)}</p></div>
-            <div><p className="label">Innocent money not frozen</p><p className="money text-[22px] text-[var(--good)]" data-testid="live-spared">{inr(spared)}</p></div>
+            <div><p className="label" title="Money the police asked to freeze that the trace does not link to a victim">Not frozen: no victim link traced</p><p className="money text-[22px] text-[var(--good)]" data-testid="live-spared">{inr(spared)}</p></div>
             <p className="col-span-2 text-[12.5px] muted">{placed.length === 0 ? "No hold placed yet: both figures fill in from the record as holds are approved." : `From the record, on the ${placed.length} ${placed.length === 1 ? "hold" : "holds"} placed so far: the second figure is what freezing exactly as the police asked would have frozen, minus what was held.`}</p>
           </div>
           <p className="mt-3 border-t border-[var(--line)] pt-3 text-[13.5px]">One SIM box with {rig.sims.length} SIMs made the calls behind {m.casesOfRig.get(rig.id)?.length ?? 0} separate cases.</p>

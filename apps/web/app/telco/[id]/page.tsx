@@ -73,8 +73,8 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
             checks={ran ? autoChecks(a.id).checks : null}
             options={opts.map((x) => ({ action: x.action, ready: x.ready, missing: x.missing }))}
             meanings={chk?.pins ?? []} reportable={a.reportable} linked={a.linked.map((l) => l.msisdn)}
-            pending={pend && pend.status === "pending" ? { sid: pend.sid, by: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id, action: ACTION_LABEL[pend.action], why: pend.why, at: when(pend.at) } : null}
-            sentBack={pend && pend.status === "sent-back" ? { by: userById(pend.signedBy ?? "")?.name ?? "", note: pend.signNote ?? "" } : null}
+            pending={pend && pend.status === "pending" ? { sid: pend.sid, by: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id, action: ACTION_LABEL[pend.action], why: pend.why, at: when(pend.at), overrules: pend.why.some((w) => w.startsWith("Overrules")) } : null}
+            sentBack={pend && pend.status === "sent-back" ? { by: userById(pend.signedBy ?? "")?.name ?? "", note: pend.signNote ?? "", to: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id } : null}
             decided={t ? ACTION_LABEL[t.action] : null} />;
         })()}
       </div>

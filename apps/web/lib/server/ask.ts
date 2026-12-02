@@ -7,7 +7,7 @@
 import { model, W, type AccountView } from "./world";
 import { party } from "./bank";
 import { moneyIn } from "./review";
-import type { Choice } from "./judge";
+import { blocking, type Choice } from "./judge";
 import { inr, when } from "@/lib/format";
 import { magistrateState } from "./findings";
 
@@ -19,7 +19,9 @@ export interface AskContext { now?: number; lessons?: { salary: number; police: 
   /** The payment ids in the evidence table beside the answers, so the answers cite the same ones. */
   ids?: string[];
   /** Named rules and clues from the one verdict, so Ask and the draft tell one story. */
-  network?: string[]; clues?: string[]; clash?: string | null }
+  network?: string[]; clues?: string[]; clash?: string | null;
+  /** How sure the draft is (from the trace) and what it is less sure about: the same figures as "Scalpel's view". */
+  sure?: number; unsure?: string[]; deadline?: number | null }
 export interface WhatIf { clue: string; push: number; without: number; flips: boolean }
 
 const DAY = 86_400_000, YEAR = 365 * DAY;
@@ -41,7 +43,7 @@ function changeMind(v: AccountView, choice: Choice, carve?: { id: string; amount
   const s = v.a.score;
   const parts: string[] = [];
   if (choice === "SEND_BACK") {
-    const failed = v.gate.checks.filter((c) => !c.ok).map((c) => c.note);
+    const failed = blocking(v.gate.checks);
     return `A corrected police request. It fails on: ${failed.join(" ")} Once those are fixed, I would draft a hold of the victims' money traced here (${inr(v.traced)}).`;
   }
   if (s) {
@@ -73,8 +75,8 @@ export function answersFor(v: AccountView, caseId: string, d: { choice: Choice; 
   // Vikram's brief passes a signed request whatever the state rule says, until people have caught it enough. Ask
   // speaks with the same voice there, but says what it doesn't check.
   const policeBlind = Boolean(ctx.brief && ctx.lessons && ctx.lessons.police < ctx.lessons.after) && v.request.signed && !mag.late
-    && v.gate.checks.some((x) => !x.ok);
-  const failed = v.gate.checks.filter((x) => !x.ok).map((x) => x.note);
+    && blocking(v.gate.checks).length > 0;
+  const failed = blocking(v.gate.checks);
   if (mag.late) failed.unshift(mag.told ? "The magistrate was told more than 24 hours after the seizure (s.106(3) BNSS)." : `No proof the magistrate was told within 24 hours (due by ${when(mag.due)}, s.106(3) BNSS). Ask the police for it before the hold is approved.`);
   const r = v.request;
   const asked = "amount" in v.asked ? inr(v.asked.amount) : "the whole account";
@@ -108,7 +110,7 @@ export function answersFor(v: AccountView, caseId: string, d: { choice: Choice; 
       : failed.length
       ? `Not as it stands: ${failed.join(" ")}`
       : `It is usable. It comes from ${r.issuer.name} (${r.issuer.rank}, ${r.issuer.station}). Signed: ${r.signed ? "yes" : "no"}. Magistrate told: ${mag.told ? "yes" : `not yet (it must be within 24 hours, by ${when(mag.due)})`}. It asks for ${asked}.` },
-    { id: "score", q: "What does the mule score say?", keys: ["score", "model", "mule", "sure", "confident", "clue", "probability", "ai"], a: s
+    { id: "score", q: "What does the mule score say?", keys: ["score", "model", "mule", "clue", "clues", "probability"], a: s
       ? `${Math.round(s.muleScore * 100)}/100. The clues that moved it most: ${s.why.slice(0, 4).map((w) => `${w.clue} (${w.push >= 0 ? "towards" : "away from"} mule, ${Math.abs(w.push).toFixed(1)})`).join("; ")}. The score only says how this account looks; who did wrong comes from the case, never from the score.`
       : "This account has no mule score: the model only scores accounts on a money trail." },
     { id: "mind", q: "What would change your mind?", keys: ["change", "mind", "flip", "if", "unsure", "doubt", "wrong"], a: changeMind(v, d.choice, ctx.carve) },
@@ -151,6 +153,25 @@ export function answersFor(v: AccountView, caseId: string, d: { choice: Choice; 
       `Sending back holds nothing: the police get the request back${failed.length ? ` with what to fix (${failed[0]})` : ", with your note on what to fix"}. Meanwhile the ${inr(v.traced)} of victims' money here can move${fast !== null && fast < 24 * 60 ? `: money here moved on within ${fast < 120 ? `${fast} minutes` : `${Math.round(fast / 60)} hours`} before` : ""}. ${failed.length ? "With these failures, sending back is what the rules ask." : "The request passes the checks, so you would be sending back a usable request."}` },
     { id: "nohold", q: "What happens if I don't hold?", intent: ["whatif"], keys: ["dont", "not", "release", "skip", "ignore", "nothing", "unfreeze"], a:
       `The ${inr(v.traced)} of victims' money here stays free to move${outs.length ? `; this account has already sent ${outs.length} payment${outs.length === 1 ? "" : "s"} out` : ""}. Money that leaves the bank (cash, crypto, other banks) can't be held here later. You can still watch it and hold on a new request.` },
+  );
+
+  // How sure: the draft's own figure (the same as "Scalpel's view"), which comes from the trace, never the mule score.
+  const net = ctx.network ?? [];
+  const early = net.find((n) => /^Early warning/.test(n));
+  list.push(
+    { id: "sure", q: "How sure are you?", intent: ["much", "what"], keys: ["sure", "confident", "confidence", "certain", "certainty", "doubt", "unsure"], a:
+      `${ctx.sure !== undefined ? `About ${Math.round(ctx.sure * 100)}/100 sure of the draft.` : "How sure I am of the draft comes from the trace."} That comes from the money trace: ${net.filter((n) => n !== early).map((n) => n.charAt(0).toLowerCase() + n.slice(1)).join("; ") || `${inr(v.traced)} of victims' money traced here`}.${ctx.unsure?.length ? ` I am less sure about ${ctx.unsure.join("; and ")}.` : " Nothing in the record pulls against it."}${s ? ` The mule score (${Math.round(s.muleScore * 100)}/100) is a different thing: it says how the account looks, not how sure the draft is.` : ""}` },
+    { id: "hops", q: "What does \"2 hops\" mean?", intent: ["what", "why"], keys: ["hop", "hops", "step", "steps", "direct", "directly", "near", "network"], a:
+      v.hop === 1 ? "A hop is one payment between accounts. This account is 1 hop away: a victim paid it directly."
+      : v.hop ? `A hop is one payment between accounts. This account is ${v.hop} hops away: a victim paid another account, and that account paid this one${v.hop > 2 ? ` (and so on, ${v.hop} payments in all)` : ""}. Only the victims' share of each payment is followed, so the money here can be less than what the victims lost.`
+      : "A hop is one payment between accounts. The trace does not reach this account from a victim's payment." },
+    { id: "early", q: "What is \"Early warning\"?", intent: ["what", "why"], keys: ["early", "warning", "new", "watch", "young"], a:
+      early ? `${early.replace(/\. Watch this one\.$/, "")}. It is a reason to watch the account, not to hold more: the hold is still only the victims' money traced here (${inr(v.traced)}).`
+      : "Early warning fires when an account opened in the last 90 days, with 5 or fewer payments in, already matches a victim's money trail. It doesn't fire on this account." },
+    { id: "refund", q: "When do the victims get their money back?", intent: ["when"], keys: ["back", "refund", "refunded", "return", "returned", "recover", "get", "victims", "milega"], a:
+      `A hold keeps the money here; it doesn't send it back. ${inr(v.traced)} of victims' money is traced here. It goes back once a court (or, for small amounts, the police) orders its return; the bank then splits it between the victims by the trace and sends it. Until then it stays on hold.` },
+    { id: "expire", q: "When does the hold end?", intent: ["when"], keys: ["expire", "expires", "expiry", "end", "ends", "deadline", "long", "until", "lift", "lifted"], a:
+      "A hold doesn't end by itself on a day I pick. Once it is placed, the Holds page shows its review dates and what happens on each. It ends when the money is returned to the victims on an order, or when someone releases it, and both are written to the record." },
   );
 
   // "Should I hold / approve?": the case for and against, from the record. The call stays with the person.

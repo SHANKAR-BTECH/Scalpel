@@ -22,7 +22,7 @@ describe("Ask Scalpel (rule-based)", () => {
     expect(matchAnswer("what's the weather in Pune", ans)).toBeNull();
     // A shared "how" or "who" alone is not a match.
     expect(matchAnswer("who else is linked to this phone?", ans)?.id).toBe("phone");
-    expect(matchAnswer("how confident are you?", ans)?.id).toBe("score");
+    expect(matchAnswer("how confident are you?", ans)?.id).toBe("sure");
     expect(matchAnswer("what happened last time you got one like this wrong?", ans)?.id).toBe("track");
     expect(matchAnswer("how is the weather", ans)).toBeNull();
     expect(otherNamed("should I freeze Sarita Khan?", "Karthik Banerjee", ["Sarita Khan", "Anil Thomas"])).toBe("Sarita Khan");

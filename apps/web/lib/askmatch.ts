@@ -12,7 +12,7 @@ const HINGLISH: Record<string, string> = {
   kahan: "where", kaha: "where", kidhar: "where", kitna: "how much", kitne: "how much", kitni: "how much",
   paisa: "money", paise: "money", paison: "money", rupaye: "money", rupay: "money", kyun: "why", kyu: "why", kyon: "why", kiu: "why",
   kaun: "who", kisne: "who sent", kiska: "whose", kiski: "whose", kab: "when", kya: "what", gaya: "went", gaye: "went", gya: "went",
-  aaya: "came", aya: "came", aaye: "came", bhejo: "send", bheja: "sent", bhejna: "send", wapas: "back", vapas: "back", rok: "hold",
+  aaya: "came", aya: "came", aaye: "came", bhejo: "send", bheja: "sent", bhejna: "send", wapas: "back", vapas: "back", milega: "get", milegi: "get", milenge: "get", lautega: "back", rok: "hold",
   roko: "hold", rokna: "hold", rokun: "hold", chahiye: "should", karun: "should", karu: "should", sahi: "right", galat: "wrong",
   tankhwah: "salary", pagaar: "salary", khata: "account", malik: "holder", agar: "if", kiraya: "rent", ghar: "rent", kharcha: "bills",
   hai: "", ka: "", ki: "", ke: "", ko: "", se: "", ne: "", mein: "", toh: "", yeh: "", ye: "", hua: "", tha: "", ho: "", bhai: "",

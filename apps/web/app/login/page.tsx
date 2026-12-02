@@ -3,10 +3,14 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { loginAs } from "@/app/actions";
 import { USERS } from "@/lib/users";
+import { redirect } from "next/navigation";
+import { currentUser } from "@/lib/server/auth";
 
 const ORGS = ["Bharat Demo Bank", "Telco-A", "Cyber Police (demo)", "Scalpel demo"];
 
 export default async function Login({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
+  // A signed-in victim never sees the staff sign-in list.
+  if ((await currentUser())?.role === "victim") redirect("/victim");
   const { denied } = await searchParams;
   return (
     <div className="mx-auto max-w-[880px]">

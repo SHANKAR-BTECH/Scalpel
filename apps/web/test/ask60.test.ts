@@ -28,7 +28,7 @@ const QS: [string, string | null, "A" | "S"][] = [
   ["where did the money come from", "path", "A"], ["trace kahan se aaya", "path", "A"], ["show me the trail", "path", "A"],
   [`what is ${payIn}`, `tx:${payIn}`, "A"], [`${payIn}?`, `tx:${payIn}`, "A"], ["what is TP9999999", null, "A"],
   ["is the police request valid", "police", "A"], ["police notice theek hai?", "police", "A"], ["was the magistrate told", "police", "A"], ["polise request ok?", "police", "A"],
-  ["what does the mule score say", "score", "A"], ["how confident are you", "score", "A"], ["mule scroe", "score", "A"],
+  ["what does the mule score say", "score", "A"], ["how confident are you", "sure", "A"], ["mule scroe", "score", "A"],
   ["what would change your mind", "mind", "A"], ["what if I'm wrong about this", "mind", "A"],
   ["why not freeze the whole account", "whole", "A"], ["freeze everything?", "whole", "A"],
   ["who is the holder", "holder", "A"], ["account ka malik kaun hai", "holder", "A"], ["how old is this account", "holder", "A"],
@@ -41,10 +41,12 @@ const QS: [string, string | null, "A" | "S"][] = [
   ["can the holder pay rent", "living", "S"], ["kiraya kaise dega", "living", "S"],
   ["where have you been wrong before", "track", "A"],
   ["what's the weather in Pune", null, "A"],
+  ["how sure are you", "sure", "A"], ["what does 2 hops mean", "hops", "A"], ["what is early warning", "early", "A"],
+  ["paisa wapas kab milega", "refund", "A"], ["when will victims get their money back", "refund", "A"], ["when does the hold expire", "expire", "A"],
 ];
 
-describe("Ask Scalpel understands 60 typed questions", () => {
-  it("has 60", () => expect(QS.length).toBe(60));
+describe("Ask Scalpel understands 66 typed questions", () => {
+  it("has 66", () => expect(QS.length).toBe(66));
   it("answers each from the record, or says honestly that it can't", () => {
     const wrong: string[] = [];
     for (const [q, want, who] of QS) {

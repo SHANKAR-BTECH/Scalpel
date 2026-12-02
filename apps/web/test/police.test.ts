@@ -19,7 +19,7 @@ async function holdOne() {
   const g = W.complaints.find((c) => c.id === VICTIM_COMPLAINT)!.victim;
   const accts = m.cases[0]!.accounts.map((a) => m.accounts.get(a)!).filter((v) => (v.victimShares[g] ?? 0) > 0 && v.traced > 0);
   for (const v of accts) {
-    try { await proposeHold(priya, v.a.id, v.traced, "traced"); } catch { continue; }
+    try { await proposeHold(priya, v.a.id, Math.floor(v.traced / 100) * 100, "traced"); } catch { continue; }
     const pid = (await desk()).proposals.at(-1)!.pid;
     await lockFindings(vikram, pid, OK);
     await decide(vikram, pid, true, "ok", CHECKED);

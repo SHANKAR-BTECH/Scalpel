@@ -6,6 +6,7 @@
 import { model, policyNow, W } from "./world";
 import type { Desk } from "./desk";
 import type { AccountView } from "./world";
+import { blocking } from "./judge";
 const magistrateHours = () => policyNow(W.now).requisition.magistrate_intimation_hours;
 
 /** s.106(3) BNSS: when the magistrate must be told, and whether that time has passed with no proof, at `now`. */
@@ -65,7 +66,7 @@ export function recordView(d: Desk, pid: string, path: { from: string; kind: str
   // rule check ran when the request arrived; the demo clock moves on, so look again now.
   const rq = v.request;
   const { due: magistrateDue, late: magistrateLate } = magistrateState(v, d.now);
-  const failed = v.gate.checks.filter((c) => !c.ok).map((c) => c.note);
+  const failed = blocking(v.gate.checks);
   if (magistrateLate) failed.unshift(rq.magistrateIntimatedAt ? "The magistrate was told more than 24 hours after the seizure (s.106(3) BNSS: report forthwith)" : "No proof the magistrate was told within 24 hours (s.106(3) BNSS: report forthwith)");
   return {
     pathOk, firstFrom: first?.from ?? "", within, traced: v.traced, hold: p.amount, carve: Boolean(income) && !within, income,

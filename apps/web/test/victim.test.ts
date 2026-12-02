@@ -20,7 +20,7 @@ async function holdGeetasMoney() {
   const accts = case1().accounts.map((a) => m.accounts.get(a)!).filter((v) => (v.victimShares[geeta()] ?? 0) > 0 && v.traced > 0)
     .sort((a, b) => (b.victimShares[geeta()] ?? 0) - (a.victimShares[geeta()] ?? 0));
   for (const v of accts) {
-    try { await proposeHold(priya, v.a.id, v.traced, "traced"); } catch { continue; }
+    try { await proposeHold(priya, v.a.id, Math.floor(v.traced / 100) * 100, "traced"); } catch { continue; }
     const pid = (await desk()).proposals.at(-1)!.pid;
     await lockFindings(vikram, pid, OK);
     await decide(vikram, pid, true, "ok", CHECKED);

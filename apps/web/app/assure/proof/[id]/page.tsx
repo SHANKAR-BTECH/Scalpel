@@ -38,7 +38,12 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
         <p className="card mt-5 p-5 text-[14px] muted" data-testid="proof-empty">Nothing on this case is decided yet. The proof fills in as the team decides accounts.</p>
       ) : <>
       <section className="card stats mt-5" data-testid="proof-kpis">
-        <div className="stat"><p className="label">Victims&apos; money held</p><p className="money text-[24px]" data-testid="kpi-team">{inr(t.team - t.overTeam)}</p><p className="text-[12.5px] muted">of {inr(t.traced)} traced to these accounts</p></div>
+        {(() => {
+          // Held means approved; a hold still waiting for the supervisor is shown apart, never counted as held.
+          const waiting = p.rows.filter((r) => r.status === "waiting").reduce((x, r) => x + Math.min(r.team, r.traced), 0);
+          return <div className="stat"><p className="label">Victims&apos; money held</p><p className="money text-[24px]" data-testid="kpi-team">{inr(t.team - t.overTeam - waiting)}</p>
+            <p className="text-[12.5px] muted">of {inr(t.traced)} traced to these accounts{waiting > 0 && <>; <span data-testid="kpi-waiting">{inr(waiting)} more waits for the supervisor</span></>}</p></div>;
+        })()}
         <div className="stat"><p className="label">Held with no traced victim link</p><p className={`money text-[24px] ${t.overTeam ? "text-[var(--bad)]" : ""}`} data-testid="kpi-over">{inr(t.overTeam)}</p><p className="text-[12.5px] muted">Freezing as asked: <b className="text-[var(--bad)]" data-testid="kpi-over-fast">{inr(t.overFast)}</b></p></div>
         <div className="stat"><p className="label">Victims&apos; money left free</p><p className={`money text-[24px] ${t.accepted ? "text-[var(--warn)]" : ""}`} data-testid="kpi-accepted">{inr(t.accepted)}</p><p className="text-[12.5px] muted">The risk the team accepted (freezing as asked: {inr(Math.max(0, t.traced - (t.fast - t.overFast)))})</p></div>
         <div className="stat"><p className="label">Genuine phone lines cut</p>{t.phonesDecided ? <><p className={`money text-[24px] ${t.teamGenuine ? "text-[var(--bad)]" : ""}`} data-testid="kpi-phones">{t.teamGenuine}</p><p className="text-[12.5px] muted">A blind sweep: <b className="text-[var(--bad)]">{t.sweepGenuine}</b>{t.sweepIdOwners ? ` (incl. ${t.sweepIdOwners} real owner${t.sweepIdOwners > 1 ? "s" : ""} of a stolen ID)` : ""}. On {t.phonesDecided} of {t.phones} phone alert{t.phones === 1 ? "" : "s"} decided.</p></> : <><p className="money text-[24px] muted" data-testid="kpi-phones">—</p><p className="text-[12.5px] muted">{t.phones ? `Telco-A hasn't decided this case's ${t.phones} phone alert${t.phones === 1 ? "" : "s"} yet.` : "No phone alerts on this case."}</p></>}</div>
