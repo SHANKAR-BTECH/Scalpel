@@ -4,7 +4,7 @@ import { desk, type HoldRow } from "@/lib/server/desk";
 import { model, holderName } from "@/lib/server/world";
 import { ActForm } from "@/components/ActForm";
 import { grievanceAction, proposeReleaseAction, proposeReturnAction } from "@/app/actions";
-import { ORDER_KINDS } from "@/lib/server/closing";
+import { ORDER_KINDS, POLICE_RESTORE_BELOW } from "@/lib/server/closing";
 import { day, inDays, inr, count } from "@/lib/format";
 import { Paperclip } from "lucide-react";
 
@@ -44,7 +44,6 @@ export default async function Holds() {
               const v = m.accounts.get(r.hold.account)!;
               const nc = nextClock(r);
               const pending = d.pendingByAccount.get(r.hold.account);
-              const po = d.policeByHold.get(r.hold.id);
               return (
                 <tr key={r.hold.id} data-testid="hold-row">
                   <td><span className="mono">{r.ref}</span><br /><Link className="text-[12px] link" href={`/case/${r.caseId}#acct-${r.hold.account}`}>{r.caseId}</Link></td>
@@ -56,17 +55,13 @@ export default async function Holds() {
                   <td className="space-y-2">
                     {u.role === "officer" && r.hold.state === "ACTIVE" && r.reply && !r.grmUploaded && <ActForm action={grievanceAction} hidden={{ hold: r.hold.id }} label="Send explanation to police" size="sm" testid="grm" />}
                     {u.role === "officer" && r.hold.state === "ACTIVE" && !pending && <ActForm action={proposeReleaseAction} hidden={{ hold: r.hold.id, note: "Explanation checked" }} label="Propose release" variant="ghost" size="sm" testid="propose-release" />}
-                    {po && r.hold.state === "ACTIVE" && <span className={`chip ${po.status === "approved" ? "chip-blue" : po.kind === "KEEP" ? "chip-grey" : "chip-warn"}`} data-testid="police-chip">{po.kind === "KEEP" ? "Police kept the hold" : po.status === "approved" ? `Police refund order ${po.ref}, SP approved` : po.status === "pending" ? "Police refund waiting for the SP" : "Police refund sent back"}</span>}
-                    {u.role === "officer" && r.hold.state === "ACTIVE" && !pending && po?.kind === "REFUND" && po.status === "approved" && po.orderKind && (
-                      <ActForm action={proposeReturnAction} hidden={{ hold: r.hold.id, order: po.orderKind, ref: po.ref }} label="Carry out the police order" size="sm" testid="carry-out" />
-                    )}
                     {u.role === "officer" && r.hold.state === "ACTIVE" && !pending && (
                       <details className="text-[13px]" data-testid="return-box">
-                        <summary className="cursor-pointer link">Return on a court order…</summary>
-                        <p className="mt-1 text-[12px] muted">Police refund orders arrive from the police desk, approved by the SP.</p>
+                        <summary className="cursor-pointer link">Return to victims…</summary>
+                        <p className="mt-1 text-[12px] muted">Record the order the bank received: a court order, or a police restoration order under ₹50,000.</p>
                         <ActForm action={proposeReturnAction} hidden={{ hold: r.hold.id }} label="Propose return" size="sm" testid="propose-return" className="mt-2 grid gap-2">
                           <select name="order" className="input py-1.5" data-testid="return-order" defaultValue="COURT">
-                            {Object.entries(ORDER_KINDS).filter(([k]) => k === "COURT").map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                            {Object.entries(ORDER_KINDS).filter(([k]) => k === "COURT" || r.hold.amount < POLICE_RESTORE_BELOW).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                           </select>
                           <input name="ref" placeholder="Order reference, e.g. CMM/123/2026" className="input py-1.5" data-testid="return-ref" />
                         </ActForm>

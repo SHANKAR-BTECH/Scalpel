@@ -772,55 +772,23 @@ test("victim sees only their complaint, live: Priya's trace moves it forward", a
   await p.context().close();
 });
 
-test("police desk: the officer orders a refund, the SP approves, the bank carries it out", async ({ browser }) => {
+test("return to victims: Priya records the order the bank received, Vikram approves, the victims get their split", async ({ browser }) => {
   await reset(browser, true);
-  const io = await as(browser, "io");
-  await expect(io).toHaveURL(/\/police$/);
-  // Sunil agrees with Scalpel's refund draft on a hold; the FIR number is already filled from the complaint.
-  const row = io.getByTestId("police-row").filter({ has: io.locator("[data-testid=police-draft][data-kind=REFUND]") }).first();
-  await expect(row.getByTestId("story-verdict")).toBeVisible();
-  if (await row.getByTestId("agree-court").count()) await row.getByTestId("agree-court").fill("CMM/88/2026");
-  await row.getByTestId("police-agree").click();
-  await expect(io.getByTestId("flash")).toContainText("sent to the SP", { timeout: 15_000 });
-  // Anjali can't approve before answering what Scalpel's brief flags.
-  const sp = await as(browser, "sp");
-  await expect(sp.getByTestId("sp-row")).toHaveCount(1);
-  await expect(sp.getByTestId("sp-overview")).toBeVisible();
-  const must = sp.locator("[data-testid^=sp-check-][data-must=yes]");
-  expect(await must.count()).toBeGreaterThan(0);
-  await sp.getByTestId("sp-approve").click();
-  await expect(sp.getByTestId("sp-approve-result")).toContainText("Answer the brief", { timeout: 15_000 });
-  for (const key of await must.evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")!.slice(9)))) await sp.getByTestId(`sp-agree-${key}`).check();
-  await sp.getByTestId("sp-approve").click();
-  await expect(sp.getByTestId("flash")).toContainText("Approved", { timeout: 15_000 });
   const priya = await as(browser, "priya");
   await priya.goto("/holds");
-  await expect(priya.getByTestId("police-chip").first()).toContainText("SP approved");
-  await priya.getByTestId("carry-out").first().click();
+  const row = priya.getByTestId("hold-row").filter({ has: priya.getByTestId("return-box") }).first();
+  await row.getByTestId("return-box").locator("summary").click();
+  await row.getByTestId("return-order").selectOption("COURT");
+  await row.getByTestId("return-ref").fill("CMM/88/2026");
+  await row.getByTestId("propose-return").click();
   await expect(priya.getByTestId("flash")).toContainText("split between", { timeout: 15_000 });
   const vikram = await as(browser, "vikram");
   await vikram.goto("/approvals");
   await vikram.getByTestId("pending-item").filter({ hasText: "Return to victims" }).click();
   await vikram.getByTestId("approve").click();
   await expect(vikram.getByTestId("flash")).toContainText("returned to", { timeout: 15_000 });
-  await io.reload();
-  await expect(io.getByTestId("police-log")).toContainText("Refunded");
-  // The case file shows the refund against the victim's complaint.
-  await io.getByTestId("case-files").locator("a").first().click();
-  await expect(io.getByTestId("complaint-line").first()).toBeVisible();
-  await expect(io.getByTestId("case-holds")).toContainText("Refunded");
-});
-
-test("police: a request the bank sent back comes back corrected with Scalpel's fix and lands in Priya's inbox", async ({ browser }) => {
-  await reset(browser, true);
-  const io = await as(browser, "io");
-  const back = io.getByTestId("sent-back-row").first();
-  await expect(back).toBeVisible();
-  if (await back.getByTestId("police-order").count()) await back.getByTestId("police-order").fill("CJM/12/2026");
-  await back.getByTestId("police-revise").click();
-  await expect(io.getByTestId("flash")).toContainText("Corrected request sent", { timeout: 15_000 });
-  await io.reload();
-  await expect(io.getByTestId("revised").first()).toBeVisible();
+  await priya.reload();
+  await expect(priya.getByTestId("returned-chip").first()).toBeVisible();
 });
 
 test("Priya fixes Scalpel's salary carve-out once; the same fix ripples to the rows with the same carve-out; unopened rows need a tick", async ({ browser }) => {

@@ -49,7 +49,8 @@ export function caseGraph(c: CaseView, d: Desk, only?: Set<string>, gone?: Set<s
     const held = d.holdByAccount.get(a);
     nodes.set(a, {
       id: a, col: colOfHop(v.hop), kind: v.role === "mule" ? "mule" : "innocent", label: holderName(v.a),
-      sub: v.traced > 0 ? `victims' money ${inrShort(v.traced)}` : "all passed on", amount: v.traced,
+      // A held account shows the amount actually held, so the map and the hold card never differ.
+      sub: held ? `victims' money ${inrShort(held.hold.amount)}` : v.traced > 0 ? `victims' money ${inrShort(v.traced)}` : "all passed on", amount: v.traced,
       status: held ? "held" : d.pendingByAccount.has(a) ? "pending" : undefined, href: `#acct-${a}`,
       tip: `${v.a.type === "CURRENT" ? "Current" : v.a.type === "SALARY" ? "Salary" : "Savings"} account ${a}`,
     });

@@ -18,8 +18,6 @@ const LINKS: Record<Role | "public", { href: string; label: string }[]> = {
   supervisor: [{ href: "/approvals", label: "Approvals" }, { href: "/holds", label: "Holds" }, { href: "/inbox", label: "Inbox" }, { href: "/mules", label: "Mules" }],
   auditor: [{ href: "/assure", label: "Assure" }, { href: "/mules", label: "Mules" }, { href: "/holds", label: "Holds" }],
   telco: [{ href: "/telco", label: "Alerts" }, { href: "/telco/work", label: "Workbench" }, { href: "/telco/police", label: "Police requests" }],
-  police: [{ href: "/police", label: "Police desk" }],
-  sp: [{ href: "/police", label: "Police desk" }],
   admin: [{ href: "/admin", label: "Admin" }],
   victim: [{ href: "/victim", label: "My complaint" }],
   public: [{ href: "/portal", label: "Account holder" }, { href: "/verify", label: "Verify a file" }],
@@ -39,9 +37,11 @@ export async function Header() {
     badge["/telco"] = d.asks.filter((a) => !a.done).length + alerts().filter((a) => alertShown(a, d.telcoByAlert) && !d.telcoByAlert.has(a.id) && !waiting.has(a.id)).length
       + returnItems().filter((r) => returnShown(r, d.telcoByAlert) && !d.returnByItem.has(r.id)).length + d.telcoPending.filter((x) => x.status === "pending" && x.by !== u.id).length;
   }
-  if (d && u?.role === "sp") badge["/police"] = d.police.filter((o) => o.status === "pending").length;
   if (d && u?.role === "telco") badge["/telco/police"] = leaRequests().filter((r) => !d.leaByReq.has(r.id)).length;
-  const links = (u ? LINKS[u.role] : LINKS.public).map((l) => ({ ...l, badge: badge[l.href] ?? 0 }));
+  // The shift lead's desk is his sign-offs: the badge counts only what waits for his signature.
+  const lead = u?.id === "ravi";
+  if (d && lead) badge["/telco"] = d.telcoPending.filter((x) => x.status === "pending" && x.by !== u!.id).length;
+  const links = (u ? (lead ? [{ href: "/telco", label: "Sign-offs" }, ...LINKS.telco.filter((l) => l.href !== "/telco")] : LINKS[u.role]) : LINKS.public).map((l) => ({ ...l, badge: badge[l.href] ?? 0 }));
   return (
     <header className="topbar sticky top-0 z-40 no-print">
       <div className="mx-auto flex w-full max-w-[1760px] flex-wrap items-center gap-x-8 gap-y-1 px-4 py-2.5 sm:px-6 lg:px-10">

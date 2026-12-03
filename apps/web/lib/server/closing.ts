@@ -24,10 +24,14 @@ export function returnSplit(account: string, caseId: string, amount: number): Sp
     .filter((x) => x.cp);
   const total = shares.reduce((t, x) => t + x.s, 0);
   if (!total) return [];
-  const lines = shares.map(({ cp, s }) => ({ victim: cp.victim, complaint: cp.id, name: m.victimById.get(cp.victim)?.name ?? cp.victim, amount: Math.floor((amount * s) / total) }));
-  let left = amount - lines.reduce((t, l) => t + l.amount, 0);
-  for (const l of [...lines].sort((a, b) => b.amount - a.amount)) { if (left <= 0) break; l.amount += 1; left -= 1; }
-  return lines.sort((a, b) => b.amount - a.amount);
+  // Split in whole rupees, so the lines shown add up exactly to the total shown; any paise go to the largest line.
+  const rupees = Math.floor(amount / 100);
+  const lines = shares.map(({ cp, s }) => ({ victim: cp.victim, complaint: cp.id, name: m.victimById.get(cp.victim)?.name ?? cp.victim, amount: Math.floor((rupees * s) / total) * 100 }));
+  let left = rupees - lines.reduce((t, l) => t + l.amount / 100, 0);
+  for (const l of [...lines].sort((a, b) => b.amount - a.amount)) { if (left <= 0) break; l.amount += 100; left -= 1; }
+  lines.sort((a, b) => b.amount - a.amount);
+  if (lines[0]) lines[0].amount += amount - rupees * 100;
+  return lines;
 }
 
 export const lossOf = (complaintId: string) => {
@@ -35,11 +39,3 @@ export const lossOf = (complaintId: string) => {
   return cp ? W.txns.find((t) => t.id === cp.txnId)?.amount ?? 0 : 0;
 };
 
-/** A police decision on a held amount (police desk). REFUND needs the SP's approval before the bank acts on it
- *  (MHA SOP Para 11); KEEP is the IO's reasoned decision to keep the hold, recorded at once. */
-export interface PoliceOrder {
-  oid: string; holdId: string; caseId: string; kind: "REFUND" | "KEEP"; orderKind: OrderKind | null; ref: string; fir: string; note: string;
-  by: string; at: number; status: "pending" | "approved" | "rejected" | "done"; sp?: { by: string; at: number; approved: boolean; note: string; answers?: Record<string, string> };
-  /** What Scalpel drafted for this hold, and the holder-story verdict the officer saw. */
-  draft?: "REFUND" | "KEEP"; story?: string;
-}

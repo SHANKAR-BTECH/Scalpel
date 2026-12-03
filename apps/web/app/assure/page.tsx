@@ -95,11 +95,13 @@ export default async function Assure() {
         const people = new Map<string, { total: number; blind: number; what: string }>();
         const add = (by: string, total: number, blind: number, what: string) => { const k = `${by}|${what}`; const x = people.get(k) ?? { total: 0, blind: 0, what }; x.total += total; x.blind += blind; people.set(k, x); };
         for (const x of d.decisions.filter((y) => y.draft && !y.by.startsWith("system"))) add(x.by, 1, x.reviewed === "unopened" ? 1 : 0, "plan rows sent without opening");
-        for (const f of d.findings.values()) {
+        // Demo-seed work is setup, not a person: it stays out of these numbers.
+        const human = (by: string | undefined) => Boolean(by) && !by!.startsWith("system");
+        for (const f of [...d.findings.values()].filter((y) => human(y.by))) {
           const answered = Object.entries(f.answers).filter(([, a]) => a.verdict).map(([k]) => k);
           add(f.by, answered.length, answered.filter((k) => !f.viewed.includes(k)).length, "brief answers without opening the evidence");
         }
-        for (const p of d.proposals.filter((y) => y.review?.batch)) add(p.decidedBy ?? "", 1, 1, "holds approved in a group");
+        for (const p of d.proposals.filter((y) => y.review?.batch && human(y.decidedBy))) add(p.decidedBy ?? "", 1, 1, "holds approved in a group");
         const list = [...people.entries()].map(([k, x]) => [k.split("|")[0]!, x] as const).filter(([by, x]) => by && x.total > 0);
         if (!list.length) return null;
         return (
@@ -187,7 +189,7 @@ export default async function Assure() {
 
       {(() => {
         // The supervisor as a reviewer: decided holds with his locked findings, against what the record shows.
-        const rv = d.proposals.filter((p) => p.kind === "HOLD" && p.status !== "pending" && p.review?.findings);
+        const rv = d.proposals.filter((p) => p.kind === "HOLD" && p.status !== "pending" && p.review?.findings && !(p.decidedBy ?? "").startsWith("system"));
         const flawedApproved = rv.filter((p) => p.status === "approved" && p.review!.recordProblem).length;
         const cleanBack = rv.filter((p) => p.status === "rejected" && p.review!.recordProblem === false).length;
         const against = rv.filter((p) => p.review!.against).length;
@@ -324,7 +326,7 @@ export default async function Assure() {
           <ul className="mt-3 divide-y divide-[var(--line)]" data-testid="evidence-list">
             {cases.map(({ c, n }) => (
               <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[14px]">
-                <span><span className="mono">{c.id}</span> · {c.scamType} · {n} records</span>
+                <span><span className="mono">{c.id}</span> · {c.scamType} · {count(n, "records")}</span>
                 <a className="btn btn-ghost btn-sm" href={`/api/evidence/${c.id}`} data-testid={`evidence-${c.id}`}>Download</a>
               </li>
             ))}

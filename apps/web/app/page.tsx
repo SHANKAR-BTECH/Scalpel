@@ -54,7 +54,7 @@ export default async function Home() {
           {[
             ["Follow", "Complaints that share accounts or phones become one case. Scalpel traces the money; Telco-A traces the calls."],
             ["Decide", "Scalpel drafts a hold for each account with the payments behind it. The officer reviews it; a supervisor approves."],
-            ["Close", "The holder can explain online, the police order the money back to the victims, and compliance closes the case."],
+            ["Close", "The holder can explain online. When a court or police order sends the money back, the bank records it, the split goes to each victim, and compliance closes the case."],
           ].map(([t, d]) => (
             <li key={t} className="step"><h3>{t}</h3><p className="mt-1 text-[14px] muted">{d}</p></li>
           ))}

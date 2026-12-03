@@ -26,6 +26,45 @@ export default async function Telco() {
   const toSign = waiting.filter((x) => x.by !== me.id);
   const openAsks = d.asks.filter((a) => !a.done);
   const shown = [...new Set(W.calls.map((c) => c.shownCaller).filter((n) => m.spoofed.has(n)))].slice(0, 4);
+  const who = (id: string) => userById(id)?.name.split(" ")[0] ?? id;
+  if (me.id === "ravi") {
+    // The shift lead's own desk: what waits for his signature, what he signed, and how the desk decided.
+    const mine = d.telcoPending.filter((x) => x.signedBy === me.id).reverse();
+    const recent = [...d.telco].reverse().slice(0, 8);
+    return (
+      <div>
+        <h1>Shift lead desk</h1>
+        <p className="mt-1 max-w-[780px] muted">Big steps on Telco-A&apos;s alerts come to you for a second signature. Check the evidence on the alert, then sign it or send it back with a reason.</p>
+        <section className="card mt-4 border-[var(--phone)] p-4" data-testid="to-sign">
+          <h2>Waiting for your sign-off ({toSign.length})</h2>
+          {toSign.length === 0 ? <p className="mt-2 text-[14px] muted">Nothing waiting. When Imran asks for your signature, it shows here.</p> : (
+            <ul className="mt-2 space-y-1.5 text-[14px]">
+              {toSign.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{ACTION_LABEL[x.action]} on {alertById(x.alert)?.title ?? x.alert}</Link> <span className="muted">· asked by {who(x.by)} {ago(x.at, d.now)}</span></li>)}
+            </ul>
+          )}
+        </section>
+        <section className="card mt-5 p-4" data-testid="lead-signed">
+          <h2>Your sign-offs ({mine.length})</h2>
+          {mine.length === 0 ? <p className="mt-2 text-[14px] muted">You haven&apos;t signed or sent back anything yet.</p> : (
+            <ul className="mt-2 space-y-1.5 text-[14px]">
+              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}`}>{ACTION_LABEL[x.action]} on {alertById(x.alert)?.title ?? x.alert}</Link> <span className={`chip ml-1 ${x.status === "signed" ? "chip-good" : "chip-warn"}`}>{x.status === "signed" ? "Signed" : "Sent back"}</span>{x.signNote ? <span className="muted"> · &ldquo;{x.signNote}&rdquo;</span> : null}</li>)}
+            </ul>
+          )}
+        </section>
+        <section className="card mt-5 p-4" data-testid="lead-desk">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2>The desk</h2>
+            <p className="text-[13px] muted">{count(open.length, "alerts")} open · {list.length - open.length} decided · {d.telco.filter((t) => !t.agreed).length} overruled the AI</p>
+          </div>
+          {recent.length === 0 ? <p className="mt-2 text-[14px] muted">No alert decided yet.</p> : (
+            <ul className="mt-2 space-y-1.5 text-[14px]">
+              {recent.map((t) => <li key={t.tid}><Link className="link" href={`/telco/${t.alert}`}>{alertById(t.alert)?.title ?? t.alert}</Link>: {ACTION_LABEL[t.action]} by {who(t.by)} {ago(t.at, d.now)}{t.second ? <span className="muted"> · signed by {t.second === me.name ? "you" : t.second}</span> : null} <span className={`chip ml-1 ${t.agreed ? "chip-good" : "chip-warn"}`}>{t.agreed ? "With the AI" : "AI overruled"}</span></li>)}
+            </ul>
+          )}
+        </section>
+      </div>
+    );
+  }
   return (
     <div>
       <h1>Alerts from Telco-A&apos;s AI</h1>

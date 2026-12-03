@@ -247,60 +247,8 @@ export function model(): Model {
     });
   });
   cached = { trace: tr, accounts, cases, caseOfAccount, victimById, complaintByVictim, phoneByNumber, rigByImei, rigOfSim, soloByNumber, casesOfRig, spoofed };
-  for (const [k, v] of accounts) ORIGINAL.set(k, v);
-  linkedOf = linked;
   return cached;
 }
-
-// ---- Corrected police requests ----
-// When the bank sends a request back, the police can send a corrected one: signed and dated, with the Magistrate's
-// order where the state's court requires it, for exactly the victims' money traced. The same rule checks run on it.
-const ORIGINAL = new Map<string, AccountView>();
-let linkedOf = new Map<string, string[]>();
-export interface Revision { at: number; by: string; orderRef: string | null }
-const revisedCache = new Map<string, AccountView>();
-
-/** The account as it stands with the police's corrected request. */
-export function reviseView(v: AccountView, rev: Revision): AccountView {
-  const key = `${v.a.id}|${rev.at}|${rev.orderRef ?? ""}`;
-  const hit = revisedCache.get(key);
-  if (hit) return hit;
-  const policy = policyNow(rev.at);
-  const amount = Math.floor(v.traced / 100) * 100;
-  const r: WRequest = {
-    ...v.request, id: `${v.request.id}-C`, receivedAt: rev.at, signed: true, signedAt: rev.at, magistrateIntimatedAt: rev.at,
-    asksWholeAccount: false, amountRequested: amount, basis: rev.orderRef ? "BNSS_107" : v.request.basis,
-  };
-  const requisition: Requisition = {
-    ...r, issuer: { ...r.issuer, state: r.issuer.state as StateCode }, account: { id: r.account.id, branchState: r.account.branchState as StateCode },
-    signedAt: rev.at, magistrateIntimatedAt: rev.at, linkedTxnIds: linkedOf.get(v.a.id) ?? [], ...(rev.orderRef ? { magistrateOrderRef: rev.orderRef } : {}),
-  };
-  const req = checkRequisition(requisition, policy, OVERLAYS, rev.at);
-  const tr = model().trace;
-  const victimLosses = Object.fromEntries(Object.keys(v.victimShares).map((x) => [x, tr.victimPaid[x] ?? 0]));
-  const ctx: GateContext = {
-    at: rev.at, requester: "POLICE", requisition: req,
-    account: { id: v.a.id, type: v.a.type, balance: v.balance, traced: v.traced },
-    assessment: { role: v.role, muleScore: v.a.score?.muleScore ?? 0, signals: v.a.signals }, officerConfirmed: false, evidenceRecordId: r.id, victimLosses,
-  };
-  const asked: Action = { kind: "EXACT_HOLD", account: v.a.id, amount };
-  const gate = evaluateGate(asked, ctx, policy);
-  const raw = gate.action?.kind === "EXACT_HOLD" ? gate.action.amount : 0;
-  const out: AccountView = { ...v, request: r, req, asked, gate, suggested: Math.floor(raw / 100) * 100 };
-  revisedCache.set(key, out);
-  return out;
-}
-
-/** Put the record's corrected requests into the model (and take back any that are no longer in the record). */
-export function applyRevisions(revs: Map<string, Revision>) {
-  const m = model();
-  for (const [id, orig] of ORIGINAL) {
-    const rev = revs.get(id);
-    const want = rev ? reviseView(orig, rev) : orig;
-    if (m.accounts.get(id) !== want) m.accounts.set(id, want);
-  }
-}
-export const originalView = (id: string) => { model(); return ORIGINAL.get(id); };
 
 /** The one source for every headline figure (landing, inbox, Meera's page). `held` maps account to amount held. */
 export function headline(held: Map<string, number> = new Map()) {

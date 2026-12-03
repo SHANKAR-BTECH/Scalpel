@@ -13,7 +13,7 @@ const NEXT = [
   "The bank is tracing where your money went.",
   "The bank is deciding which accounts to hold, and a supervisor checks each hold.",
   "Your money stays on hold. It comes back to you once a court (or, for small amounts, the police) orders its return.",
-  "A return of your money has been ordered. The police superintendent (or the court) and the bank's supervisor check it, then the money is sent back to your account.",
+  "A return of your money has been ordered. The bank records the order and its supervisor checks it, then the money is sent back to your account.",
   "Money has been sent back to you. The bank closes the case once every hold is settled.",
 ];
 
@@ -29,9 +29,7 @@ export function victimStatus(user: User, d: Desk) {
   const rows = d.holds.filter((h) => h.caseId === c.id);
   const held = rows.filter((h) => h.hold.state === "ACTIVE").reduce((t, h) => t + mine(h.hold.account, h.hold.amount), 0);
   const returned = rows.filter((h) => h.returned).reduce((t, h) => t + (h.returned!.split.find((l) => l.victim === cp.victim)?.amount ?? 0), 0);
-  const mineHeld = new Set(rows.filter((h) => h.hold.state === "ACTIVE" && mine(h.hold.account, h.hold.amount) > 0).map((h) => h.hold.id));
-  const ordered = d.proposals.some((p) => p.caseId === c.id && p.kind === "RETURN" && p.status === "pending" && (p.split ?? []).some((l) => l.victim === cp.victim))
-    || d.police.some((o) => o.kind === "REFUND" && ["pending", "approved"].includes(o.status) && mineHeld.has(o.holdId));
+  const ordered = d.proposals.some((p) => p.caseId === c.id && p.kind === "RETURN" && p.status === "pending" && (p.split ?? []).some((l) => l.victim === cp.victim));
   const current = returned > 0 ? 4 : ordered ? 3 : held > 0 ? 2 : d.trails.has(c.id) ? 1 : 0;
   const v = m.victimById.get(cp.victim)!;
   // The holds that contain her money (never whose account, never its reference: those belong to the holder).

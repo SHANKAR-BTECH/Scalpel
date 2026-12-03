@@ -213,8 +213,6 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "GRM_UPLOADED": return `${who} sent the explanation to the police (${p.ref})`;
     case "RELEASED": return `Hold released`;
     case "RETURNED": return `Held money returned to ${count((p.split as unknown[] ?? []).length, "victims")}`;
-    case "POLICE_ORDER": return p.kind === "KEEP" ? `Police (${who}) kept the hold: ${p.note}` : `Police (${who}) ordered a refund to the victims (${p.ref})`;
-    case "POLICE_SP": return `The SP (${who}) ${p.approved ? "approved" : "sent back"} the refund order${p.note ? `: "${p.note}"` : ""}`;
     case "CASE_CLOSED": return `${who} signed the case closed`;
     case "TELCO_ASK": return `${who} asked Telco-A to block ${p.kind === "IMEI" ? "handset" : "number"} ${p.value}`;
     case "TELCO_ACTION": return `Telco-A ${p.outcome === "BLOCKED" ? "blocked" : "refused to block"} ${p.value}`;
