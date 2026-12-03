@@ -39,6 +39,22 @@ describe("audit", () => {
     const t3 = structuredClone(pack); t3.certificate.partA["Merkle root of records"] = "0";
     expect((await verifyEvidencePack(t3)).ok).toBe(false);
   });
+  it("dropping a record and rebuilding the fingerprints is still caught by the links", async () => {
+    const c = await chainOf(7);
+    const pack = await buildEvidencePack("C1", c, Date.UTC(2026, 11, 20), { name: "Bharat Demo Bank", system: "Scalpel" });
+    for (const tidy of [false, true]) {
+      const t = structuredClone(pack);
+      const [gone] = t.entries.splice(2, 1);
+      if (tidy) t.chainHashes = t.chainHashes.filter((h) => h !== gone!.hash);   // also hide it from the list
+      t.merkleRoot = await merkleRoot(t.entries.map((e) => e.hash));
+      t.certificate.partA["Merkle root of records"] = t.merkleRoot;
+      const r = await verifyEvidencePack(t);
+      expect(r.ok).toBe(false);
+      expect(r.problems.join()).toMatch(/missing|link|place|head/);
+    }
+    const old = structuredClone(pack) as Partial<typeof pack>; delete old.chainHashes;
+    expect((await verifyEvidencePack(old as typeof pack)).problems.join()).toMatch(/No chain links/);
+  });
   it("random worlds: any edit, swap or removal anywhere in the chain is caught", async () => {
     await fc.assert(fc.asyncProperty(fc.integer({ min: 2, max: 12 }), fc.nat(), fc.constantFrom("edit", "swap", "drop"), async (n, pick, kind) => {
       const c = await chainOf(n);

@@ -1,0 +1,99 @@
+import Link from "next/link";
+import { ChevronLeft } from "lucide-react";
+import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/server/auth";
+import { desk } from "@/lib/server/desk";
+import { W } from "@/lib/server/world";
+import { alertById, alertShown, traceView, ACTION_LABEL, TREASONS, TELCO_PEERS } from "@/lib/server/telco";
+import { WatchLink, DraftPanel } from "@/components/Slice3Panels";
+import { dotDraft, REPORTED } from "@/lib/server/drafts";
+import { NumberTrace } from "@/components/NumberTrace";
+import { userById } from "@/lib/users";
+import { checkTrace, autoChecks } from "@/lib/server/tracecheck";
+import { AlertDesk } from "@/components/AlertDesk";
+import { highImpact } from "@/lib/server/desk";
+import { when } from "@/lib/format";
+import { blast, sisters, shopDocCount } from "@/lib/server/telcogroup";
+import { GROUP_LABEL } from "@/lib/server/desk";
+import { T, norm } from "@/lib/server/telcodata";
+
+export default async function TelcoAlert({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ more?: string }> }) {
+  const me = await requireUser("telco");
+  const { id } = await params;
+  const { more } = await searchParams;
+  const a = alertById(id);
+  if (!a) notFound();
+  const d = await desk();
+  const t = d.telcoByAlert.get(a.id);
+  if (!alertShown(a, d.telcoByAlert)) notFound();
+  const band = (msisdn: string) => d.fri.get(msisdn)?.band ?? W.phones.find((p) => p.msisdn === msisdn)?.fri ?? "LOW";
+  const tr = d.traces.get(a.id);
+  const chk = tr ? checkTrace(a.id, tr.pins) : null;
+  const trace = tr && chk ? (({ pins: meanings, ...rest }) => ({ version: tr.version, by: userById(tr.by)?.name ?? tr.by, at: tr.at, pins: tr.pins.length, meanings, ...rest }))(chk) : null;
+  const blasts = Object.fromEntries(a.options.map((o) => [o, blast(a, o)]));
+  const actedOn = new Map<string, string>();
+  for (const g of d.groups) if (g.outcome === "DONE" && g.action !== "LEAVE") for (const n of g.sims) actedOn.set(norm(n), g.action === "BLOCK" ? "Blocked" : "Re-verify");
+  const groups = (tr?.pins ?? []).filter((p) => p.kind === "group").map((p) => sisters(p.ref)).filter((r) => r.found).map((r) => ({
+    anchor: r.anchor!, note: r.note, overLimit: r.overLimit, docCount: r.docCount,
+    rows: r.rows.map((x) => ({ msisdn: x.msisdn, kycName: x.kycName, why: x.why, pos: x.pos, activatedAt: x.activatedAt, ownerYears: x.ownerYears, callsOut: x.callsOut, callsIn: x.callsIn, acted: actedOn.get(norm(x.msisdn)) ?? null })),
+  }));
+  const groupLog = d.groups.filter((g) => g.alert === a.id).map((g) => ({ action: GROUP_LABEL[g.action].split(":")[0]!, sims: g.sims.length, outcome: g.outcome, refused: g.refused, by: userById(g.by)?.name ?? g.by, at: g.at }));
+  const docPins = (tr?.pins ?? []).filter((p) => p.kind === "doc").map((p) => p.ref);
+  const shops = (tr?.pins ?? []).filter((p) => p.kind === "shop").map((p) => T.shops.find((x) => x.pos === p.ref)).filter((x) => x !== undefined).map((sh) => {
+    const last = [...d.shops].reverse().find((x) => x.pos === sh.pos);
+    return { pos: sh.pos, name: sh.name, verified: sh.verified, docs: docPins.map((doc) => ({ doc, sims: shopDocCount(sh.pos, doc) })).filter((x) => x.sims > 0), status: last ? { outcome: last.outcome, why: last.why, at: last.at } : null };
+  });
+  const BAND: Record<string, string> = { HIGH: "High", MEDIUM: "Medium", LOW: "Low" };
+  return (
+    <div>
+      <Link href="/telco" className="link inline-flex items-center gap-1 text-[13.5px]"><ChevronLeft size={15} aria-hidden />All alerts</Link>
+      <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1>{a.title}</h1>
+          <p className="mt-1 mono text-[13px] muted">{a.sub}</p>
+        </div>
+        <span className="chip chip-phone chip-wrap" title="The rule that raised this alert">{a.rule}</span>
+      </div>
+      {a.after && (() => {
+        const e = d.telcoByAlert.get(a.after.alert);
+        const lk = d.linkOf.get(a.id);
+        return <div className="mt-5"><WatchLink alert={a.id} to={a.after.alert} saved={Boolean(tr)}
+          earlier={e ? { action: ACTION_LABEL[e.action], reason: e.reason, by: userById(e.by)?.name ?? e.by, at: e.at, cited: e.cited.length } : null}
+          tries={d.links.filter((x) => x.alert === a.id).map((x) => ({ ok: x.ok, why: x.why, at: x.at }))}
+          linked={lk ? { why: lk.why, docs: lk.docs.length, towers: lk.towers.length, shops: lk.shops.length } : null} /></div>;
+      })()}
+      <div className="mt-5">
+        {(() => {
+          const pend = [...d.telcoPending].reverse().find((x) => x.alert === a.id);
+          const ran = Boolean(tr?.pins.some((x) => x.kind === "police"));
+          const opts = (chk ?? checkTrace(a.id, [])).actions.filter((x) => a.options.includes(x.action));
+          return <AlertDesk alert={a.id} title={a.title} labels={ACTION_LABEL} reasons={TREASONS}
+            ai={{ suggest: a.ai.suggest, confidence: a.ai.confidence, drivers: a.ai.drivers }}
+            hurt={a.options.map((o) => ({ action: o, genuine: blasts[o]!.genuine, line: blasts[o]!.lines[0] ?? "", second: blasts[o]!.second, high: highImpact(a, o) }))}
+            checks={ran ? autoChecks(a.id).checks : null}
+            options={opts.map((x) => ({ action: x.action, ready: x.ready, missing: x.missing }))}
+            meanings={chk?.pins ?? []} reportable={a.reportable} linked={a.linked.map((l) => l.msisdn)}
+            pending={pend && pend.status === "pending" ? { sid: pend.sid, by: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id, action: ACTION_LABEL[pend.action], why: pend.why, at: when(pend.at), overrules: pend.why.some((w) => w.startsWith("Overrules")) } : null}
+            sentBack={pend && pend.status === "sent-back" ? { by: userById(pend.signedBy ?? "")?.name ?? "", note: pend.signNote ?? "", to: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id } : null}
+            decided={t ? ACTION_LABEL[t.action] : null} />;
+        })()}
+      </div>
+      <details className="mt-5" open={Boolean(more) || Boolean(t)} data-testid="investigate">
+        <summary className="cursor-pointer text-[14px] font-medium">Investigate more: the full trace, the workbench, and the step-by-step decision form</summary>
+      <div className="mt-3">
+        <NumberTrace
+          a={a} view={traceView(a)} labels={ACTION_LABEL} reasons={TREASONS} now={d.now} trace={trace} needs={checkTrace(a.id, []).actions} packetAt={d.packets.get(a.id) ?? null}
+          blasts={blasts} peers={TELCO_PEERS} groups={groups} groupLog={groupLog} shops={shops} groupLabels={GROUP_LABEL}
+          linked={a.linked.map((l) => ({ ...l, band: BAND[band(l.msisdn)] ?? band(l.msisdn) }))}
+          done={t ? { action: ACTION_LABEL[t.action], agreed: t.agreed, reason: t.reason, note: t.note, by: userById(t.by)?.name ?? t.by, at: t.at, reported: t.reported, second: t.second } : null}
+        />
+      </div>
+      </details>
+      {t && tr && chk && REPORTED.includes(t.action) && (() => {
+        const sd = d.drafts.get(a.id);
+        return <div className="mt-5"><DraftPanel alert={a.id} lines={dotDraft(a.id, t, tr.pins)} pins={chk.pins.map((m) => ({ key: m.key, kind: m.kind, label: m.label }))}
+          signed={sd ? { ...sd, by: userById(sd.by)?.name ?? sd.by } : null} /></div>;
+      })()}
+    </div>
+  );
+}

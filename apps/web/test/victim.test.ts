@@ -1,0 +1,89 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it } from "vitest";
+import { verifyChain } from "@scalpel/engine";
+import { MemoryStore, useStore } from "@/lib/server/store";
+import { closeCase, decide, desk, lockFindings, proposeHold, proposeReturn, runTrace, DeskError } from "@/lib/server/desk";
+import { model, W } from "@/lib/server/world";
+import { userById } from "@/lib/users";
+import { steps, victimStatus, VICTIM_COMPLAINT } from "@/lib/server/victim";
+import { returnSplit } from "@/lib/server/closing";
+
+const priya = userById("priya")!, vikram = userById("vikram")!, meera = userById("meera")!, victim = userById("victim")!;
+const OK = { path: "reaches", weakStep: "", why: "", amount: "within", carveOut: "no", police: "usable", missing: [] as string[] };
+const CHECKED = { checks: ["path", "amount", "police", "impact"], spot: null, seconds: 45, code: "" };
+const geeta = () => W.complaints.find((c) => c.id === VICTIM_COMPLAINT)!.victim;
+const case1 = () => model().cases[0]!;
+
+/** Hold the CASE-001 account carrying most of Geeta's money, approved by Vikram. */
+async function holdGeetasMoney() {
+  const m = model();
+  const accts = case1().accounts.map((a) => m.accounts.get(a)!).filter((v) => (v.victimShares[geeta()] ?? 0) > 0 && v.traced > 0)
+    .sort((a, b) => (b.victimShares[geeta()] ?? 0) - (a.victimShares[geeta()] ?? 0));
+  for (const v of accts) {
+    try { await proposeHold(priya, v.a.id, Math.floor(v.traced / 100) * 100, "traced"); } catch { continue; }
+    const pid = (await desk()).proposals.at(-1)!.pid;
+    await lockFindings(vikram, pid, OK);
+    await decide(vikram, pid, true, "ok", CHECKED);
+    return (await desk()).holds.at(-1)!;
+  }
+  throw new Error("no holdable account");
+}
+
+describe("victim status from the live record", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+
+  it("is a named CASE-001 victim and moves as staff act: traced, held, return ordered, returned, closed", async () => {
+    let s = victimStatus(victim, await desk())!;
+    expect(s.name).toBe("Geeta Bose");
+    expect(s.lost).toBeGreaterThan(0);
+    expect(s.traced).toBeGreaterThan(0);
+    expect(s.traced).toBeLessThanOrEqual(s.lost);
+    expect(s.current).toBe(0);
+    await runTrace(priya, "CASE-001");
+    expect(victimStatus(victim, await desk())!.current).toBe(steps.indexOf("Money traced"));
+    const h = await holdGeetasMoney();
+    s = victimStatus(victim, await desk())!;
+    expect(s.current).toBe(steps.indexOf("Money on hold"));
+    expect(s.held).toBeGreaterThan(0);
+    expect(s.held).toBeLessThanOrEqual(s.traced);
+
+    await expect(closeCase(meera, "CASE-001")).rejects.toThrow(/still active/);
+    if (h.hold.amount >= 50_000_00) await expect(proposeReturn(priya, h.hold.id, "POLICE", "PS/42/2026")).rejects.toThrow(/court order/);
+    await expect(proposeReturn(priya, h.hold.id, "COURT", "")).rejects.toThrow(/reference/);
+    await expect(proposeReturn(priya, h.hold.id, "COURT", "abcd")).rejects.toThrow(/as it is written/);
+    await proposeReturn(priya, h.hold.id, "COURT", "CMM/123/2026");
+    const p = (await desk()).proposals.at(-1)!;
+    expect(p.kind).toBe("RETURN");
+    expect(p.split!.reduce((t, l) => t + l.amount, 0)).toBe(h.hold.amount);
+    expect(victimStatus(victim, await desk())!.current).toBe(steps.indexOf("Return ordered"));
+    await expect(decide(priya, p.pid, true, "")).rejects.toThrow(/supervisor/);
+    await decide(vikram, p.pid, true, "");
+
+    let d = await desk();
+    const row = d.holds.find((x) => x.hold.id === h.hold.id)!;
+    expect(row.hold.state).toBe("RELEASED");
+    expect(row.returned!.split.length).toBe(p.split!.length);
+    s = victimStatus(victim, d)!;
+    expect(s.current).toBe(steps.indexOf("Money returned"));
+    expect(s.returned).toBe(p.split!.find((l) => l.victim === geeta())!.amount);
+    expect(s.held).toBe(0);
+
+    await expect(closeCase(priya, "CASE-001")).rejects.toThrow(DeskError);
+    await closeCase(meera, "CASE-001");
+    await expect(closeCase(meera, "CASE-001")).rejects.toThrow(/Already/);
+    d = await desk();
+    expect(d.closed.get("CASE-001")!.returned).toBe(h.hold.amount);
+    expect(victimStatus(victim, d)!.closed).toBe(true);
+    expect((await verifyChain(d.chain)).ok).toBe(true);
+  });
+
+  it("the split is pro rata to each victim's money in the account and adds up exactly", () => {
+    const v = [...model().accounts.values()].find((x) => Object.keys(x.victimShares).length > 2 && x.traced > 0 && model().caseOfAccount.get(x.a.id))!;
+    const lines = returnSplit(v.a.id, model().caseOfAccount.get(v.a.id)!, 1_234_567);
+    expect(lines.reduce((t, l) => t + l.amount, 0)).toBe(1_234_567);
+  });
+
+  it("only the victim role gets a status", async () => {
+    expect(victimStatus({ ...victim, role: "officer" }, await desk())).toBeNull();
+  });
+});

@@ -1,0 +1,62 @@
+/** Every likely mule account across all cases, with the mule-score model's reasons and who it passed money to. */
+import { count, inrShort } from "@/lib/format";
+import { requireUser } from "@/lib/server/auth";
+import { desk } from "@/lib/server/desk";
+import { model, holderName, exitLabel, W, GATEWAY } from "@/lib/server/world";
+import { muleClues } from "@/lib/server/judge";
+import { MuleBoard, type MuleRow, type Link as Flow } from "@/components/MuleBoard";
+import { CountUp } from "@/components/CountUp";
+
+const SIGN: Record<string, string> = {
+  ACCOUNT_AGE_LT_30D: "new account", DWELL_LT_15M: "money leaves within 15 min", CALL_FORWARDING_ACTIVE: "call forwarding on", FRI_VERY_HIGH: "DoT fraud-risk very high",
+  SIM_SWAP_LT_72H: "SIM swapped recently", MNRL_LISTED: "on revoked list", KYC_CHANGED_LT_30D: "KYC details changed this month", GE3_CASE_LINKED_SENDERS: "3+ reporting victims paid in", SIMBOX_ROUTE: "phone on a SIM-box route",
+};
+
+export default async function Mules() {
+  await requireUser("officer", "supervisor", "auditor");
+  const m = model();
+  const d = await desk();
+  const rows: MuleRow[] = [];
+  for (const c of m.cases) {
+    const name = (id: string, exit: boolean): { label: string; kind: Flow["kind"] } => {
+      if (exit) return { label: exitLabel(id), kind: "exit" };
+      if (id.startsWith("V:")) return { label: m.victimById.get(id.slice(2))?.name ?? "Victim", kind: "victim" };
+      const v = m.accounts.get(id);
+      return { label: v ? holderName(v.a) : id, kind: v?.role === "mule" ? "mule" : "account" };
+    };
+    const devices = c.rigs.map((r) => {
+      const rig = W.rigs.find((x) => x.id === r);
+      return rig ? `${rig.kind === "simbox" ? "SIM box" : "Handset"} ${rig.imei.slice(-4)}` : r === GATEWAY.id ? "Internet calling line (GW-1)" : `SIM ${r.slice(-5)}`;
+    });
+    for (const id of c.accounts) {
+      const v = m.accounts.get(id)!;
+      if (v.role !== "mule" || !v.a.score) continue;
+      const ins = c.edges.filter((e) => e.to === id).sort((a, b) => b.amount - a.amount).slice(0, 5).map((e) => ({ ...name(e.from, false), amount: e.amount }));
+      const outs = c.edges.filter((e) => e.from === id).sort((a, b) => b.amount - a.amount).slice(0, 5).map((e) => ({ ...name(e.to, e.exit), amount: e.amount }));
+      rows.push({
+        id, name: holderName(v.a), caseId: c.id, scamType: c.scamType, layer: v.hop ?? 1, score: v.a.score.muleScore, reasons: muleClues(v, W.now).slice(0, 3),
+        traced: v.traced, received: v.received, balance: v.balance, type: v.a.type, city: v.a.holder.city,
+        phone: v.phone?.msisdn ?? null, signs: v.a.signals.map((s) => SIGN[s]).filter(Boolean) as string[], devices,
+        status: d.holdByAccount.has(id) ? "held" : d.pendingByAccount.has(id) ? "pending" : null, ins, outs,
+      });
+    }
+  }
+  rows.sort((a, b) => b.traced - a.traced);
+  const still = rows.reduce((s, r) => s + r.traced, 0);
+  const through = rows.reduce((s, r) => s + r.received, 0);
+  const cases = new Set(rows.map((r) => r.caseId)).size;
+  const all = m.cases.reduce((s, c) => s + c.catchable, 0);
+  return (
+    <div>
+      <h1>{count(rows.length, "accounts")} that look rented out to pass scam money</h1>
+      <p className="mt-1 max-w-[860px] muted">Accounts that score above 50/100 on the mule-score model, across every case. Victims&apos; money still at this bank in all accounts is {inrShort(all)}; the other {inrShort(Math.max(0, all - still))} sits in accounts that don&apos;t look rented out.</p>
+      <div className="card stats mt-4">
+        <div className="stat"><p className="label">Likely mule accounts</p><p className="money text-[24px]"><CountUp value={rows.length} /></p></div>
+        <div className="stat"><p className="label">Victims&apos; money that passed through them</p><p className="money text-[24px]"><CountUp value={through} format="inrShort" /></p></div>
+        <div className="stat"><p className="label">Still sitting in these {rows.length}</p><p className="money text-[24px] text-[var(--accent)]"><CountUp value={still} format="inrShort" /></p></div>
+        <div className="stat"><p className="label">Cases they appear in</p><p className="money text-[24px]"><CountUp value={cases} /></p></div>
+      </div>
+      <div className="mt-5"><MuleBoard rows={rows} /></div>
+    </div>
+  );
+}

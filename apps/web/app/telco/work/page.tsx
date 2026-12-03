@@ -1,0 +1,37 @@
+import Link from "next/link";
+import { ChevronLeft } from "lucide-react";
+import { requireUser } from "@/lib/server/auth";
+import { desk } from "@/lib/server/desk";
+import { W } from "@/lib/server/world";
+import { alerts, alertById, alertShown, ACTION_LABEL } from "@/lib/server/telco";
+import { userById } from "@/lib/users";
+import { SimWorkbench } from "@/components/SimWorkbench";
+import { aiDraftTrace } from "@/lib/server/tracecheck";
+
+/** Imran's SIM trace workbench: Telco-A's AI drafts the pins its suggestion rests on; he looks things up, edits
+ *  the trace, and asks the AI to check it. The call is his. */
+export default async function Workbench({ searchParams }: { searchParams: Promise<{ n?: string; alert?: string; tool?: string; q?: string }> }) {
+  await requireUser("telco");
+  const { n, alert: alertId, tool, q } = await searchParams;
+  const d = await desk();
+  const al0 = alertId ? alertById(alertId) : undefined;
+  const al = al0 && alertShown(al0, d.telcoByAlert) ? al0 : undefined;
+  const leads = [
+    ...alerts().filter((a) => alertShown(a, d.telcoByAlert)).map((a) => ({ label: `${a.id}: ${a.kind === "IMEI" ? "handset" : "number"} ${a.value}`, value: a.value, tool: (a.kind === "IMEI" ? "imei" : "sub") as "imei" | "sub" })),
+    ...d.asks.filter((a) => !a.done && a.kind === "MSISDN").map((a) => ({ label: `Bank asks about ${a.value}`, value: a.value, tool: "sub" as const })),
+  ];
+  const ts = W.calls.map((c) => c.at);
+  const tr = al ? d.traces.get(al.id) : undefined;
+  const saved = tr ? { version: tr.version, pins: tr.pins, ticks: tr.ticks, by: userById(tr.by)?.name ?? tr.by, at: tr.at } : null;
+  return (
+    <div>
+      <Link href={al ? `/telco/${al.id}` : "/telco"} className="link inline-flex items-center gap-1 text-[13.5px]"><ChevronLeft size={15} aria-hidden />{al ? `Back to ${al.id}` : "All alerts"}</Link>
+      <h1 className="mt-2">SIM trace workbench{al ? `: ${al.id}` : ""}</h1>
+      {al?.after && d.telcoByAlert.get(al.after.alert) && (
+        <p className="mt-2 inline-flex chip chip-warn" data-testid="work-seen-before">Seen before: this follows {al.after.alert}, where you chose &ldquo;{ACTION_LABEL[d.telcoByAlert.get(al.after.alert)!.action].charAt(0).toLowerCase() + ACTION_LABEL[d.telcoByAlert.get(al.after.alert)!.action].slice(1)}&rdquo;. Whether it is the same gang is yours to show.</p>
+      )}
+      <p className="mt-1 max-w-[780px] muted">Telco-A&apos;s AI drafts a trace: the records its suggestion rests on. Start from it or from nothing, look things up, and pin or unpin what matters. The trace is what you save. Ask the AI to check it: it tells you what the evidence supports and what is still missing.</p>
+      <SimWorkbench draft={al ? aiDraftTrace(al.id) : null} alert={al ? { id: al.id, title: al.title, kind: al.kind, value: al.value } : null} saved={saved} locked={al ? d.telcoByAlert.has(al.id) : false} leads={leads} start={q ?? n ?? (al ? al.value : null)} startTool={tool} firstDay={Math.min(...ts)} lastDay={Math.max(...ts)} />
+    </div>
+  );
+}

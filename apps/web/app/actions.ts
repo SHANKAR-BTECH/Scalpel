@@ -1,0 +1,282 @@
+"use server";
+/** Server actions: every button that changes something comes here. Each one checks who is signed in. */
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { currentUser, signIn, signOut, signInHolder, holderRef, lookupLocked, lookupFailed, lookupPassed } from "@/lib/server/auth";
+import * as D from "@/lib/server/desk";
+import { field, wholeRupees, exactRupees } from "@/lib/server/validate";
+import { model } from "@/lib/server/world";
+import { USERS } from "@/lib/users";
+import { store } from "@/lib/server/store";
+import * as L from "@/lib/server/lookup";
+import * as G from "@/lib/server/telcogroup";
+import { checkTrace, cleanPins } from "@/lib/server/tracecheck";
+import * as B from "@/lib/server/bank";
+import { checkTrail, cleanTrail } from "@/lib/server/trailcheck";
+
+export interface Result { ok: boolean; message: string; at?: number }
+
+async function run(fn: () => Promise<{ message: string }>): Promise<Result> {
+  try {
+    const r = await fn();
+    revalidatePath("/", "layout");
+    return { ok: true, message: r.message, at: Date.now() };
+  } catch (e) {
+    if (e instanceof D.DeskError) return { ok: false, message: e.message, at: Date.now() };
+    throw e;
+  }
+}
+async function me() {
+  const u = await currentUser();
+  if (!u || u.role === "victim") throw new D.DeskError("Please sign in again.");
+  return u;
+}
+// Every field goes through the one validation layer: capped text, and whole rupees for amounts.
+const str = (f: FormData, k: string) => field(f, k);
+const rupeesToPaise = (s: string) => wholeRupees(s);
+
+export async function loginAs(f: FormData) {
+  const id = str(f, "user");
+  const u = USERS.find((x) => x.id === id);
+  // The victim has her own entry (/victim, with her complaint numbers); staff sign-in never opens her page.
+  if (!u || u.role === "victim") redirect("/login");
+  await signIn(u.id);
+  const next = str(f, "next");
+  redirect(/^\/[a-z]/i.test(next) ? next : u.home);
+}
+export async function logout() {
+  const u = await currentUser();
+  const holder = !u && Boolean(await holderRef());
+  await signOut(); revalidatePath("/", "layout"); redirect(holder ? "/portal" : u?.role === "victim" ? "/victim" : "/login");
+}
+
+/** The victim's own sign-in at /victim: her complaint number and the acknowledgement number she was given. */
+export async function victimSignIn(_: Result | null, f: FormData): Promise<Result> {
+  const complaint = str(f, "complaint").trim().toUpperCase();
+  const ack = str(f, "ack").trim();
+  const key = `victim:${complaint.slice(0, 40)}`;
+  const { VICTIM_COMPLAINT } = await import("@/lib/server/victim");
+  const { W } = await import("@/lib/server/world");
+  const cp = W.complaints.find((c) => c.id === VICTIM_COMPLAINT);
+  const right = Boolean(cp && complaint === cp.id && ack.replace(/\s/g, "") === cp.ack.replace(/\s/g, ""));
+  // Wrong tries lock further guessing; the right pair always gets through, so nobody can lock the real person out.
+  if (!right && await lookupLocked(key)) return { ok: false, message: "Too many wrong tries. Wait 15 minutes, or call the 1930 helpline.", at: Date.now() };
+  if (!right) {
+    await lookupFailed(key);
+    return { ok: false, message: "We couldn't find a complaint with those details.", at: Date.now() };
+  }
+  await lookupPassed(key);
+  await signIn("victim");
+  redirect("/victim");
+}
+
+export async function proposeHoldAction(_: Result | null, f: FormData) {
+  return run(async () => D.proposeHold(await me(), str(f, "account"), f.get("amount") ? rupeesToPaise(str(f, "amount")) : Number(str(f, "paise")), str(f, "note")));
+}
+export async function lockFindingsAction(_: Result | null, f: FormData) {
+  return run(async () => D.lockFindings(await me(), str(f, "pid"), {
+    path: str(f, "path"), weakStep: str(f, "weakStep"), why: str(f, "why"), amount: str(f, "amount"), carveOut: str(f, "carveOut"),
+    police: str(f, "police"), missing: f.getAll("missing").map(String),
+  }));
+}
+export async function reviewBriefAction(_: Result | null, f: FormData) {
+  const raw: Record<string, { verdict: string; note: string }> = {};
+  for (const k of ["path", "amount", "income", "police"]) raw[k] = { verdict: str(f, `v_${k}`), note: str(f, `n_${k}`) };
+  return run(async () => D.reviewBrief(await me(), str(f, "pid"), raw, { viewed: str(f, "viewed").split(",").filter(Boolean), seconds: Number(str(f, "seconds")) || 0 }));
+}
+export async function decideAction(_: Result | null, f: FormData) {
+  const spot = str(f, "spot").trim();
+  return run(async () => D.decide(await me(), str(f, "pid"), str(f, "approve") === "yes", str(f, "note"), {
+    checks: f.getAll("check").map(String), spot: spot ? exactRupees(spot) : null, seconds: Number(str(f, "seconds")) || 0, code: str(f, "code"),
+  }));
+}
+export async function approveCleanAction(_: Result | null, f: FormData) {
+  return run(async () => D.approveClean(await me(), str(f, "pids").split(",").filter(Boolean), str(f, "note")));
+}
+export async function proposeReleaseAction(_: Result | null, f: FormData) {
+  return run(async () => D.proposeRelease(await me(), str(f, "hold"), str(f, "note")));
+}
+export async function proposeReturnAction(_: Result | null, f: FormData) {
+  return run(async () => D.proposeReturn(await me(), str(f, "hold"), str(f, "order"), str(f, "ref")));
+}
+export async function closeCaseAction(_: Result | null, f: FormData) {
+  return run(async () => D.closeCase(await me(), str(f, "case")));
+}
+export async function grievanceAction(_: Result | null, f: FormData) {
+  return run(async () => D.uploadGrievance(await me(), str(f, "hold")));
+}
+export async function askTelcoAction(_: Result | null, f: FormData) {
+  return run(async () => D.askTelco(await me(), str(f, "case"), str(f, "kind") as "IMEI", str(f, "value"), str(f, "note")));
+}
+export async function telcoActAction(_: Result | null, f: FormData) {
+  return run(async () => D.telcoAct(await me(), str(f, "kind") as "IMEI", str(f, "value")));
+}
+export async function telcoDecideAction(_: Result | null, f: FormData) {
+  const answers: Record<string, string> = {};
+  for (const [k, v] of f.entries()) if (k.startsWith("answer:") && typeof v === "string" && v) answers[k.slice(7)] = v;
+  return run(async () => D.telcoDecide(await me(), str(f, "alert"), str(f, "action"), str(f, "reason"), str(f, "note"), str(f, "report") === "on",
+    { ceir: str(f, "ceir") === "on", cite: f.getAll("cite").map(String), answers }));
+}
+export async function runChecksAction(_: Result | null, f: FormData) {
+  return run(async () => D.runAlertChecks(await me(), str(f, "alert")));
+}
+export async function telcoSignoffAction(_: Result | null, f: FormData) {
+  return run(async () => D.telcoSignoff(await me(), str(f, "sid"), str(f, "approve") === "yes", str(f, "note")));
+}
+export async function proofCheckAction(_: Result | null, f: FormData) {
+  return run(async () => D.proofCheck(await me(), str(f, "case"), str(f, "pid"), exactRupees(str(f, "amount"))));
+}
+export async function proofSignAction(_: Result | null, f: FormData) {
+  return run(async () => D.proofSign(await me(), str(f, "case")));
+}
+export async function telcoGroupAction(_: Result | null, f: FormData) {
+  return run(async () => D.telcoGroup(await me(), str(f, "alert"), str(f, "anchor"), str(f, "action"), f.getAll("sim").map(String), str(f, "note")));
+}
+export async function telcoShopAction(_: Result | null, f: FormData) {
+  return run(async () => D.telcoShop(await me(), str(f, "alert"), str(f, "pos")));
+}
+export async function policePacketAction(_: Result | null, f: FormData) {
+  return run(async () => D.policePacket(await me(), str(f, "alert")));
+}
+export async function simCheckAction(_: Result | null, f: FormData) {
+  return run(async () => D.simCheck(await me(), str(f, "msisdn")));
+}
+export async function clockAction(_: Result | null, f: FormData) {
+  return run(async () => D.moveClock(await me(), Number(str(f, "days"))));
+}
+export async function resetAction(_: Result | null, f: FormData) {
+  return run(async () => D.resetDemo(await me(), { seeds: str(f, "seeds") === "on" }));
+}
+export async function markReadAction() {
+  const u = await currentUser();
+  const ref = await holderRef();
+  const s = await store();
+  if (u) await s.markRead(u.id);
+  if (ref) await s.markRead(`holder:${ref}`);
+}
+
+// ---- account holder ----
+export async function holderLookup(_: Result | null, f: FormData): Promise<Result> {
+  if ((await currentUser())?.role === "victim") redirect("/victim");
+  const ref = str(f, "ref").trim().toUpperCase();
+  const last4 = str(f, "last4").trim();
+  const d = await D.desk();
+  const row = d.holds.find((h) => h.ref === ref);
+  const phone = row ? model().accounts.get(row.hold.account)?.a.phone ?? "" : "";
+  const right = Boolean(row && /^\d{4}$/.test(last4) && phone.replace(/\D/g, "").endsWith(last4));
+  // Wrong tries lock further guessing; the right pair always gets through, so a stranger can't lock the holder out.
+  if (!right && await lookupLocked(ref)) return { ok: false, message: "Too many wrong tries. Wait 15 minutes, or call the bank on the number in your SMS.", at: Date.now() };
+  // The same answer for a wrong reference and a wrong phone, so nobody can probe which holds exist.
+  if (!right) {
+    await lookupFailed(ref.slice(0, 40));
+    return { ok: false, message: "We couldn't find a hold with those details.", at: Date.now() };
+  }
+  await lookupPassed(ref);
+  await signInHolder(ref);
+  redirect("/portal/status");
+}
+export async function holderReplyAction(_: Result | null, f: FormData) {
+  const ref = await holderRef();
+  if (!ref) return { ok: false, message: "Your session ended. Look up your hold again.", at: Date.now() };
+  const file = f.get("file");
+  // No file picked still arrives as an empty File (some runtimes name it "undefined"): that is no file.
+  const picked = file && typeof file === "object" && "name" in file && (file as File).size > 0 ? String((file as File).name) : "";
+  const name = picked === "undefined" || picked === "null" ? "" : picked;
+  return run(() => D.holderReply(ref, str(f, "text"), name));
+}
+export async function decideAccountAction(_: Result | null, f: FormData) {
+  const amt = str(f, "amount").trim(), firstAmt = str(f, "firstAmount").trim();
+  return run(async () => {
+    const first = { choice: str(f, "firstChoice") as "HOLD", amount: firstAmt ? exactRupees(firstAmt) : null };
+    return D.decideAccount(await me(), str(f, "account"), str(f, "choice") as "HOLD", str(f, "reason"), str(f, "note"), amt ? rupeesToPaise(amt) : null, first);
+  });
+}
+export async function runTraceAction(_: Result | null, f: FormData) {
+  return run(async () => D.runTrace(await me(), str(f, "case")));
+}
+export async function sendPlanAction(_: Result | null, f: FormData) {
+  let rows: D.PlanAnswer[] = [];
+  try { rows = JSON.parse(str(f, "plan") || "[]"); } catch { rows = []; }
+  return run(async () => D.sendPlan(await me(), str(f, "case"), Array.isArray(rows) ? rows : []));
+}
+export async function signoffAction(_: Result | null, f: FormData) {
+  return run(async () => D.signoff(await me(), str(f, "did"), str(f, "approve") === "yes", str(f, "note")));
+}
+export async function tamperAction(_: Result | null, _f: FormData) {
+  return run(async () => D.tamperTest(await me()));
+}
+
+/* Telco-A lookup tools for the SIM trace workbench (read only: they never change the record). */
+async function telcoOnly() {
+  const u = await currentUser();
+  if (!u || u.role !== "telco") throw new Error("Only Telco-A staff can use these tools.");
+}
+export async function lookupSubscriber(n: string) { await telcoOnly(); return L.subscriber(n); }
+export async function lookupCalls(n: string, from: string | null, to: string | null) { await telcoOnly(); return L.callRecords(n, from, to); }
+export async function lookupHandset(imei: string) { await telcoOnly(); return L.handset(imei); }
+export async function lookupShop(pos: string) { await telcoOnly(); return L.shopLookup(pos); }
+export async function lookupTower(id: string) { await telcoOnly(); return L.tower(id); }
+export async function lookupSwitch(n: string) { await telcoOnly(); return L.switchLog(n); }
+export async function lookupRoute(id: string) { await telcoOnly(); return L.route(id); }
+export async function lookupDoc(doc: string) { await telcoOnly(); return L.kycDoc(doc); }
+export async function lookupSisters(n: string) { await telcoOnly(); return G.sisters(n); }
+export async function callCheckAction(alert: string, action: string, cite: unknown, answers: unknown) {
+  const c = Array.isArray(cite) ? cite.filter((x): x is string => typeof x === "string").slice(0, 400) : [];
+  const ans: Record<string, string> = {};
+  if (answers && typeof answers === "object") for (const [k, v] of Object.entries(answers as Record<string, unknown>)) if (typeof v === "string") ans[k] = v;
+  return D.telcoCallCheck(await me(), alert, action, c, ans);
+}
+export async function checkTraceAction(alert: string, pins: unknown) { await telcoOnly(); return checkTrace(alert, cleanPins(pins)); }
+export async function saveTraceAction(alert: string, pins: unknown, ticks: string[], note: string): Promise<Result> {
+  return run(async () => D.saveTrace(await me(), alert, pins, Array.isArray(ticks) ? ticks.filter((t) => typeof t === "string") : [], String(note ?? "")));
+}
+
+/* Bank lookup tools for the money trail workbench (read only). */
+async function bankOnly() {
+  const u = await currentUser();
+  if (!u || (u.role !== "officer" && u.role !== "supervisor")) throw new Error("Only bank fraud staff can use these tools.");
+}
+export async function lookupPayment(q: string) { await bankOnly(); return B.payment(String(q ?? "")); }
+export async function lookupStatement(acct: string, from: string | null, to: string | null) {
+  await bankOnly();
+  const day = (x: string | null) => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null);
+  return B.statement(String(acct ?? ""), day(from), day(to));
+}
+export async function lookupKyc(acct: string) { await bankOnly(); return B.kyc(String(acct ?? "")); }
+export async function checkTrailAction(caseId: string, pins: unknown, holds: unknown) {
+  await bankOnly();
+  const t = cleanTrail(pins, holds);
+  return checkTrail(String(caseId ?? ""), t.pins, t.holds);
+}
+export async function saveTrailAction(caseId: string, pins: unknown, holds: unknown, note: string): Promise<Result> {
+  return run(async () => D.saveTrail(await me(), String(caseId ?? ""), pins, holds, String(note ?? "")));
+}
+
+/* Police requests for call records (Telco-A's nodal desk). */
+export async function leaOfficerAction(_: Result | null, f: FormData) {
+  return run(async () => D.leaOfficer(await me(), str(f, "req"), str(f, "name")));
+}
+export async function leaCallbackAction(_: Result | null, f: FormData) {
+  return run(async () => D.leaCallback(await me(), str(f, "req")));
+}
+export async function leaNumberAction(_: Result | null, f: FormData) {
+  return run(async () => D.leaNumber(await me(), str(f, "req"), str(f, "number")));
+}
+export async function leaDecideAction(_: Result | null, f: FormData) {
+  return run(async () => D.leaDecide(await me(), str(f, "req"), str(f, "outcome"), f.getAll("number").map(String), str(f, "from"), str(f, "to"), str(f, "reason"), str(f, "note")));
+}
+
+export async function telcoLinkAction(_: Result | null, f: FormData) {
+  return run(async () => D.telcoLink(await me(), str(f, "alert")));
+}
+export async function returnCheckAction(_: Result | null, f: FormData) {
+  return run(async () => D.returnCheckRun(await me(), str(f, "rid")));
+}
+export async function returnDecideAction(_: Result | null, f: FormData) {
+  return run(async () => D.returnDecide(await me(), str(f, "rid"), str(f, "outcome"), f.getAll("number").map(String), str(f, "reason"), str(f, "note")));
+}
+export async function draftSignAction(_: Result | null, f: FormData) {
+  const choice: Record<string, string> = {};
+  for (const [k, v] of f.entries()) if (k.startsWith("line:")) choice[k.slice(5)] = String(v);
+  return run(async () => D.draftSign(await me(), str(f, "alert"), choice));
+}

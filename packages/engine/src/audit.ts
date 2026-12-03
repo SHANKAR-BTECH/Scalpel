@@ -24,11 +24,15 @@ export async function sha256Hex(data: string | Uint8Array): Promise<string> {
 }
 
 export const GENESIS = "0".repeat(64);
-export interface AuditEntry { seq: number; at: number; actor: string; type: string; caseId: string; payload: Json; prevHash: string; hash: string }
+/** prevCaseHash: the hash of this case's previous record (GENESIS for its first), so a one-case evidence file can prove
+ *  no record of the case was taken out of the middle. Older records may not have it. */
+export interface AuditEntry { seq: number; at: number; actor: string; type: string; caseId: string; payload: Json; prevHash: string; prevCaseHash?: string; hash: string }
 
-export async function appendEntry(chain: AuditEntry[], e: Omit<AuditEntry, "seq" | "prevHash" | "hash">): Promise<AuditEntry> {
+export async function appendEntry(chain: AuditEntry[], e: Omit<AuditEntry, "seq" | "prevHash" | "prevCaseHash" | "hash">): Promise<AuditEntry> {
   const prev = chain.at(-1);
-  const body = { ...e, seq: prev ? prev.seq + 1 : 0, prevHash: prev ? prev.hash : GENESIS };
+  let prevCase: AuditEntry | undefined;
+  for (let i = chain.length - 1; i >= 0 && !prevCase; i--) if (chain[i]!.caseId === e.caseId) prevCase = chain[i];
+  const body = { ...e, seq: prev ? prev.seq + 1 : 0, prevHash: prev ? prev.hash : GENESIS, prevCaseHash: prevCase ? prevCase.hash : GENESIS };
   return { ...body, hash: await sha256Hex(canonicalJSON(body)) };
 }
 
@@ -83,6 +87,9 @@ export interface EvidencePack {
   watermark: "SIMULATION – NOT AN OFFICIAL ORDER";
   caseId: string; generatedAt: number; algorithm: "SHA-256";
   entries: AuditEntry[]; merkleRoot: string; chainHead: string;
+  /** Every record's hash in the bank's full record, in order (hashes only, no content), so a reader can check each
+   *  record's link to the one before it, up to the chain head. */
+  chainHashes: string[];
   certificate: { partA: Record<string, string>; partB: Record<string, string> };
 }
 
@@ -93,7 +100,7 @@ export async function buildEvidencePack(caseId: string, chain: AuditEntry[], gen
   const root = await merkleRoot(entries.map((e) => e.hash));
   return {
     kind: "scalpel-evidence-pack/v1", watermark: "SIMULATION – NOT AN OFFICIAL ORDER", caseId, generatedAt, algorithm: "SHA-256",
-    entries, merkleRoot: root, chainHead: chain.at(-1)?.hash ?? GENESIS,
+    entries, merkleRoot: root, chainHead: chain.at(-1)?.hash ?? GENESIS, chainHashes: chain.map((e) => e.hash),
     certificate: {
       partA: {
         "Organisation": org.name, "Computer system / device": org.system, "Records": `${entries.length} audit entries for case ${caseId}`,
@@ -112,6 +119,20 @@ export async function verifyEvidencePack(p: EvidencePack): Promise<{ ok: boolean
     const { hash, ...body } = p.entries[i]!;
     if ((await sha256Hex(canonicalJSON(body))) !== hash) problems.push(`Record ${body.seq} was changed after it was written`);
     if (body.caseId !== p.caseId) problems.push(`Record ${body.seq} belongs to another case`);
+  }
+  // The links: each record must sit at its place in the full record and point at the record before it.
+  const hs = Array.isArray(p.chainHashes) ? p.chainHashes : null;
+  if (!hs) problems.push("No chain links in this file, so its place in the full record cannot be checked");
+  else {
+    if ((hs.at(-1) ?? GENESIS) !== p.chainHead) problems.push("Chain head does not match the list of records");
+    let last = -1;
+    p.entries.forEach((e, i) => {
+      if (e.prevCaseHash !== undefined && e.prevCaseHash !== (i === 0 ? GENESIS : p.entries[i - 1]!.hash)) problems.push(`A record of this case is missing before record ${e.seq}`);
+      if (e.seq <= last) problems.push(`Record ${e.seq} is out of order`);
+      last = e.seq;
+      if (hs[e.seq] !== e.hash) problems.push(`Record ${e.seq} is not at its place in the full record`);
+      if (e.prevHash !== (e.seq === 0 ? GENESIS : hs[e.seq - 1])) problems.push(`Record ${e.seq}'s link to the record before it is broken`);
+    });
   }
   if ((await merkleRoot(p.entries.map((e) => e.hash))) !== p.merkleRoot) problems.push("Records added, removed or reordered: case fingerprint does not match");
   if (p.certificate.partA["Merkle root of records"] !== p.merkleRoot) problems.push("Certificate fingerprint does not match the records");
