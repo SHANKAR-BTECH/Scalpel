@@ -91,7 +91,7 @@ export default async function Approvals() {
           <h2>Recently decided</h2>
           <ul className="mt-2 divide-y divide-[var(--line)] text-[14px]">
             {done.map((p) => (
-              <li key={p.pid} className="flex flex-wrap justify-between gap-2 py-2">
+              <li key={p.pid} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
                 <span>{p.kind === "HOLD" ? "Hold" : p.kind === "RETURN" ? "Return to victims" : "Release"} {inr(p.amount)} on {holderName(m.accounts.get(p.account)!.a)}</span>
                 <span className={p.status === "approved" ? "text-[var(--good)]" : "text-[var(--bad)]"}>{p.status} {ago(p.decidedAt!, d.now)}</span>
               </li>

@@ -115,7 +115,7 @@ export function HoldReview({ pid, r, brief, saved, priya, ask }: { pid: string; 
               <option value="">Why send it back?</option>
               {CODES.map((x) => <option key={x}>{x}</option>)}
             </select>
-            <input key={`b-${saved?.revised}-${problems.length}`} name="note" defaultValue={problems.length ? draftNote : ""} placeholder="Note to the officer" className="input flex-1 py-2" data-testid="back-note" />
+            <input key={`b-${saved?.revised}-${problems.length}`} name="note" defaultValue={problems.length ? draftNote : ""} placeholder="Note to Priya" className="input flex-1 py-2" data-testid="back-note" />
           </ActForm>
         </div>
       </div>

@@ -54,7 +54,14 @@ export default async function Holds() {
                   <td>{r.returned ? <span className="chip chip-good" data-testid="returned-chip">Returned to {count(r.returned.split.length, "victims")}</span> : r.hold.state === "RELEASED" ? <span className="chip chip-grey">Released</span> : nc ? <><span className={`chip ${STATE[nc.state]!.cls}`}>{STATE[nc.state]!.label}</span><span className="mt-1 block text-[12.5px]">{nc.clock.label}</span><span className="text-[12px] muted">{day(nc.dueAt!)} ({inDays(nc.dueAt!, d.now)})</span></> : <span className="muted">—</span>}</td>
                   <td className="space-y-2">
                     {u.role === "officer" && r.hold.state === "ACTIVE" && r.reply && !r.grmUploaded && <ActForm action={grievanceAction} hidden={{ hold: r.hold.id }} label="Send explanation to police" size="sm" testid="grm" />}
-                    {u.role === "officer" && r.hold.state === "ACTIVE" && !pending && <ActForm action={proposeReleaseAction} hidden={{ hold: r.hold.id, note: "Explanation checked" }} label="Propose release" variant="ghost" size="sm" testid="propose-release" />}
+                    {u.role === "officer" && r.hold.state === "ACTIVE" && !pending && r.reply && (
+                      <details className="text-[13px]" data-testid="release-box">
+                        <summary className="cursor-pointer link">Release to the holder…</summary>
+                        <ActForm action={proposeReleaseAction} hidden={{ hold: r.hold.id }} label="Propose release" variant="ghost" size="sm" testid="propose-release" className="mt-2 grid gap-2">
+                          <textarea name="note" rows={2} className="input py-1.5" placeholder="Why the explanation checks out" data-testid="release-note" />
+                        </ActForm>
+                      </details>
+                    )}
                     {u.role === "officer" && r.hold.state === "ACTIVE" && !pending && (
                       <details className="text-[13px]" data-testid="return-box">
                         <summary className="cursor-pointer link">Return to victims…</summary>

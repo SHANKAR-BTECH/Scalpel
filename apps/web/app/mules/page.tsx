@@ -2,7 +2,7 @@
 import { count } from "@/lib/format";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
-import { model, holderName, exitLabel, W } from "@/lib/server/world";
+import { model, holderName, exitLabel, W, GATEWAY } from "@/lib/server/world";
 import { muleClues } from "@/lib/server/judge";
 import { MuleBoard, type MuleRow, type Link as Flow } from "@/components/MuleBoard";
 import { CountUp } from "@/components/CountUp";
@@ -26,7 +26,7 @@ export default async function Mules() {
     };
     const devices = c.rigs.map((r) => {
       const rig = W.rigs.find((x) => x.id === r);
-      return rig ? `${rig.kind === "simbox" ? "SIM box" : "Handset"} ${rig.imei.slice(-4)}` : `SIM ${r.slice(-5)}`;
+      return rig ? `${rig.kind === "simbox" ? "SIM box" : "Handset"} ${rig.imei.slice(-4)}` : r === GATEWAY.id ? "Internet calling line (GW-1)" : `SIM ${r.slice(-5)}`;
     });
     for (const id of c.accounts) {
       const v = m.accounts.get(id)!;

@@ -62,7 +62,7 @@ export async function Header() {
             </form>
           ) : ref ? (
             <div className="flex items-center gap-2" data-testid="holder-bar">
-              <Link href="/portal/status" className="btn btn-sm whitespace-nowrap" data-testid="my-hold">My hold <span className="mono">{ref}</span></Link>
+              <Link href="/portal/status" className="btn btn-sm whitespace-nowrap" data-testid="my-hold">My hold<span className="mono hidden sm:inline"> {ref}</span></Link>
               <form action={logout}><button className="btn btn-ghost btn-sm whitespace-nowrap" data-testid="holder-logout">Log out</button></form>
             </div>
           ) : (

@@ -13,6 +13,7 @@
  */
 import { W } from "./world";
 import { T, norm } from "./telcodata";
+import { day } from "@/lib/format";
 
 const DAY = 86_400_000;
 export const LEA_MAX_DAYS = 90;
@@ -35,7 +36,7 @@ export interface LeaRequest {
   callback: { sent: boolean; text: string };
 }
 
-const fmt = (t: number) => new Date(t + 19_800_000).toISOString().slice(0, 10);
+const fmt = day;
 const dayStart = (t: number) => Math.floor((t + 19_800_000) / DAY) * DAY - 19_800_000;
 
 let cache: LeaRequest[] | null = null;

@@ -53,12 +53,16 @@ export default async function Assure() {
           {m.cases.map((c) => {
             // Counted the same way as the proof page: an account decided under another case counts there, not here.
             const on = (x: string) => d.holdByAccount.get(x)?.caseId ?? d.pendingByAccount.get(x)?.caseId ?? d.decisionByAccount.get(x)?.caseId;
-            const n = c.accounts.filter((x) => on(x) === c.id).length;
+            // Same accounts as Priya's inbox: those holding victims' money. Waiting holds are "waiting", not decided.
+            const mine = c.accounts.filter((x) => (m.accounts.get(x)?.traced ?? 0) > 0);
+            const n = mine.filter((x) => on(x) === c.id).length;
+            const heldN = mine.filter((x) => d.holdByAccount.get(x)?.caseId === c.id).length;
+            const waitN = mine.filter((x) => !d.holdByAccount.has(x) && d.pendingByAccount.get(x)?.caseId === c.id).length;
             const sg = d.proofSigned.get(c.id);
             return (
               <li key={c.id}><Link href={`/assure/proof/${c.id}`} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] px-3 py-2 text-[13.5px] hover:bg-white/70" data-testid="proof-link">
                 <span><span className="mono">{c.id}</span> <span className="muted">· {c.title}</span></span>
-                <span className={`chip shrink-0 ${sg ? "chip-good" : n ? "chip-warn" : "chip-grey"}`}>{sg ? "Signed" : n ? `${n} of ${c.accounts.length} decided` : "Not started"}</span>
+                <span className={`chip shrink-0 ${sg ? "chip-good" : n ? "chip-warn" : "chip-grey"}`}>{sg ? "Signed" : n ? [heldN ? `${heldN} held` : "", waitN ? `${waitN} waiting` : "", n - heldN - waitN ? `${n - heldN - waitN} decided` : ""].filter(Boolean).join(" · ") + ` of ${mine.length}` : "Not started"}</span>
               </Link></li>
             );
           })}
@@ -119,22 +123,24 @@ export default async function Assure() {
         );
       })()}
 
+      {(() => { const people = d.decisions.filter((x) => !x.by.startsWith("system")); const setup = d.decisions.length - people.length; return (
       <section className="mt-6 card p-4" data-testid="ledger">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2>Person and AI: every decision</h2>
-          {d.decisions.length > 0 && <p className="text-[13px] muted">{count(d.decisions.length, "decisions")} · <span data-testid="agreed-opened">{d.decisions.filter((x) => withAi(x) && x.reviewed !== "unopened").length} agreed after looking</span> · <span data-testid="as-drafted">{d.decisions.filter((x) => withAi(x) && x.reviewed === "unopened").length} sent as drafted without opening</span> · <span data-testid="overruled">{d.decisions.filter((x) => !withAi(x)).length} changed the draft</span> · <span data-testid="changed-after-ai">{d.decisions.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>}
+          {people.length > 0 && <p className="text-[13px] muted">{count(people.length, "decisions")} · <span data-testid="agreed-opened">{people.filter((x) => withAi(x) && x.reviewed !== "unopened").length} agreed after looking</span> · <span data-testid="as-drafted">{people.filter((x) => withAi(x) && x.reviewed === "unopened").length} sent as drafted without opening</span> · <span data-testid="overruled">{people.filter((x) => !withAi(x)).length} changed the draft</span> · <span data-testid="changed-after-ai">{people.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>}
         </div>
-        {d.decisions.length === 0 ? <p className="mt-2 text-[13.5px] muted">No decisions yet. They appear here as the fraud officer works cases.</p> : (
+        {setup > 0 && <p className="mt-1 text-[12.5px] muted" data-testid="setup-note">{count(setup, "decisions")} made by the demo setup at reset {setup === 1 ? "is" : "are"} left out.</p>}
+        {people.length === 0 ? <p className="mt-2 text-[13.5px] muted">No decisions yet. They appear here as the fraud officer works cases.</p> : (
           <>
             <ul className="mt-3 flex flex-wrap gap-2">
-              {REASONS.map((r) => ({ r, n: d.decisions.filter((x) => x.reason === r && x.reviewed !== "unopened" && x.reviewed !== "agree").length })).filter((x) => x.n).map((x) => <li key={x.r} className="chip chip-grey">{x.r}: {x.n}</li>)}
-              {d.decisions.some((x) => x.reviewed === "unopened") && <li className="chip chip-warn">Sent as Scalpel drafted, not opened: {d.decisions.filter((x) => x.reviewed === "unopened").length}</li>}
+              {REASONS.map((r) => ({ r, n: people.filter((x) => x.reason === r && x.reviewed !== "unopened" && x.reviewed !== "agree").length })).filter((x) => x.n).map((x) => <li key={x.r} className="chip chip-grey">{x.r}: {x.n}</li>)}
+              {people.some((x) => x.reviewed === "unopened") && <li className="chip chip-warn">Sent as Scalpel drafted, not opened: {people.filter((x) => x.reviewed === "unopened").length}</li>}
             </ul>
             <div className="mt-3 overflow-x-auto">
               <table className="table">
                 <thead><tr><th>When</th><th>Account</th><th>AI said</th><th>Person chose</th><th>Reason</th><th>Supervisor check</th></tr></thead>
                 <tbody>
-                  {[...d.decisions].reverse().slice(0, 30).map((x) => (
+                  {[...people].reverse().slice(0, 30).map((x) => (
                     <tr key={x.did} data-testid="ledger-row">
                       <td className="whitespace-nowrap muted">{ago(x.at, d.now)}</td>
                       <td>{holderName(m.accounts.get(x.account)!.a)} <span className="mono muted">{x.caseId}</span></td>
@@ -158,6 +164,7 @@ export default async function Assure() {
           </>
         )}
       </section>
+      ); })()}
 
       {(() => {
         // Scalpel as co-worker: its drafts and briefs next to what people did with them, and the mistakes they caught.
@@ -331,6 +338,7 @@ export default async function Assure() {
               </li>
             ))}
           </ul>
+          {m.cases.length > cases.length && <p className="mt-2 text-[12.5px] muted">{m.cases.filter((c) => !cases.some((x) => x.c.id === c.id)).map((c) => c.id).join(", ")}: nothing recorded yet, so no file.</p>}
           <a className="btn btn-ghost btn-sm mt-3" href="/api/holds-csv">Download holds register (CSV)</a>
         </div>
         <div className="card p-4">

@@ -54,7 +54,7 @@ export default async function Telco() {
         <section className="card mt-5 p-4" data-testid="lead-desk">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2>The desk</h2>
-            <p className="text-[13px] muted">{count(open.length, "alerts")} open · {list.length - open.length} decided · {d.telco.filter((t) => !t.agreed).length} overruled the AI</p>
+            <p className="text-[13px] muted">{count(open.length, "alerts")} open · {list.filter((a) => d.telcoByAlert.has(a.id)).length} decided · {toSign.length} waiting for you · {d.telco.filter((t) => !t.agreed).length} overruled the AI</p>
           </div>
           {recent.length === 0 ? <p className="mt-2 text-[14px] muted">No alert decided yet.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
@@ -109,7 +109,7 @@ export default async function Telco() {
                   <span className="text-[13px]" data-testid="trace-state">
                     {t ? <><span className="label block">Decided</span><span className="block">{ACTION_LABEL[t.action]}</span></>
                       : tr ? <><span className="label block">{tr.by && tr.by !== me.id ? `${userById(tr.by)?.name.split(" ")[0] ?? "Telco-A"}'s trace` : "Your trace"} · version {tr.version}</span><span className="block">{tr.pins.length} clue{tr.pins.length === 1 ? "" : "s"} pinned · {ready} action{ready === 1 ? "" : "s"} with evidence</span></>
-                      : <><span className="label block">Your trace</span><span className="block muted">Not started</span></>}
+                      : <><span className="label block">What the AI saw</span><span className="block line-clamp-2 muted">{a.facts[0] ?? a.rule}</span></>}
                   </span>
                   <span>
                     {t ? <span className={`chip ${t.agreed ? "chip-good" : "chip-warn"}`}>{t.agreed ? "Decided with AI" : "AI overruled"}</span>

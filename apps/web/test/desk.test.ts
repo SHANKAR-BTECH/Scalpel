@@ -34,7 +34,8 @@ async function flow() {
   d = await desk();
   const io = d.holds[0]!.clocks.find((c) => c.clock.id === "io_decision")!;
   expect(io.state).toBe("RUNNING");
-  await proposeRelease(priya, h.hold.id, "IO agreed");
+  await expect(proposeRelease(priya, h.hold.id, "ok")).rejects.toThrow(/own words/);
+  await proposeRelease(priya, h.hold.id, "IO agreed after checking the order book");
   d = await desk();
   await decide(vikram, d.proposals.at(-1)!.pid, true, "");
   d = await desk();

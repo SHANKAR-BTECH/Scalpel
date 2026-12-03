@@ -31,7 +31,7 @@ export default async function Status() {
       </section>
       <section className="mt-5 card p-4">
         <h2>Why</h2>
-        <p className="mt-1 text-[14.5px]">The police sent a request (Cyber Crime Police Station, {v.request.issuer.station.replace("Cyber Crime PS, ", "")}) about a {c?.scamType.toLowerCase()} fraud complaint. Money from that fraud reached your account. Only that amount is held; the rest of your balance is yours to use.</p>
+        <p className="mt-1 text-[14.5px]">The police sent a request (Cyber Crime Police Station, {v.request.issuer.station.replace("Cyber Crime PS, ", "")}) about a {c?.scamType.replace(/^./, (x) => x.toLowerCase())} fraud complaint. Money from that fraud reached your account. Only that amount is held; the rest of your balance is yours to use.</p>
         <p className="mt-2 text-[13.5px] muted">This does not mean you did anything wrong. Many people receive scam money without knowing, for example as payment for goods.</p>
       </section>
       <section className="mt-4 card p-4" data-testid="explain">
@@ -51,6 +51,30 @@ export default async function Status() {
           </ActForm>
         ) : <p className="mt-2 muted">Nothing more to do.</p>}
       </section>
+      {active && (() => {
+        const io = row.clocks.find((x) => x.clock.id === "io_decision");
+        const grm = row.clocks.find((x) => x.clock.id === "grm_upload");
+        const steps = [
+          { t: "You explain the payment", done: Boolean(row.reply), when: row.reply ? `Sent ${day(row.reply.at)}` : "Any time" },
+          { t: "The bank sends your explanation to the police", done: row.grmUploaded, when: row.grmUploaded ? "Sent" : grm?.dueAt ? `By ${day(grm.dueAt)}` : "Within 7 days of your explanation" },
+          { t: "The police officer decides: release, or keep it with reasons", done: false, when: io?.dueAt ? `By ${day(io.dueAt)}` : "Within 15 days of receiving it" },
+          { t: "The bank reviews the hold", done: false, when: review?.dueAt ? `By ${day(review.dueAt)}` : "At 90 days" },
+        ];
+        const next = steps.findIndex((x) => !x.done);
+        return (
+          <section className="mt-4 card p-4" data-testid="holder-next">
+            <h2>What happens next</h2>
+            <ol className="mt-2 space-y-2 text-[14px]">
+              {steps.map((x, i) => (
+                <li key={x.t} className="flex items-start gap-3">
+                  <span className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-[12px] font-semibold ${x.done ? "bg-[var(--good)] text-white" : i === next ? "bg-[var(--hi)]" : "border border-[var(--line-strong)] muted"}`}>{x.done ? "✓" : i + 1}</span>
+                  <span><span className={i === next ? "font-semibold" : x.done ? "muted" : ""}>{x.t}</span><span className="block text-[12.5px] muted">{x.when}</span></span>
+                </li>
+              ))}
+            </ol>
+          </section>
+        );
+      })()}
       <section className="mt-4 card p-4">
         <h2>Messages</h2>
         <ul className="mt-2 space-y-2 text-[14px]" data-testid="holder-messages">

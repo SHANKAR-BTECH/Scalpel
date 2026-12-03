@@ -153,6 +153,8 @@ test("officer proposes, supervisor is notified live and approves, holder explain
   await priya.goto("/holds");
   await priya.getByTestId("grm").click();
   await expect(priya.getByTestId("flash")).toContainText("15-day");
+  await priya.getByTestId("release-box").locator("summary").click();
+  await priya.getByTestId("release-note").fill("The order book matches the payment, so the money is the holder's.");
   await priya.getByTestId("propose-release").click();
   await expect(priya.getByTestId("flash")).toContainText("supervisor");
   await vikram.goto("/approvals");

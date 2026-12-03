@@ -12,7 +12,7 @@ import {
 } from "@scalpel/engine";
 import { cache } from "react";
 import { store, type Store, type Note } from "./store";
-import { model, policyNow, START, W, isProtectedNumber, holderName, type AccountView, type WRig } from "./world";
+import { model, policyNow, START, W, isProtectedNumber, holderName, GATEWAY, type AccountView, type WRig } from "./world";
 import type { User } from "@/lib/users";
 import { aiView, REASONS, SIGNOFF_AT, CHOICE_LABEL, type Choice } from "./judge";
 import { alertById, alertForTarget, alertShown, ACTION_LABEL, TREASONS, TELCO_PEERS, type TAction } from "./telco";
@@ -28,7 +28,7 @@ import { cleanFindings, findsProblem, recordView, recordProblem, trapOrder, TRAP
 import { sisters, protectedReason, shopAbuse, shopDocCount, blast } from "./telcogroup";
 import { caseProof, pickAnswer, MATCH } from "./proof";
 import { draftPlan, AGREE_REASONS, blindSpot as draftWrong, vikramBrief, aiWrong, BRIEF_KEYS, lessonsOf, learned, type BriefKey } from "./coworker";
-import { norm as tnorm } from "./telcodata";
+import { norm as tnorm, T } from "./telcodata";
 import { returnSplit, ORDER_KINDS, POLICE_RESTORE_BELOW, type OrderKind, type SplitLine } from "./closing";
 const REVIEW_LABEL: Record<string, string> = { path: "money path", amount: "amount", police: "police request", impact: "holder impact" };
 import type { TrailPin, TrailHolds } from "@/lib/trail";
@@ -434,6 +434,8 @@ export async function proposeRelease(u: User, holdId: string, note: string): Pro
   const now = await demoNow(s);
   const row = fold(await s.chain(), now).holds.find((h) => h.hold.id === holdId);
   must(row && row.hold.state === "ACTIVE", "This hold is not active.");
+  must(row.reply, "Release only after the holder has explained.");
+  must(note.trim().length >= 10, "Say in your own words why the money should go back to the holder.");
   const label = holderName(model().accounts.get(row.hold.account)!.a);
   await s.append([{ at: now, actor: u.id, type: "PROPOSE", caseId: row.caseId, payload: { pid: id("P"), kind: "RELEASE", account: row.hold.account, amount: row.hold.amount, holdId, note } }], (c) => {
     must(!fold(c, now).pendingByAccount.has(row.hold.account), "A proposal for this account is already waiting.");
@@ -1263,6 +1265,23 @@ async function seedPlaced() {
   await decide(vikram, pid, true, "Path, amount, income and police request all check out.", { checks: [...REVIEW_CHECKS], spot: null, seconds: 140, code: "" });
 }
 
+/** One call waiting for the shift lead: Imran asks to block the whole GW-1 route. The genuine business lines on it make
+ *  that the wrong call (suspending the trunk is enough), so Ravi has a real decision to make on his own login. */
+async function seedSignoff() {
+  const { USERS } = await import("@/lib/users");
+  const imran = USERS.find((x) => x.id === "imran")!;
+  const r = T.routes.find((x) => x.devices.includes(GATEWAY.device));
+  if (!r) return;
+  const pins: PinRef[] = [{ kind: "number", ref: GATEWAY.pilot, label: GATEWAY.pilot }, { kind: "spoof", ref: GATEWAY.pilot, label: GATEWAY.pilot }, { kind: "stats", ref: `${GATEWAY.pilot}||`, label: "Call statistics" }, { kind: "route", ref: r.id, label: r.id }, { kind: "police", ref: GATEWAY.pilot, label: "Police letter" }];
+  try {
+    await saveTrace(imran, "GW-1", pins, [], "Prepared at demo reset.");
+    const m = checkTrace("GW-1", pins).pins;
+    const cite = m.filter((x) => !x.against.includes("BLOCK_ROUTE") && x.positive).map((x) => x.key);
+    const answers = Object.fromEntries(m.filter((x) => x.against.includes("BLOCK_ROUTE")).map((x) => [x.key, "The spoofed calls on this gateway do more harm than the business lines a block would cut."]));
+    await telcoDecide(imran, "GW-1", "BLOCK_ROUTE", "Signals match the suggestion", "Every call on this gateway showed someone else's number. Block the whole route.", false, { cite, answers });
+  } catch { /* the demo still works without it */ }
+}
+
 export function seedCasePins(caseId: string): TrailPin[] {
   const m = model();
   const c = m.cases.find((x) => x.id === caseId)!;
@@ -1301,7 +1320,7 @@ export async function resetDemo(u: User, opts: { seeds?: boolean } = {}): Promis
   const s = await store();
   // CASE-001 starts untraced: the demo opens with Priya pressing "Trace it".
   await s.append([{ at: await demoNow(s), actor: "imran", type: "TRACE_SAVED", caseId: alertById("RIG-1")?.cases[0] ?? "TELCO", payload: { alert: "RIG-1", version: 1, hash: traceHash(seedPins), pins: seedPins, ticks: [], note: "Started: handset and tower." } }]);
-  if (opts.seeds) { await seedHolds(s, rotation); await seedPlaced(); }
+  if (opts.seeds) { await seedHolds(s, rotation); await seedPlaced(); await seedSignoff(); }
   return { message: opts.seeds ? `Demo reset: clock back to the start, and four demo-seed holds waiting for the supervisor (order ${rotation + 1} of ${TRAPS.length}).` : "Demo reset: no holds, no messages, clock back to the start." };
 }
 
