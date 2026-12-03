@@ -225,7 +225,7 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "TELCO_SHOP": return `Telco-A (${who}) ${p.outcome === "SUSPENDED" ? "suspended" : "could not suspend"} shop ${p.pos}`;
     case "POLICE_PACKET": return `Telco-A packed call records for ${p.alert} for the police (not shared with the bank)`;
     case "DRAFT_SIGNED": return `Telco-A (${who}) signed its report to DoT on ${p.alert}`;
-    case "TELCO_PENDING": return `Telco-A (${who}) asked a second analyst to sign off ${(ACTION_LABEL as Record<string, string>)[p.action]?.toLowerCase() ?? "an action"} on ${p.alert}`;
+    case "TELCO_PENDING": return `Telco-A (${who}) asked Ravi Menon, the shift lead, to sign off: ${(ACTION_LABEL as Record<string, string>)[p.action] ?? "an action"} on ${p.alert}`;
     case "TELCO_SIGNOFF": return `${who} ${p.approved ? "signed off" : "sent back"} Telco-A's call${p.note ? `: "${p.note}"` : ""}`;
     case "TELCO_LINK": return `Telco-A (${who}) ${p.ok ? "linked" : "could not link"} ${p.alert} to ${p.to}`;
     case "CEIR_REQUEST": return `Telco-A asked DoT's stolen-handset register to bar handset ${p.imei} (${p.alert})`;

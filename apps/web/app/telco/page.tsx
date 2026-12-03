@@ -83,11 +83,11 @@ export default async function Telco() {
           </section>
         );
       })()}
-      <p className="mt-3 text-[14px]" data-testid="telco-need">{open.length + openAsks.length + backOpen.length + toSign.length} need you: {count(open.length, "alerts")} to decide, {count(openAsks.length, "bank requests")}, {count(backOpen.length, "numbers")} coming back{toSign.length ? `, ${count(toSign.length, "calls")} to sign off` : ""}.{waiting.length - toSign.length > 0 ? ` ${count(waiting.length - toSign.length, "of your calls")} waiting for a second analyst.` : ""}</p>
+      <p className="mt-3 text-[14px]" data-testid="telco-need">{open.length + openAsks.length + backOpen.length + toSign.length} need you: {count(open.length, "alerts")} to decide, {count(openAsks.length, "bank requests")}, {count(backOpen.length, "numbers")} coming back{toSign.length ? `, ${count(toSign.length, "calls")} to sign off` : ""}.{waiting.length - toSign.length > 0 ? ` ${count(waiting.length - toSign.length, "calls")} waiting for Ravi to sign.` : ""}</p>
       <section className="card board mt-5" data-testid="alerts">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line-strong)] px-4 py-3">
           <h2>{count(open.length, "alerts")} to decide</h2>
-          <p className="text-[13px] muted">{list.length - open.length} decided · {d.telco.filter((t) => !t.agreed).length} overruled the AI</p>
+          <p className="text-[13px] muted">{list.filter((a) => d.telcoByAlert.has(a.id)).length} decided{waitingIds.size ? ` · ${waitingIds.size} waiting for Ravi` : ""} · {d.telco.filter((t) => !t.agreed).length} overruled the AI</p>
         </div>
         <Stagger as="ul">
           {list.map((a) => {
@@ -108,11 +108,13 @@ export default async function Telco() {
                   </span>
                   <span className="text-[13px]" data-testid="trace-state">
                     {t ? <><span className="label block">Decided</span><span className="block">{ACTION_LABEL[t.action]}</span></>
+                      : waitingIds.has(a.id) ? <><span className="label block">Waiting for Ravi</span><span className="block">{ACTION_LABEL[waiting.find((x) => x.alert === a.id)!.action]}</span></>
                       : tr ? <><span className="label block">{tr.by && tr.by !== me.id ? `${userById(tr.by)?.name.split(" ")[0] ?? "Telco-A"}'s trace` : "Your trace"} · version {tr.version}</span><span className="block">{tr.pins.length} clue{tr.pins.length === 1 ? "" : "s"} pinned · {ready} action{ready === 1 ? "" : "s"} with evidence</span></>
                       : <><span className="label block">What the AI saw</span><span className="block line-clamp-2 muted">{a.facts[0] ?? a.rule}</span></>}
                   </span>
                   <span>
                     {t ? <span className={`chip ${t.agreed ? "chip-good" : "chip-warn"}`}>{t.agreed ? "Decided with AI" : "AI overruled"}</span>
+                      : waitingIds.has(a.id) ? <span className="chip chip-warn">Waiting for sign-off</span>
                       : a.after ? <span className="chip chip-warn" data-testid="watch-chip">From the watch on {a.after.alert}</span>
                       : <span className="chip chip-phone">New</span>}
                     {t && <span className="mt-1 block text-[12px] muted">{userById(t.by)?.name.split(" ")[0]} · {ago(t.at, d.now)}</span>}

@@ -3,7 +3,7 @@ import { fairnessReport, verifyChain } from "@scalpel/engine";
 import { requireUser } from "@/lib/server/auth";
 import { desk, closeBlockers } from "@/lib/server/desk";
 import { headline, model, policyNow } from "@/lib/server/world";
-import { inr, pct, ago, count } from "@/lib/format";
+import { inr, pct, ago, count, day } from "@/lib/format";
 import { ActForm } from "@/components/ActForm";
 import { tamperAction, closeCaseAction } from "@/app/actions";
 import { CHOICE_LABEL, REASONS } from "@/lib/server/judge";
@@ -320,7 +320,7 @@ export default async function Assure() {
         <div className="card p-4">
           <h2>Rules in force</h2>
           <p className="mt-1 text-[14px]">{policy.title}</p>
-          <p className="mt-1 text-[13px] muted">Version <span className="mono">{policy.id}</span> · from {policy.effective_from} · status <span className="chip chip-warn">{policy.status}</span></p>
+          <p className="mt-1 text-[13px] muted">Version <span className="mono">{policy.id}</span> · from {day(Date.parse(policy.effective_from))} · status <span className="chip chip-warn">{policy.status}</span></p>
           <p className="mt-2 text-[13px] muted">{verified} of {policy.sources.length} legal sources checked against the original text. RBI&apos;s bank-hold rules are a draft that would apply from 1 April 2027, so holds resting on them are marked amber.</p>
         </div>
       </section>

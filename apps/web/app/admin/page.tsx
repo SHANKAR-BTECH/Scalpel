@@ -86,6 +86,10 @@ export default async function Admin() {
             return <li key={t} data-testid="key-vikram">{i + 1}. <b>{holderName(model().accounts.get(x.account)!.a)}</b> ({x.caseId}, {TRAP_LABEL[t].split(" (")[0]}): {KEY[t]}</li>;
           })}
         </ul>
+        <h3 className="mt-3 text-[15px] font-semibold">Ravi, GW-1</h3>
+        <ul className="mt-1 list-disc pl-5 text-[13.5px]">
+          <li data-testid="key-ravi">Imran asks to block the whole internet calling gateway. Two genuine business lines share it, so a block cuts them off too. Right answer: <b>send it back</b>, asking for the trunk to be suspended instead.</li>
+        </ul>
       </section>
       <section className="mt-4 card p-4">
         <h2>People</h2>

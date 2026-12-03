@@ -110,12 +110,12 @@ export function HoldReview({ pid, r, brief, saved, priya, ask }: { pid: string; 
           <ActForm action={decideAction} hidden={{ pid, approve: "yes", seconds: secs }} label="Approve" testid="approve" disabled={!saved || dirty} className="flex flex-wrap items-center gap-2">
             <input key={`a-${saved?.revised}-${problems.length}`} name="note" defaultValue={saved && !problems.length ? draftNote : ""} placeholder={problems.length ? "Why approve anyway? (needed)" : "Note"} className="input w-72 py-2" data-testid="approve-note" />
           </ActForm>
-          <ActForm action={decideAction} hidden={{ pid, approve: "no", seconds: secs, code }} label="Send back" variant="danger" testid="reject" disabled={!saved || dirty} className="flex min-w-[320px] flex-1 flex-wrap items-center gap-2">
-            <select className="input min-w-[230px] flex-1 py-2" value={code} onChange={(e) => setCode(e.target.value)} data-testid="back-code" aria-label="Why send it back">
+          <ActForm action={decideAction} hidden={{ pid, approve: "no", seconds: secs, code }} label="Send back" variant="danger" testid="reject" disabled={!saved || dirty} className="grid min-w-[300px] flex-1 gap-2">
+            <select className="input py-2" value={code} onChange={(e) => setCode(e.target.value)} data-testid="back-code" aria-label="Why send it back">
               <option value="">Why send it back?</option>
               {CODES.map((x) => <option key={x}>{x}</option>)}
             </select>
-            <input key={`b-${saved?.revised}-${problems.length}`} name="note" defaultValue={problems.length ? draftNote : ""} placeholder="Note to Priya" className="input flex-1 py-2" data-testid="back-note" />
+            <input key={`b-${saved?.revised}-${problems.length}`} name="note" defaultValue={problems.length ? draftNote : ""} placeholder="Note to Priya" className="input py-2" data-testid="back-note" />
           </ActForm>
         </div>
       </div>

@@ -51,7 +51,7 @@ export async function Header() {
         </Link>
         <span className="demo-tag -ml-5" title="Fictional people, banks and numbers. Not legal advice." data-testid="demo-tag">Demo</span>
         <NavLinks links={links} />
-        <div className="ml-auto flex items-center gap-2.5">
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2.5">
           {d && <span className="hidden items-center gap-1.5 text-[12.5px] muted md:flex" title="Demo clock" data-testid="demo-clock"><span className="live-dot" />{when(d.now)}</span>}
           {s.kind === "memory" && u?.role === "admin" && <span className="chip chip-warn">Memory store</span>}
           <LiveBell signedIn={Boolean(u || ref)} />

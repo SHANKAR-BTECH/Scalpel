@@ -36,7 +36,7 @@ export default async function PoliceRequests() {
                       <span className="block text-[12.5px] muted">{r.numbers.length} number{r.numbers.length === 1 ? "" : "s"} · {leaDay(r.from)} to {leaDay(r.to)}{r.urgent && <span className="ml-1.5 chip chip-warn">Marked urgent</span>}</span>
                     </span>
                   </span>
-                  <span className="text-[13px]">{done ? <><span className="label block">Answered</span>{OUT[done.outcome]}{done.flags.length > 0 && <span className="block text-[var(--bad)]">{done.flags.length} flag{done.flags.length > 1 ? "s" : ""}</span>}</> : <><span className="label block">Your checks</span>{checks ? `${checks} done` : <span className="muted">Not started</span>}</>}</span>
+                  <span className="text-[13px]">{done ? <><span className="label block">Answered</span>{OUT[done.outcome]}{done.flags.length > 0 && <span className="block text-[var(--bad)]">{done.flags.length} flag{done.flags.length > 1 ? "s" : ""}</span>}</> : <><span className="label block">Your checks</span>{checks ? `${checks} done` : <span className="muted">{r.urgent ? "Urgent: check first" : "New request"}</span>}</>}</span>
                   <span className="text-[12px] muted">{r.id} · {ago(r.receivedAt, d.now)}</span>
                   <ChevronRight size={16} className="hidden text-[var(--muted)] md:block" aria-hidden />
                 </Link>
