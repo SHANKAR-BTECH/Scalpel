@@ -1,5 +1,5 @@
 /** Every likely mule account across all cases, with the mule-score model's reasons and who it passed money to. */
-import { count } from "@/lib/format";
+import { count, inrShort } from "@/lib/format";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { model, holderName, exitLabel, W, GATEWAY } from "@/lib/server/world";
@@ -45,14 +45,15 @@ export default async function Mules() {
   const still = rows.reduce((s, r) => s + r.traced, 0);
   const through = rows.reduce((s, r) => s + r.received, 0);
   const cases = new Set(rows.map((r) => r.caseId)).size;
+  const all = m.cases.reduce((s, c) => s + c.catchable, 0);
   return (
     <div>
       <h1>{count(rows.length, "accounts")} that look rented out to pass scam money</h1>
-      <p className="mt-1 max-w-[860px] muted">Accounts that score above 50/100 on the mule-score model, across every case.</p>
+      <p className="mt-1 max-w-[860px] muted">Accounts that score above 50/100 on the mule-score model, across every case. Victims&apos; money still at this bank in all accounts is {inrShort(all)}; the other {inrShort(Math.max(0, all - still))} sits in accounts that don&apos;t look rented out.</p>
       <div className="card stats mt-4">
         <div className="stat"><p className="label">Likely mule accounts</p><p className="money text-[24px]"><CountUp value={rows.length} /></p></div>
         <div className="stat"><p className="label">Victims&apos; money that passed through them</p><p className="money text-[24px]"><CountUp value={through} format="inrShort" /></p></div>
-        <div className="stat"><p className="label">Still sitting in them</p><p className="money text-[24px] text-[var(--accent)]"><CountUp value={still} format="inrShort" /></p></div>
+        <div className="stat"><p className="label">Still sitting in these {rows.length}</p><p className="money text-[24px] text-[var(--accent)]"><CountUp value={still} format="inrShort" /></p></div>
         <div className="stat"><p className="label">Cases they appear in</p><p className="money text-[24px]"><CountUp value={cases} /></p></div>
       </div>
       <div className="mt-5"><MuleBoard rows={rows} /></div>

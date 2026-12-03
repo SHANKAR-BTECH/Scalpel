@@ -54,7 +54,7 @@ export async function Header() {
         <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2.5">
           {d && <span className="hidden items-center gap-1.5 text-[12.5px] muted md:flex" title="Demo clock" data-testid="demo-clock"><span className="live-dot" />{when(d.now)}</span>}
           {s.kind === "memory" && u?.role === "admin" && <span className="chip chip-warn">Memory store</span>}
-          <LiveBell signedIn={Boolean(u || ref)} />
+          {(u || !ref) && <LiveBell signedIn={Boolean(u)} />}
           {u ? (
             <form action={logout} className="flex items-center gap-2">
               <span className="hidden text-right leading-tight sm:block"><span className="block text-[13px] font-semibold">{u.name}</span><span className="block text-[11.5px] muted">{u.title} · {u.org}</span></span>
@@ -62,6 +62,7 @@ export async function Header() {
             </form>
           ) : ref ? (
             <div className="flex items-center gap-2" data-testid="holder-bar">
+              <LiveBell signedIn />
               <Link href="/portal/status" className="btn btn-sm whitespace-nowrap" data-testid="my-hold">My hold<span className="mono hidden sm:inline"> {ref}</span></Link>
               <form action={logout}><button className="btn btn-ghost btn-sm whitespace-nowrap" data-testid="holder-logout">Log out</button></form>
             </div>

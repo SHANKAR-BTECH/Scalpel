@@ -38,9 +38,12 @@ const lc = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 
 export const DAY = 86_400_000;
 
+/** While a reset seeds earlier work, the clock reads that many ms in the past, so seeded work shows when it was done. */
+let seedShift = 0;
+
 export async function demoNow(s?: Store): Promise<number> {
   const c = await (s ?? (await store())).clock();
-  return START + c.offsetMs + (Date.now() - c.startedAt);
+  return START + c.offsetMs + (Date.now() - c.startedAt) - seedShift;
 }
 
 export interface Proposal {
@@ -444,12 +447,16 @@ export async function proposeRelease(u: User, holdId: string, note: string): Pro
   return { message: `Release of ${row.ref} sent to the supervisor.` };
 }
 
+/** An order reference as courts and police write it: letters, a number, then the year (CMM/123/2026, PS-42-2026, Cr. 45/2026). */
+const ORDER_REF = /^[A-Za-z][A-Za-z.\s]*[\/\- ]\s*\d+\s*[\/\-]\s*20\d\d$/;
+
 /** Priya asks to send held money back to the victims. It needs an order; Scalpel drafts the split, Vikram approves. */
 export async function proposeReturn(u: User, holdId: string, orderKind: string, orderRef: string): Promise<ActionResult> {
   must(u.role === "officer", "Only the fraud officer proposes a return.");
   must(orderKind in ORDER_KINDS, "Pick the order you have.");
   const ref = orderRef.trim();
-  must(ref.length >= 4, "Type the order's reference number.");
+  must(ref.length > 0, "Type the order's reference number.");
+  must(ORDER_REF.test(ref), "Type the reference as it is written on the order: court or office letters, the order number and the year, e.g. CMM/123/2026.");
   const s = await store();
   const now = await demoNow(s);
   const row = fold(await s.chain(), now).holds.find((h) => h.hold.id === holdId);
@@ -1251,7 +1258,7 @@ async function seedPlaced() {
   const [priya, vikram] = SEED_USERS as [User, User];
   const fresh = async () => { const st = await store(); return fold(await st.chain(), await demoNow(st)); };
   const m = model(), d = await fresh();
-  const busy = new Set([m.cases[0]!.id, ...d.proposals.map((p) => p.caseId)]);
+  const busy = new Set([m.cases[0]!.id, ...d.proposals.map((p) => p.caseId), ...seedPlan().map((x) => x.caseId)]);
   const v = [...m.accounts.values()].filter((x) => !busy.has(m.caseOfAccount.get(x.a.id) ?? "") && x.gate.decision !== "ROUTE" && x.gate.decision !== "DENY" && x.traced >= 5000_00
     && !(x.a as typeof x.a & { before?: unknown }).before && !W.txns.some((t) => t.to === x.a.id && t.from === "EXT-EMPLOYER") && aiView(x, d.now).suggest === "HOLD")
     .sort((a, b) => b.traced - a.traced || a.a.id.localeCompare(b.a.id))[0];
@@ -1298,7 +1305,7 @@ async function seedHolds(s: Store, rotation: number) {
   const plan = seedPlan();
   const order = trapOrder(rotation);
   const now = await demoNow(s);
-  const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [{ at: now, actor: "system", type: "SEED_HOLDS", caseId: "DEMO", payload: { rotation, order, note: "Demo seed: four holds placed for the supervisor's review." } }];
+  const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [{ at: now - (order.length + 1) * 7 * 60_000, actor: "system", type: "SEED_HOLDS", caseId: "DEMO", payload: { rotation, order, note: "Demo seed: four holds placed for the supervisor's review." } }];
   order.forEach((trap, i) => {
     const x = plan.find((y) => y.trap === trap);
     if (!x) return;
@@ -1319,8 +1326,14 @@ export async function resetDemo(u: User, opts: { seeds?: boolean } = {}): Promis
   const seedPins: PinRef[] = [{ kind: "handset", ref: rig.imei, label: rig.imei }, { kind: "tower", ref: rig.cell, label: rig.cell }];
   const s = await store();
   // CASE-001 starts untraced: the demo opens with Priya pressing "Trace it".
-  await s.append([{ at: await demoNow(s), actor: "imran", type: "TRACE_SAVED", caseId: alertById("RIG-1")?.cases[0] ?? "TELCO", payload: { alert: "RIG-1", version: 1, hash: traceHash(seedPins), pins: seedPins, ticks: [], note: "Started: handset and tower." } }]);
-  if (opts.seeds) { await seedHolds(s, rotation); await seedPlaced(); await seedSignoff(); }
+  await s.append([{ at: (await demoNow(s)) - 4 * 3600_000, actor: "imran", type: "TRACE_SAVED", caseId: alertById("RIG-1")?.cases[0] ?? "TELCO", payload: { alert: "RIG-1", version: 1, hash: traceHash(seedPins), pins: seedPins, ticks: [], note: "Started: handset and tower." } }]);
+  if (opts.seeds) {
+    try {
+      seedShift = 3 * 3600_000; await seedPlaced();   // worked end to end earlier in the shift
+      seedShift = 50 * 60_000; await seedSignoff();    // Imran asked Ravi before the demo started
+    } finally { seedShift = 0; }
+    await seedHolds(s, rotation);                     // four holds proposed in the last half hour
+  }
   return { message: opts.seeds ? `Demo reset: clock back to the start, and four demo-seed holds waiting for the supervisor (order ${rotation + 1} of ${TRAPS.length}).` : "Demo reset: no holds, no messages, clock back to the start." };
 }
 

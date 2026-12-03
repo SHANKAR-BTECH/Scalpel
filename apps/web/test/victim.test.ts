@@ -50,6 +50,7 @@ describe("victim status from the live record", () => {
     await expect(closeCase(meera, "CASE-001")).rejects.toThrow(/still active/);
     if (h.hold.amount >= 50_000_00) await expect(proposeReturn(priya, h.hold.id, "POLICE", "PS/42/2026")).rejects.toThrow(/court order/);
     await expect(proposeReturn(priya, h.hold.id, "COURT", "")).rejects.toThrow(/reference/);
+    await expect(proposeReturn(priya, h.hold.id, "COURT", "abcd")).rejects.toThrow(/as it is written/);
     await proposeReturn(priya, h.hold.id, "COURT", "CMM/123/2026");
     const p = (await desk()).proposals.at(-1)!;
     expect(p.kind).toBe("RETURN");

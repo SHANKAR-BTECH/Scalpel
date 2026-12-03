@@ -1,6 +1,7 @@
 "use client";
 /** Live updates: asks the server about once a second whether anything changed; if so, redraws the page and rings the bell. */
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { markReadAction } from "@/app/actions";
@@ -71,11 +72,11 @@ export function LiveBell({ signedIn }: { signedIn: boolean }) {
           </ul>
         </div>
       )}
-      {toast && (
+      {toast && typeof document !== "undefined" && createPortal(
         <div role="status" data-testid="toast" className="toast-in glass fixed bottom-4 right-4 z-[60] w-[min(380px,calc(100vw-32px))] rounded-2xl p-3 text-[13.5px]">
           <p className="mb-1 text-[12.5px] font-semibold text-[var(--accent-ink)]">New</p>
           <Link href={toast.link} className="hover:underline" onClick={() => setToast(null)}>{toast.text}</Link>
-        </div>
+        </div>, document.body
       )}
     </div>
   );

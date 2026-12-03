@@ -66,7 +66,7 @@ export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; 
                     <span className="shrink-0 text-[12px] muted">{i.ago}</span>
                   </span>
                   <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px]">
-                    <span className="muted">{i.caseId} · {i.by}</span>
+                    <span className="muted">{i.caseId}{i.seed ? "" : ` · ${i.by}`}</span>
                     {i.mine && <span className="chip chip-grey">Yours</span>}
                     {i.seed && <span className="chip chip-grey">Demo seed</span>}
                     {i.saved && <span className="chip chip-blue">Reviewed</span>}
@@ -88,7 +88,7 @@ export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; 
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h2 className="text-[21px]">{cur.kind === "OVERRULE" && cur.asDrafted ? "Differs from the trace" : KIND[cur.kind]} {cur.amountText ? <span className="money">{cur.amountText}</span> : null} on {cur.name}</h2>
-              <p className="mt-0.5 text-[13px] muted">{cur.by} · {cur.ago} · <Link className="link" href={`/case/${cur.caseId}#acct-${cur.account}`}>{cur.caseId}</Link> · <span className="mono">{cur.account}</span></p>
+              <p className="mt-0.5 text-[13px] muted">{cur.seed ? <span className="chip chip-grey mr-1" data-testid="seed-chip">Demo seed</span> : `${cur.by} · `}{cur.seed ? " " : ""}{cur.ago} · <Link className="link" href={`/case/${cur.caseId}#acct-${cur.account}`}>{cur.caseId}</Link> · <span className="mono">{cur.account}</span></p>
             </div>
             {!cur.review && <div className="text-right"><p className="label">Victims&apos; money in it (record)</p><p className="money text-[20px]">{cur.traced}</p></div>}
           </div>

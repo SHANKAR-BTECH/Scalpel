@@ -21,7 +21,7 @@ export type TAction = "BAR_IMEI" | "BLOCK_ROUTE" | "SUSPEND_TRUNK" | "DISCONNECT
 
 export const ACTION_LABEL: Record<TAction, string> = {
   BAR_IMEI: "Block the handset (CEIR) and cut off its SIMs",
-  BLOCK_ROUTE: "Block the whole SIP gateway (every line on it)",
+  BLOCK_ROUTE: "Block the whole internet calling gateway",
   SUSPEND_TRUNK: "Suspend this customer's internet calling line (SIP trunk) only",
   DISCONNECT: "Block the SIM: disconnect it and add it to the revoked list",
   REVERIFY: "Block outgoing calls and re-verify the owner",

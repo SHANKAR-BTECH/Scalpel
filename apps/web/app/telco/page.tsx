@@ -39,7 +39,7 @@ export default async function Telco() {
           <h2>Waiting for your sign-off ({toSign.length})</h2>
           {toSign.length === 0 ? <p className="mt-2 text-[14px] muted">Nothing waiting. When Imran asks for your signature, it shows here.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
-              {toSign.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{ACTION_LABEL[x.action]} on {alertById(x.alert)?.title ?? x.alert}</Link> <span className="muted">· asked by {who(x.by)} {ago(x.at, d.now)}</span></li>)}
+              {toSign.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{ACTION_LABEL[x.action]} ({x.alert})</Link> <span className="muted">· asked by {who(x.by)} {ago(x.at, d.now)}</span></li>)}
             </ul>
           )}
         </section>
@@ -47,7 +47,7 @@ export default async function Telco() {
           <h2>Your sign-offs ({mine.length})</h2>
           {mine.length === 0 ? <p className="mt-2 text-[14px] muted">You haven&apos;t signed or sent back anything yet.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
-              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}`}>{ACTION_LABEL[x.action]} on {alertById(x.alert)?.title ?? x.alert}</Link> <span className={`chip ml-1 ${x.status === "signed" ? "chip-good" : "chip-warn"}`}>{x.status === "signed" ? "Signed" : "Sent back"}</span>{x.signNote ? <span className="muted"> · &ldquo;{x.signNote}&rdquo;</span> : null}</li>)}
+              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}`}>{ACTION_LABEL[x.action]} ({x.alert})</Link> <span className={`chip ml-1 ${x.status === "signed" ? "chip-good" : "chip-warn"}`}>{x.status === "signed" ? "Signed" : "Sent back"}</span>{x.signNote ? <span className="muted"> · &ldquo;{x.signNote}&rdquo;</span> : null}</li>)}
             </ul>
           )}
         </section>
@@ -78,7 +78,7 @@ export default async function Telco() {
           <section className="card mt-4 border-[var(--phone)] p-4" data-testid="to-sign">
             <h2>Waiting for your sign-off ({mine.length})</h2>
             <ul className="mt-2 space-y-1.5 text-[14px]">
-              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{ACTION_LABEL[x.action]} on {alertById(x.alert)?.title ?? x.alert}</Link> <span className="muted">· asked by {userById(x.by)?.name ?? x.by}</span></li>)}
+              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{ACTION_LABEL[x.action]} ({x.alert})</Link> <span className="muted">· asked by {userById(x.by)?.name ?? x.by}</span></li>)}
             </ul>
           </section>
         );
@@ -116,6 +116,7 @@ export default async function Telco() {
                     {t ? <span className={`chip ${t.agreed ? "chip-good" : "chip-warn"}`}>{t.agreed ? "Decided with AI" : "AI overruled"}</span>
                       : waitingIds.has(a.id) ? <span className="chip chip-warn">Waiting for sign-off</span>
                       : a.after ? <span className="chip chip-warn" data-testid="watch-chip">From the watch on {a.after.alert}</span>
+                      : tr ? <span className="chip chip-grey">In progress</span>
                       : <span className="chip chip-phone">New</span>}
                     {t && <span className="mt-1 block text-[12px] muted">{userById(t.by)?.name.split(" ")[0]} · {ago(t.at, d.now)}</span>}
                   </span>

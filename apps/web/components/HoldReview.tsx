@@ -44,7 +44,6 @@ export function HoldReview({ pid, r, brief, saved, priya, ask }: { pid: string; 
 
   return (
     <div className="mt-4 space-y-3" data-testid="hold-review">
-      {r.seed && <p className="chip chip-grey" data-testid="seed-chip">Demo seed</p>}
       {priya && (
         <div className={`rounded-xl px-3 py-2.5 text-[13.5px] ${priya.changed ? "bg-[var(--warn-tint)]" : "bg-[var(--surface-2,#f7f8fa)]"}`} data-testid="priya-strip">
           <p className="label">{priya.by}&apos;s work</p>
