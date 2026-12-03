@@ -39,5 +39,7 @@ export const lossOf = (complaintId: string) => {
  *  (MHA SOP Para 11); KEEP is the IO's reasoned decision to keep the hold, recorded at once. */
 export interface PoliceOrder {
   oid: string; holdId: string; caseId: string; kind: "REFUND" | "KEEP"; orderKind: OrderKind | null; ref: string; fir: string; note: string;
-  by: string; at: number; status: "pending" | "approved" | "rejected" | "done"; sp?: { by: string; at: number; approved: boolean; note: string };
+  by: string; at: number; status: "pending" | "approved" | "rejected" | "done"; sp?: { by: string; at: number; approved: boolean; note: string; answers?: Record<string, string> };
+  /** What Scalpel drafted for this hold, and the holder-story verdict the officer saw. */
+  draft?: "REFUND" | "KEEP"; story?: string;
 }

@@ -107,7 +107,11 @@ export async function policeKeepAction(_: Result | null, f: FormData) {
   return run(async () => P.keepHold(await me(), str(f, "hold"), str(f, "reason"), str(f, "note")));
 }
 export async function spDecideAction(_: Result | null, f: FormData) {
-  return run(async () => P.spDecide(await me(), str(f, "oid"), str(f, "approved") === "yes", str(f, "note")));
+  const answers = Object.fromEntries(["split", "twice", "reference", "story"].map((k) => [k, str(f, `a-${k}`)]));
+  return run(async () => P.spDecide(await me(), str(f, "oid"), str(f, "approved") === "yes", str(f, "note"), answers));
+}
+export async function policeReviseAction(_: Result | null, f: FormData) {
+  return run(async () => P.reviseRequest(await me(), str(f, "account"), str(f, "order")));
 }
 export async function closeCaseAction(_: Result | null, f: FormData) {
   return run(async () => D.closeCase(await me(), str(f, "case")));

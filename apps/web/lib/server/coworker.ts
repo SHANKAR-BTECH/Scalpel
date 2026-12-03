@@ -162,7 +162,9 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
     const ev = evidenceFor(v, caseId);
     const back = d.returned.get(v.a.id);
     const swap = ai.clash?.includes("SIM was swapped") ?? false;
-    const flag = back?.signoff ? `Sent back by ${returnedBy(back.signoff.by)}: "${back.signoff.note}"`
+    const rev = d.revisions?.get(v.a.id);
+    const flag = rev ? `The police sent a corrected request (${rev.orderRef ? `Magistrate's order ${rev.orderRef}` : "signed, Magistrate told"}) after you sent it back. Check it and decide again.`
+      : back?.signoff ? `Sent back by ${returnedBy(back.signoff.by)}: "${back.signoff.note}"`
       : dr.wrong ? `Salary comes in here. I kept the latest salary (${inr(dr.carve!.amount)}, ${dr.carve!.id}) out of the hold.`
       : dr.learnt ? `I changed how I read salary after ${L.salary} catches by people. Check that the trace backs this hold.`
       : dr.choice === "HOLD" && magistrateState(v, d.now).late ? "The police haven't shown the magistrate was told within 24 hours. Vikram's brief will flag it; ask the police for proof."
