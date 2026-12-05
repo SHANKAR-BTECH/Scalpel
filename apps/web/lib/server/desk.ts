@@ -32,6 +32,7 @@ import { norm as tnorm, T } from "./telcodata";
 import { returnSplit, ORDER_KINDS, POLICE_RESTORE_BELOW, type OrderKind, type SplitLine } from "./closing";
 const REVIEW_LABEL: Record<string, string> = { path: "money path", amount: "amount", police: "police request", impact: "holder impact" };
 import type { TrailPin, TrailHolds } from "@/lib/trail";
+import { intakeChecks, leftOutOf, liveCase, txnsOfArrow, endName, type Intake, type Cut, type CheckChoice } from "./live";
 
 /** Lower-case only the first letter, so acronyms (CEIR, SIMs, DoT) keep their case inside a sentence. */
 const lc = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
@@ -123,7 +124,9 @@ export interface SavedTrace { alert: string; version: number; hash: string; pins
   vsAi: { drafted: number; kept: number; added: number } | null }
 
 /** An officer's saved money trail for one case (latest version wins; every version stays in the record). */
-export interface SavedTrail { caseId: string; version: number; hash: string; pins: TrailPin[]; holds: TrailHolds; note: string; by: string; at: number; reached: string[]; source: "scalpel" | "hand" }
+export interface SavedTrail { caseId: string; version: number; hash: string; pins: TrailPin[]; holds: TrailHolds; note: string; by: string; at: number; reached: string[]; source: "scalpel" | "hand";
+  /** Scalpel trails only: complaints she left out at intake (their payments) and arrows she ruled "not scam money". */
+  leftOut: string[]; cuts: Cut[] }
 
 export interface Desk {
   now: number; chain: AuditEntry[];
@@ -148,12 +151,18 @@ export interface Desk {
   holdByAccount: Map<string, HoldRow>; pendingByAccount: Map<string, Proposal>;
   findings: Map<string, LockedFindings>; seedRotation: number | null;
   closed: Map<string, CaseClosed>;
+  /** Priya's intake of each case: her answers to the exceptions, and the payments she left out. */
+  intakes: Map<string, Intake>;
+  /** Her handover note to Vikram, per case (latest wins). */
+  handovers: Map<string, { text: string; by: string; at: number; warnings: string[] }>;
 }
 
 export const holdRef = (seq: number) => `H-${((48211 + seq * 7919) % 90000) + 10000}`;
 
 export function fold(chain: AuditEntry[], now: number): Desk {
   const proposals = new Map<string, Proposal>();
+  const intakes = new Map<string, Intake>();
+  const handovers = new Map<string, { text: string; by: string; at: number; warnings: string[] }>();
   const findings = new Map<string, LockedFindings>();
   let seedRotation: number | null = null;
   const holds = new Map<string, HoldRow>();
@@ -287,7 +296,14 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         traces.set(p.alert, { alert: p.alert, version: p.version, hash: p.hash, pins: p.pins, ticks: p.ticks ?? [], note: p.note ?? "", by: e.actor, at: e.at, vsAi: p.vsAi ?? null });
         break;
       case "TRAIL_SAVED":
-        trails.set(p.caseId, { caseId: p.caseId, version: p.version, hash: p.hash, pins: p.pins, holds: p.holds ?? {}, note: p.note ?? "", by: e.actor, at: e.at, reached: Array.isArray(p.reached) ? p.reached : reachedOf(p.pins), source: p.source === "scalpel" ? "scalpel" : "hand" });
+        trails.set(p.caseId, { caseId: p.caseId, version: p.version, hash: p.hash, pins: p.pins, holds: p.holds ?? {}, note: p.note ?? "", by: e.actor, at: e.at, reached: Array.isArray(p.reached) ? p.reached : reachedOf(p.pins), source: p.source === "scalpel" ? "scalpel" : "hand",
+          leftOut: Array.isArray(p.leftOut) ? p.leftOut : [], cuts: Array.isArray(p.cuts) ? p.cuts : [] });
+        break;
+      case "INTAKE_SAVED":
+        intakes.set(p.caseId, { caseId: p.caseId, by: e.actor, at: e.at, answers: p.answers ?? {}, leftOut: Array.isArray(p.leftOut) ? p.leftOut : [] });
+        break;
+      case "PLAN_NOTE":
+        handovers.set(p.caseId, { text: String(p.text ?? ""), by: e.actor, at: e.at, warnings: Array.isArray(p.warnings) ? p.warnings : [] });
         break;
       case "DOT_FRI":
         for (const n of p.msisdns as string[]) fri.set(n, { band: p.band, at: e.at, alert: p.alert });
@@ -337,7 +353,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const linkOf = new Map(links.filter((l) => l.ok).map((l) => [l.alert, l] as const));
   const trailOfAccount = new Map<string, SavedTrail>();
   for (const t of trails.values()) for (const a of t.reached) if (!trailOfAccount.has(a)) trailOfAccount.set(a, t);
-  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed };
+  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed, intakes, handovers };
 }
 
 /** Read once per page render: the header and the page share it instead of each asking the database. */
@@ -634,32 +650,107 @@ export async function decideAccount(u: User, account: string, choice: Choice, re
   return { message: pid ? `Sent to the supervisor: hold ${inr(hold)} on ${who}.` : needsSignoff ? `Recorded. You overruled a confident AI, so the supervisor will check it.` : `Recorded: ${CHOICE_LABEL[choice].toLowerCase()} for ${who}.` };
 }
 
-/** Scalpel traces the case for her: the engine's money trail is saved as her working trail (marked as Scalpel's),
- *  so its draft plan covers every account the money reached. She can still follow the money by hand. */
+/** Priya's intake: her answer to every exception Scalpel found in the complaints. The trace stays locked until each
+ *  one is settled; a complaint she leaves out drops its payment from the trace. */
+export async function saveIntake(u: User, caseId: string, raw: Record<string, { choice?: string; note?: string }>): Promise<ActionResult> {
+  must(u.role === "officer", "Only the fraud officer works a case.");
+  const c = model().cases.find((x) => x.id === caseId);
+  must(c, "Unknown case.");
+  const checks = intakeChecks(caseId).filter((k) => !k.ok && k.choices.length);
+  const answers: Intake["answers"] = {};
+  for (const k of checks) {
+    const a = raw?.[k.id];
+    must(a && k.choices.includes(a.choice as CheckChoice), `${k.title}: pick what to do.`);
+    const note = String(a.note ?? "").trim().slice(0, 300);
+    must(note.length >= 5, `${k.title}: write a short note on why.`);
+    answers[k.id] = { choice: a.choice as CheckChoice, note };
+  }
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  must(!d.trails.has(caseId), "The trace has already started on this case.");
+  const leftOut = leftOutOf(caseId, answers);
+  must(leftOut.length < c.complaints.length, "Keep at least one victim's payment to trace from.");
+  await s.append([{ at: now, actor: u.id, type: "INTAKE_SAVED", caseId, payload: { caseId, answers, leftOut } }]);
+  return { message: checks.length ? `Intake saved: ${checks.length} exception${checks.length === 1 ? "" : "s"} settled${leftOut.length ? `, ${leftOut.length} payment${leftOut.length === 1 ? "" : "s"} left out` : ""}. You can start the trace.` : "Intake saved. You can start the trace." };
+}
+
+function livePins(caseId: string, leftOut: string[], cuts: Cut[]) {
+  const lv = liveCase(caseId, leftOut, cuts)!;
+  const out = new Set(leftOut);
+  const c = model().cases.find((x) => x.id === caseId)!;
+  const vs = new Set(c.complaints.filter((k) => !out.has(k.txnId)).map((k) => k.victim));
+  const ours = new Set(lv.view.accounts);
+  const lab = (id: string) => { const t = W.txns.find((x) => x.id === id)!; return `${id} · ${inr(t.amount)}`; };
+  const pins: TrailPin[] = [
+    ...c.complaints.filter((k) => !out.has(k.txnId)).map((k) => ({ kind: "payment" as const, ref: k.txnId, label: lab(k.txnId) })),
+    ...lv.tr.flows.filter((f) => ours.has(f.to) && Object.entries(f.taint).some(([v, q]) => vs.has(v) && q > 0)).map((f) => ({ kind: "move" as const, ref: f.txnId, label: lab(f.txnId) })),
+  ];
+  return { lv, pins, reached: lv.view.accounts.filter((a) => (lv.view.shareOf[a] ?? 0) > 0) };
+}
+
+/** She starts the trace after intake: the engine runs now, on the payments she confirmed. */
 export async function runTrace(u: User, caseId: string): Promise<ActionResult> {
   must(u.role === "officer", "Only the fraud officer works a case.");
   const c = model().cases.find((x) => x.id === caseId);
   must(c, "Unknown case.");
   const s = await store();
   const now = await demoNow(s);
-  const prev = fold(await s.chain(), now).trails.get(caseId);
-  const pins = seedCasePins(caseId);
+  const d = fold(await s.chain(), now);
+  const intake = d.intakes.get(caseId);
+  must(intake, "Check the complaints first: the trace starts from the payments you confirm.");
+  const prev = d.trails.get(caseId);
+  must(!prev, "Scalpel's trace is already your trail for this case.");
+  const { lv, pins, reached } = livePins(caseId, intake.leftOut, []);
   const hash = trailHash(pins, {});
-  must(!prev || prev.hash !== hash, "Scalpel's trace is already your trail for this case.");
-  const version = (prev?.version ?? 0) + 1;
-  const chk = checkTrail(caseId, pins, {});
-  await s.append([{ at: now, actor: u.id, type: "TRAIL_SAVED", caseId, payload: { caseId, version, hash, pins, holds: {}, note: "Traced by Scalpel.", reached: chk.reached, source: "scalpel" } }],
-    (ch) => must((fold(ch, now).trails.get(caseId)?.version ?? 0) === version - 1, "Someone saved this trail at the same time. Reload and try again."));
-  // Count as the case page does: this case's accounts at our bank (the trail also passes accounts of other cases).
-  const here = chk.reached.filter((a) => c.accounts.includes(a)).length;
-  return { message: `Traced: ${here} accounts of this case reached. Scalpel's draft plan is ready for your review.` };
+  await s.append([{ at: now, actor: u.id, type: "TRAIL_SAVED", caseId, payload: { caseId, version: 1, hash, pins, holds: {}, note: "Traced by Scalpel from the payments you confirmed.", reached, source: "scalpel", leftOut: intake.leftOut, cuts: [] } }],
+    (ch) => must(!fold(ch, now).trails.has(caseId), "Someone started this trace at the same time. Reload and try again."));
+  return { message: `Traced from ${count(lv.stats.payments, "payments")}: ${lv.stats.reached} accounts still hold victims' money. Scalpel's draft is ready for your review.` };
 }
 
-export interface PlanAnswer { account: string; verdict: "agree" | "change" | ""; choice?: string; amount?: number | null; reason?: string; note?: string }
+const count = (n: number, w: string) => `${n} ${n === 1 ? w.replace(/s$/, "") : w}`;
+
+/** She rules an arrow on the map "not scam money" (or takes that back). Scalpel re-runs the trace and says what moved. */
+export async function cutArrow(u: User, caseId: string, from: string, to: string, reason: string, undo = false): Promise<ActionResult> {
+  must(u.role === "officer", "Only the fraud officer works a case.");
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  const tr = d.trails.get(caseId);
+  must(tr && tr.source === "scalpel", "Start the trace first.");
+  must(model().accounts.has(from) && txnsOfArrow(from, to).length > 0, "That arrow isn't a payment between two accounts.");
+  const has = tr.cuts.some((x) => x.from === from && x.to === to);
+  must(undo ? has : !has, undo ? "That arrow isn't ruled out." : "You already ruled that arrow out.");
+  const why = reason.trim().slice(0, 300);
+  must(undo || why.length >= 5, "Say why this payment isn't scam money (for example: the holder sold goods, invoice seen).");
+  const busy = [...new Set(txnsOfArrow(from, to).map((t) => W.txns.find((x) => x.id === t)!.to))].some((a) => d.holdByAccount.has(a) || d.pendingByAccount.has(a) || d.decisionByAccount.has(a));
+  must(!busy, "That account is already decided; this arrow can't change now.");
+  const cuts = undo ? tr.cuts.filter((x) => !(x.from === from && x.to === to)) : [...tr.cuts, { from, to, reason: why }];
+  const before = draftTotal(d, caseId);
+  const { pins, reached } = livePins(caseId, tr.leftOut, cuts);
+  const version = tr.version + 1;
+  await s.append([{ at: now, actor: u.id, type: "TRAIL_SAVED", caseId, payload: { caseId, version, hash: trailHash(pins, {}), pins, holds: {}, note: undo ? `Put back ${endName(from)} → ${endName(to)}.` : `Ruled out ${endName(from)} → ${endName(to)}: ${why}`, reached, source: "scalpel", leftOut: tr.leftOut, cuts: cuts as unknown as Json } }],
+    (ch) => must((fold(ch, now).trails.get(caseId)?.version ?? 0) === version - 1, "Someone changed this trail at the same time. Reload and try again."));
+  const after = draftTotal(fold(await s.chain(), now), caseId);
+  const diff = after.total - before.total, gone = before.accounts - after.accounts;
+  return { message: `${undo ? "Put back" : "Ruled out"} ${endName(from)} → ${endName(to)}. Scalpel re-ran the trace: holds ${diff === 0 ? "unchanged" : `${diff < 0 ? "down" : "up"} ${inr(Math.abs(diff))}`}${gone > 0 ? `, ${count(gone, "accounts")} dropped out` : gone < 0 ? `, ${count(-gone, "accounts")} back on the trail` : ""}.` };
+}
+
+function draftTotal(d: Desk, caseId: string) {
+  const rows = draftPlan(d, caseId, (x) => x);
+  return { total: rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.amount : 0), 0), accounts: rows.length };
+}
+
+export interface PlanAnswer { account: string; verdict: "agree" | "change" | ""; choice?: string; amount?: number | null; reason?: string; note?: string;
+  /** On a box Scalpel asked her to check: the figure she read off the evidence (paise). */
+  typed?: number | null;
+  /** Her own points on this account. */
+  notes?: string[] }
+export interface PlanExtra { handover?: string; warnings?: string[]; override?: string }
 
 /** She sends the plan. Every row Scalpel asked her to review needs her answer; the rest go as drafted, and the
  *  record keeps the draft, what she changed, why, and which rows she never opened. */
-export async function sendPlan(u: User, caseId: string, raw: PlanAnswer[]): Promise<ActionResult> {
+export async function sendPlan(u: User, caseId: string, raw: PlanAnswer[], extra: PlanExtra = {}): Promise<ActionResult> {
   must(u.role === "officer", "Only the fraud officer decides on accounts.");
   const { userById } = await import("@/lib/users");
   const s = await store();
@@ -670,8 +761,12 @@ export async function sendPlan(u: User, caseId: string, raw: PlanAnswer[]): Prom
   const missing = rows.filter((r) => r.must && !["agree", "change"].includes(by.get(r.account)?.verdict ?? ""));
   must(!missing.length, `Review ${missing.map((r) => r.name).join(", ")} first: Scalpel asked for your eye there.`);
   const m = model();
+  const warnings = (extra.warnings ?? []).map((w) => String(w).slice(0, 300)).slice(0, 10);
+  must(!warnings.length || (extra.override ?? "").trim().length >= 5, "Scalpel's check before sending found something: read it and write a short note on why you send anyway.");
+  const pointsOf = (a: PlanAnswer | undefined) => (Array.isArray(a?.notes) ? a!.notes : []).map((x) => String(x).trim().slice(0, 300)).filter((x) => x.length > 0).slice(0, 8);
   const plan = rows.map((r) => {
     const a = by.get(r.account);
+    const points = pointsOf(a);
     const verdict = a?.verdict === "agree" || a?.verdict === "change" ? a.verdict : "";
     if (verdict === "change") {
       const choice = a!.choice as Choice;
@@ -680,14 +775,18 @@ export async function sendPlan(u: User, caseId: string, raw: PlanAnswer[]): Prom
       const amt = choice === "HOLD" ? a!.amount ?? null : null;
       must(choice !== "HOLD" || (amt !== null && Number.isSafeInteger(amt) && amt >= 1000_00), `${r.name}: type a hold of at least ₹1,000.`);
       must(choice !== "HOLD" || amt! % 100 === 0, `${r.name}: type whole rupees (no paise).`);
-      const ai = aiView(m.accounts.get(r.account)!, d.now, d.fri.get(m.accounts.get(r.account)!.phone?.msisdn ?? "")?.band);
-      must(choice !== "HOLD" || amt! <= ai.amount, `${r.name}: that is more than this account may hold (at most ${inr(ai.amount)}, the victims' money here within what the police asked).`);
-      must(a!.reason !== "Other" || (a!.note ?? "").trim().length >= 5, `${r.name}: write a short note for 'Other'.`);
-      return { r, verdict, choice, amount: amt, reason: a!.reason!, note: (a!.note ?? "").trim() };
+      must(choice !== "HOLD" || amt! <= r.cap, `${r.name}: that is more than this account may hold (at most ${inr(r.cap)}, the victims' money here within what the police asked).`);
+      const note = [(a!.note ?? "").trim(), ...points].filter(Boolean).join(" · ");
+      must(note.length >= 5, `${r.name}: add a note on why you changed Scalpel's draft.`);
+      return { r, verdict, choice, amount: amt, reason: a!.reason!, note };
     }
-    if (verdict === "agree") must((AGREE_REASONS as readonly string[]).includes(a!.reason ?? ""), `${r.name}: tap why you agree.`);
+    if (verdict === "agree") {
+      must(!a!.reason || (AGREE_REASONS as readonly string[]).includes(a!.reason), `${r.name}: tap why you agree.`);
+      // On a box Scalpel asked her to check, she proves she read it: the victims' money still here, in her own typing.
+      if (r.must) must(a!.typed !== undefined && a!.typed !== null && Math.abs(Number(a!.typed) - r.proof) < 100, `${r.name}: type the victims' money still here, as the evidence shows it, before agreeing.`);
+    }
     const reason = r.choice === "HOLD" ? REASONS[0] : r.choice === "SEND_BACK" ? REASONS[3] : REASONS[1];
-    const note = verdict === "agree" ? `Agreed with Scalpel's draft: ${a!.reason}` : "Sent as Scalpel drafted (not opened)";
+    const note = verdict === "agree" ? [`Agreed with Scalpel's draft${r.must ? " after checking the evidence" : ""}`, ...points].join(" · ") : "Sent as Scalpel drafted (not opened)";
     return { r, verdict, choice: r.choice, amount: r.choice === "HOLD" ? r.amount : null, reason, note };
   });
   let holds = 0, caught = 0;
@@ -701,6 +800,8 @@ export async function sendPlan(u: User, caseId: string, raw: PlanAnswer[]): Prom
       { draft: { choice: x.r.choice, amount: x.r.choice === "HOLD" ? x.r.amount : null }, reviewed: x.verdict || "unopened", flagged: x.r.flag !== null, spot: x.r.spot, draftWrong: wrong, caught: fixed }, true);
     if (x.choice === "HOLD") holds++;
   }
+  const text = (extra.handover ?? "").trim().slice(0, 1500);
+  if (text || warnings.length) await s.append([{ at: await demoNow(s), actor: u.id, type: "PLAN_NOTE", caseId, payload: { caseId, text: text || "(no handover note)", warnings, override: (extra.override ?? "").trim().slice(0, 300) } }]);
   // One notification per plan, not one per row.
   const after = fold(await s.chain(), await demoNow(s));
   const signoffs = plan.filter((x) => { const dd = after.decisionByAccount.get(x.r.account); return Boolean(dd?.needsSignoff && !dd.pid); }).length;

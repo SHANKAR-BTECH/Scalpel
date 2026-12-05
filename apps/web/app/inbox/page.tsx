@@ -8,6 +8,7 @@ import { ago, inr, inrShort, count } from "@/lib/format";
 import { SortSelect } from "@/components/SortSelect";
 
 const SORTS = {
+  leaving: { label: "Money about to leave first", fn: (a: S, b: S) => b.catchable / Math.max(1, b.minutesToCashOut) - a.catchable / Math.max(1, a.minutesToCashOut) },
   money: { label: "Most victims' money here", fn: (a: S, b: S) => b.catchable - a.catchable },
   urgent: { label: "Most urgent (money × victims ÷ minutes)", fn: (a: S, b: S) => b.priority - a.priority },
   newest: { label: "Newest complaint", fn: (a: S, b: S) => b.lastReportAt - a.lastReportAt },
@@ -18,8 +19,8 @@ type S = ReturnType<typeof model>["cases"][number];
 
 export default async function Inbox({ searchParams }: { searchParams: Promise<{ sort?: string }> }) {
   await requireUser("officer", "supervisor");
-  const { sort = "money" } = await searchParams;
-  const key = (sort in SORTS ? sort : "money") as keyof typeof SORTS;
+  const { sort = "leaving" } = await searchParams;
+  const key = (sort in SORTS ? sort : "leaving") as keyof typeof SORTS;
   const m = model();
   const d = await desk();
   const cases = [...m.cases].sort(SORTS[key].fn);
@@ -38,34 +39,34 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
           <SortSelect value={key} options={Object.entries(SORTS).map(([k, v]) => ({ value: k, label: v.label }))} />
         </div>
       </div>
-      <Stagger className="card board mt-5" data-testid="case-list">
-        <div className="inbox-grid board-head"><span>Case</span><span className="text-right">Reported lost</span><span className="text-right">Victims&apos; money here</span><span>Accounts held</span><span /></div>
-        {cases.map((c) => {
+      <Stagger className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="case-list">
+        {cases.map((c, i) => {
           const h = held(c);
           const withMoney = c.accounts.filter((a) => (m.accounts.get(a)?.traced ?? 0) > 0);
           const pending = c.accounts.filter((a) => d.pendingByAccount.has(a)).length;
-          const linked = c.rigs.flatMap((r) => (m.casesOfRig.get(r) ?? []).filter((x) => x !== c.id));
+          const started = d.trails.has(c.id);
+          const linked = [...new Set(c.rigs.flatMap((r) => (m.casesOfRig.get(r) ?? []).filter((x) => x !== c.id)))];
+          const soon = c.minutesToCashOut <= 60;
           return (
-            <Link key={c.id} href={`/case/${c.id}`} className="inbox-grid board-row group" data-testid="case-row">
-              <span className="min-w-0">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold">{c.scamType}</span>
-                  <span className="mono text-[12px] muted">{c.id}</span>
-                  {pending > 0 && <span className="chip chip-warn">{pending} waiting approval</span>}
-                </span>
-                <span className="mt-0.5 block text-[13px] muted">{c.complaints.length} {c.complaints.length === 1 ? "victim" : "victims"} · last complaint {ago(c.lastReportAt, d.now)} · mules here pass money on in ~{c.minutesToCashOut} min{linked.length > 0 && <span className="text-[var(--phone)]"> · same phone as {[...new Set(linked)].join(", ")}</span>}</span>
+            <Link key={c.id} href={`/case/${c.id}`} className={`card group block p-4 transition-shadow hover:shadow-md ${i === 0 && key === "leaving" ? "ring-2 ring-[var(--warn)]" : ""}`} data-testid="case-row" data-case={c.id}>
+              <span className="flex items-center justify-between gap-2">
+                <span className="min-w-0"><span className="font-semibold">{c.scamType}</span> <span className="mono text-[12px] muted">{c.id}</span></span>
+                <ChevronRight size={16} className="shrink-0 text-[var(--muted)] transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden />
               </span>
-              <span className="money text-right">{inr(c.reported)}</span>
-              <span className="money text-right text-[var(--accent-ink)]">{inr(c.catchable)}</span>
-              <span className="flex items-center gap-2 text-[13px]">
-                <span className="thread w-16"><span className="thread-fill" style={{ width: `${withMoney.length ? (h.length / withMoney.length) * 100 : 0}%` }} /></span>
-                <span className="num muted">{h.length} of {withMoney.length}</span>
+              <span className="mt-3 block text-[12px] muted">Money still here</span>
+              <span className="money block text-[26px] leading-tight text-[var(--accent-ink)]" data-testid="case-here">{inr(c.catchable)}</span>
+              <span className={`mt-2 inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-medium ${soon ? "bg-[var(--warn-tint)] text-[var(--warn-ink,#8a5a00)]" : "bg-[var(--surface-2,#f7f8fa)]"}`} data-testid="case-leaves">Leaves in about {c.minutesToCashOut} min</span>
+              <span className="mt-3 block text-[13px] muted">{count(c.complaints.length, "victims")} · last complaint {ago(c.lastReportAt, d.now)}</span>
+              <span className="mt-2 flex flex-wrap gap-1.5">
+                {started ? <span className="chip">{h.length} of {withMoney.length} held</span> : <span className="chip chip-grey">Not started</span>}
+                {pending > 0 && <span className="chip chip-warn">{pending} waiting approval</span>}
+                {linked.length > 0 && <span className="chip text-[var(--phone)]">Same phone as {linked.join(", ")}</span>}
               </span>
-              <ChevronRight size={16} className="justify-self-end text-[var(--muted)] transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden />
             </Link>
           );
         })}
       </Stagger>
+      <p className="mt-3 text-[12.5px] muted">&ldquo;Leaves in about&rdquo; is how long the first accounts on a case usually keep money before passing it on (the middle of what they did before).</p>
     </div>
   );
 }

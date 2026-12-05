@@ -130,3 +130,26 @@ describe("tracing invariants (property)", () => {
     }), { numRuns: 300 });
   });
 });
+
+describe("cleared payments (a person rules a payment innocent)", () => {
+  const opening = { A: rupees(0), B: rupees(0), C: rupees(0) };
+  const txns: Txn[] = [
+    { id: "v1", at: 1, from: "VICTIM", to: "A", amount: rupees(100_000) },
+    { id: "m1", at: 2, from: "A", to: "B", amount: rupees(60_000) },
+    { id: "m2", at: 3, from: "B", to: "C", amount: rupees(50_000) },
+  ];
+  const base = { opening, txns, victimTxns: { v1: "V" } };
+  it("the receiver gets clean money and everything downstream drops out; the sender is unchanged", () => {
+    const plain = trace(base), cut = trace({ ...base, cleared: ["m1"] });
+    expect(cut.accounts.A!.tainted).toBe(plain.accounts.A!.tainted);
+    expect(cut.accounts.A!.balance).toBe(plain.accounts.A!.balance);
+    expect(cut.accounts.B!.tainted).toBe(0);
+    expect(cut.accounts.C!.tainted).toBe(0);
+    expect(cut.accounts.B!.balance).toBe(plain.accounts.B!.balance);
+    expect(cut.warnings).toEqual([]);
+    expect(cut.exits.find((x) => x.txnId === "m1")?.cleared).toBe(true);
+  });
+  it("a victim's own payment can't be cleared this way", () => {
+    expect(trace({ ...base, cleared: ["v1"] }).accounts.A!.tainted).toBe(trace(base).accounts.A!.tainted);
+  });
+});

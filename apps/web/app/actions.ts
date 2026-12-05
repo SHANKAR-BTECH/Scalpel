@@ -197,7 +197,17 @@ export async function runTraceAction(_: Result | null, f: FormData) {
 export async function sendPlanAction(_: Result | null, f: FormData) {
   let rows: D.PlanAnswer[] = [];
   try { rows = JSON.parse(str(f, "plan") || "[]"); } catch { rows = []; }
-  return run(async () => D.sendPlan(await me(), str(f, "case"), Array.isArray(rows) ? rows : []));
+  let extra: D.PlanExtra = {};
+  try { extra = JSON.parse(str(f, "extra") || "{}"); } catch { extra = {}; }
+  return run(async () => D.sendPlan(await me(), str(f, "case"), Array.isArray(rows) ? rows : [], extra && typeof extra === "object" ? extra : {}));
+}
+export async function saveIntakeAction(_: Result | null, f: FormData) {
+  let answers: Record<string, { choice?: string; note?: string }> = {};
+  try { answers = JSON.parse(str(f, "answers") || "{}"); } catch { answers = {}; }
+  return run(async () => D.saveIntake(await me(), str(f, "case"), answers && typeof answers === "object" ? answers : {}));
+}
+export async function cutArrowAction(_: Result | null, f: FormData) {
+  return run(async () => D.cutArrow(await me(), str(f, "case"), str(f, "from"), str(f, "to"), str(f, "reason"), str(f, "undo") === "yes"));
 }
 export async function signoffAction(_: Result | null, f: FormData) {
   return run(async () => D.signoff(await me(), str(f, "did"), str(f, "approve") === "yes", str(f, "note")));

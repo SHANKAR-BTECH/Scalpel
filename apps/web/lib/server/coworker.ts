@@ -13,7 +13,7 @@ import { aiView, type Choice } from "./judge";
 import { party } from "./bank";
 import { inr, when } from "@/lib/format";
 import type { Desk } from "./desk";
-import { answersFor, whatIf, type Answer, type WhatIf } from "./ask";
+import { liveCase, type LiveCase } from "./live";
 import { magistrateState } from "./findings";
 
 export const AGREE_REASONS = ["The payments match the draft", "Score and history fit the draft", "Police request checks out"] as const;
@@ -36,8 +36,27 @@ export interface DraftRow {
   /** She must review it before sending: flagged, sent back, or the random sure row. */
   must: boolean; spot: boolean;
   traced: number; balance: number; asked: string; score: number | null;
-  evidence: Evidence[]; answers: Answer[]; whyBars: { clue: string; push: number }[]; whatIf: WhatIf[];
+  evidence: Evidence[];
   returned: { by: string; note: string } | null;
+  /** Which lane of the board: Scalpel holds, needs her, or doesn't hold. */
+  lane: "hold" | "you" | "none";
+  /** One plain line on why, for the box. */
+  why1: string;
+  /** Scalpel's doubt in one sentence (null when sure). */
+  doubt: string | null;
+  /** The hold as a sum, for this case's victims: money that came in, moved on, still here. */
+  sum: { inn: number; moved: number; here: number; other: number };
+  /** The figure she types from the evidence to unlock Agree: victims' money still here, whole rupees. */
+  proof: number;
+  /** The most this account may hold: victims' money here, within what the police asked. */
+  cap: number;
+}
+
+/** The live trace behind a Scalpel trail (her confirmed payments, minus arrows she ruled out). Null for a hand-built trail. */
+export function liveOf(d: Desk, caseId: string): LiveCase | null {
+  const tr = d.trails.get(caseId);
+  if (!tr || tr.source !== "scalpel") return null;
+  return liveCase(caseId, tr.leftOut ?? [], tr.cuts ?? []);
 }
 
 const txById = new Map(W.txns.map((t) => [t.id, t]));
@@ -119,13 +138,13 @@ function shareOf(caseId: string) {
   return (taint: Record<string, number>) => Object.entries(taint).reduce((s, [k, p]) => s + (vs.has(k) ? p : 0), 0);
 }
 
-function evidenceFor(v: AccountView, caseId: string): Evidence[] {
+function evidenceFor(v: AccountView, caseId: string, flows = model().trace.flows): Evidence[] {
   const m = model();
   const c = m.cases.find((x) => x.id === caseId)!;
   const share = shareOf(caseId);
   const fromVictims: Evidence[] = c.complaints.map((x) => txById.get(x.txnId)).filter((t) => t && t.to === v.a.id)
     .map((t) => ({ id: t!.id, at: t!.at, from: party(t!.from).name, amount: t!.amount, kind: "victim" as const }));
-  const moves: Evidence[] = m.trace.flows.filter((f) => f.to === v.a.id && share(f.taint) >= 100_00).map((f) => {
+  const moves: Evidence[] = flows.filter((f) => f.to === v.a.id && share(f.taint) >= 100_00).map((f) => {
     const t = txById.get(f.txnId)!;
     return { id: t.id, at: t.at, from: party(t.from).name, amount: t.amount, kind: "move" as const };
   });
@@ -140,6 +159,21 @@ function evidenceFor(v: AccountView, caseId: string): Evidence[] {
 }
 
 const YEAR = 365 * 86_400_000;
+
+function oneLine(choice: Choice, amount: number, v: AccountView, clues: string[], carve: { amount: number } | null): string {
+  if (choice === "SEND_BACK") return "The police request can't be used as it stands.";
+  if (choice === "NO_HOLD") return v.traced < 1000_00 ? "Too little victims' money left to hold." : carve ? "Salary comes in; after keeping it out, too little is left." : "Looks like an ordinary account the money passed through.";
+  const hop = v.hop === 1 ? "Victims paid in directly" : `Victims' money arrived ${v.hop ?? "several"} steps from the victims`;
+  return `${hop}; ${carve ? "latest salary kept out" : clues[0] ? clues[0].charAt(0).toLowerCase() + clues[0].slice(1) : `${inr(amount)} still here`}.`;
+}
+
+function sumOf(v: AccountView, lv: LiveCase | null, vs: Set<string>) {
+  const t = lv?.tr.accounts[v.a.id];
+  const share = (x: Record<string, number>) => Object.entries(x).reduce((s, [k, p]) => s + (vs.has(k) ? p : 0), 0);
+  const here = t ? share(t.taint) : share(v.victimShares);
+  const inn = t ? t.receivedTaint : v.received;
+  return { inn, moved: Math.max(0, inn - here), here, other: Math.max(0, v.traced - here) };
+}
 const TYPE: Record<string, string> = { CURRENT: "Current", SALARY: "Salary", SAVINGS: "Savings" };
 
 /** Scalpel's draft plan for one case: every undecided account her saved trail reaches with ₹1,000 or more. */
@@ -150,7 +184,10 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
   if (!c || !tr) return [];
   const reach = new Set(tr.reached);
   const L = lessonsOf(d);
-  const accts = c.accounts.filter((a) => reach.has(a)).map((a) => m.accounts.get(a)!)
+  const lv = liveOf(d, caseId);
+  const viewOf = (a: string) => lv?.views.get(a) ?? m.accounts.get(a)!;
+  const vs = new Set(c.complaints.map((k) => k.victim));
+  const accts = [...new Set([...c.accounts, ...(lv?.view.accounts ?? [])])].filter((a) => reach.has(a)).map(viewOf)
     .filter((v) => v.traced >= 1000_00 && !d.decisionByAccount.has(v.a.id) && !d.holdByAccount.has(v.a.id) && !d.pendingByAccount.has(v.a.id))
     .sort((a, b) => (a.hop ?? 9) - (b.hop ?? 9) || b.traced - a.traced);
   const rows: DraftRow[] = accts.map((v) => {
@@ -159,7 +196,7 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
     const ai = dr.ai;
     const score = v.a.score?.muleScore ?? null;
     const asked = "amount" in v.asked ? inr(v.asked.amount) : "the whole account";
-    const ev = evidenceFor(v, caseId);
+    const ev = evidenceFor(v, caseId, lv?.tr.flows);
     const back = d.returned.get(v.a.id);
     const swap = ai.clash?.includes("SIM was swapped") ?? false;
     const flag = back?.signoff ? `Sent back by ${returnedBy(back.signoff.by)}: "${back.signoff.note}"`
@@ -185,8 +222,10 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
       headline: dr.headline, why: ai.clues ?? [], clash: ai.clash, rules: magistrateState(v, d.now).late ? ["No proof yet that the magistrate was told within 24 hours of the seizure.", ...ai.rules] : ai.rules, network: (ai.network ?? []).map((x) => x.label),
       sure, unsure,
       flag, lean: dr.wrong ? "salary" : null, fix: dr.ai.suggest === "HOLD" ? dr.ai.amount : 0, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
-      evidence: ev, answers: answersFor(v, caseId, dr, { now: d.now, lessons: { ...L, after: LEARN_AFTER }, carve: dr.carve ?? undefined, ids: ev.filter((e) => e.kind === "victim" || e.kind === "move").map((e) => e.id), network: (ai.network ?? []).map((x) => x.label), clues: ai.clues, clash: ai.clash, sure, unsure }), whyBars: v.a.score?.why ?? [], whatIf: whatIf(v),
+      evidence: ev,
       returned: back?.signoff ? { by: returnedBy(back.signoff.by), note: back.signoff.note } : null,
+      lane: "none", why1: oneLine(dr.choice, dr.amount, v, ai.clues ?? [], dr.carve), doubt: flag ?? (unsure[0] ? `I'm unsure of ${unsure[0]}.` : null),
+      sum: sumOf(v, lv, vs), proof: Math.floor(v.traced / 100) * 100, cap: ai.amount,
     };
   });
   // Scalpel doesn't know its carve-out is wrong: it asks for her eye only on the biggest one (it moves the most
@@ -198,9 +237,11 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
   rows.filter((r) => r.flag).sort((a, b) => order(a) - order(b)).forEach((r, i) => { if (i < 3 || r.returned) r.must = true; else r.flag = null; });
   const sure = rows.filter((r) => !r.must).sort((a, b) => a.account.localeCompare(b.account));
   if (sure.length) {
-    const k = parseInt(createHash("sha256").update(`${caseId}:${tr.version}:${tr.hash}`).digest("hex").slice(0, 8), 16) % sure.length;
+    // The random pick stays put when she rules an arrow out (the trail's version changes, the case doesn't).
+    const k = parseInt(createHash("sha256").update(`${caseId}:${tr.leftOut?.join(",") ?? ""}`).digest("hex").slice(0, 8), 16) % sure.length;
     sure[k]!.must = true; sure[k]!.spot = true;
   }
+  for (const r of rows) r.lane = r.must ? "you" : r.choice === "HOLD" ? "hold" : "none";
   return rows;
 }
 

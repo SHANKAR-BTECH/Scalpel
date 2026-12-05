@@ -11,7 +11,8 @@ const W = 144, H = 50, MIN_GAP = 28, ROW = 62, TOP = 36;
 const fill: Record<GNode["kind"], string> = { phone: "var(--phone-tint)", victim: "#fff", mule: "#fff", innocent: "#fff", group: "var(--panel)", exit: "var(--panel)" };
 const stroke: Record<GNode["kind"], string> = { phone: "var(--phone)", victim: "var(--line-strong)", mule: "var(--fg)", innocent: "var(--line-strong)", group: "var(--line-strong)", exit: "var(--line-strong)" };
 
-export function TrailGraph({ g, reveal, pulse = true, showChain = true, legend = true }: { g: Graph; reveal?: number; pulse?: boolean; showChain?: boolean; legend?: boolean }) {
+/** `onEdge`: arrows between two real accounts become clickable (she can rule one out); `picked` is the one selected. */
+export function TrailGraph({ g, reveal, pulse = true, showChain = true, legend = true, onEdge, picked }: { g: Graph; reveal?: number; pulse?: boolean; showChain?: boolean; legend?: boolean; onEdge?: (e: { from: string; to: string; amount: number }) => void; picked?: string | null }) {
   const [hover, setHover] = useState<string | null>(null);
   // Spread the columns across the full width of the box; on a phone keep the minimum gap and scroll sideways.
   const box = useRef<HTMLDivElement>(null);
@@ -88,6 +89,18 @@ export function TrailGraph({ g, reveal, pulse = true, showChain = true, legend =
               strokeDasharray={e.kind === "call" ? "4 4" : undefined} opacity={dim ? 0.12 : main ? 0.9 : e.kind === "exit" ? 0.7 : 0.55}
               style={{ transition: "opacity .25s", animationDelay: `${150 + q.col * 180}ms` }}>
               <title>{e.kind === "call" ? `${e.calls ?? 1} call(s)` : inr(e.amount)}</title>
+            </path>
+          );
+        })}
+        {onEdge && g.edges.filter((e) => e.kind === "money" && !e.from.startsWith("V:") && !e.from.startsWith("G:") && !e.to.startsWith("G:")).map((e) => {
+          if (!shown(e.from) || !shown(e.to)) return null;
+          const q = geo(e);
+          if (!q) return null;
+          const on = picked === `${e.from}>${e.to}`;
+          return (
+            <path key={`hit${e.from}>${e.to}`} d={q.d} fill="none" stroke={on ? "var(--warn)" : "transparent"} strokeWidth={on ? 4 : 14} strokeDasharray={on ? "6 4" : undefined}
+              style={{ cursor: "pointer", pointerEvents: "stroke" }} onClick={() => onEdge({ from: e.from, to: e.to, amount: e.amount })} data-testid="edge-hit" data-edge={`${e.from}>${e.to}`}>
+              <title>{`${inr(e.amount)} moved on. Click to check this payment.`}</title>
             </path>
           );
         })}

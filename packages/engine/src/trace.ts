@@ -39,6 +39,9 @@ export interface TraceInput {
   method?: TraceMethod;
   /** Only for "by_role": holders the case record names as wrongdoers. Anyone not listed is treated as innocent. */
   roles?: Record<AccountId, HolderRole>;
+  /** Payments a person marked as "not scam money" (e.g. a holder's genuine sale). Victims' money still leaves the
+   *  sender as usual, but it reaches the receiver as clean money: the payment becomes an innocent exit. */
+  cleared?: string[];
 }
 
 export interface AccountTrace {
@@ -53,7 +56,7 @@ export interface AccountTrace {
 }
 
 export interface Flow { txnId: string; at: Instant; from: AccountId; to: AccountId; amount: Paise; taint: Record<VictimId, Paise>; channel?: Channel }
-export interface Exit { txnId: string; at: Instant; from: AccountId; to: AccountId; channel?: Channel; taint: Record<VictimId, Paise> }
+export interface Exit { txnId: string; at: Instant; from: AccountId; to: AccountId; channel?: Channel; taint: Record<VictimId, Paise>; cleared?: boolean }
 
 export interface TraceResult {
   method: TraceMethod;
@@ -102,6 +105,7 @@ export function trace(input: TraceInput): TraceResult {
   const victimPaid: Record<VictimId, Paise> = {};
   const txns = input.txns.filter((t) => input.asOf === undefined || t.at <= input.asOf).sort(byTime);
   const seen = new Set<string>();
+  const cleared = new Set(input.cleared ?? []);
 
   for (const t of txns) {
     if (seen.has(t.id)) { warnings.push(`duplicate txn ${t.id} ignored`); continue; }
@@ -139,6 +143,12 @@ export function trace(input: TraceInput): TraceResult {
 
     const dst = accounts[t.to];
     const movedTotal = sum(Object.values(moved));
+    if (cleared.has(t.id) && victim === undefined) {
+      // A person ruled this payment innocent: the receiver gets clean money, and the victims' share stops here.
+      if (dst) dst.balance += t.amount;
+      if (movedTotal > 0) exits.push({ txnId: t.id, at: t.at, from: t.from, to: t.to, channel: t.channel, taint: moved, cleared: true });
+      continue;
+    }
     if (dst) {
       dst.balance += t.amount;
       for (const [v, p] of Object.entries(moved)) {

@@ -8,6 +8,7 @@ import { inr, when } from "@/lib/format";
 import { ActForm } from "@/components/ActForm";
 import { proofCheckAction, proofSignAction } from "@/app/actions";
 import { userById } from "@/lib/users";
+import { OfficerWork } from "@/components/OfficerWork";
 
 const STATUS: Record<RowStatus, string> = { held: "Held", waiting: "Waiting for approval", "no-hold": "No hold", "sent-back": "Request sent back", released: "Released", undecided: "Not decided" };
 
@@ -34,6 +35,7 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
       <h1 className="mt-2">The proof: {p.caseId}</h1>
       <p className="mt-1 text-[13.5px] muted">{p.title}. Built live from the record: what the team did, next to freezing exactly as the police asked. Both are counted on the same {t.decided} decided account{t.decided === 1 ? "" : "s"}.</p>
 
+      <div className="mt-4"><OfficerWork d={d} caseId={p.caseId} /></div>
       {t.decided === 0 ? (
         <p className="card mt-5 p-5 text-[14px] muted" data-testid="proof-empty">Nothing on this case is decided yet. The proof fills in as the team decides accounts.</p>
       ) : <>
