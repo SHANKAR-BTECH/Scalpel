@@ -43,6 +43,8 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
   const [reveal, setReveal] = useState<number | undefined>(undefined);
   const [playing, setPlaying] = useState(false);
   const [pick, setPick] = useState<{ from: string; to: string; amount: number } | null>(null);
+  // Arrows can be ruled out (or put back) only until the plan is sent: after that the trail is fixed.
+  const canCut = trail?.source === "scalpel" && canDecide && done.length === 0;
   const key = trail ? `scalpel-traced:${caseId}` : "";
 
   const play = async () => {
@@ -87,20 +89,22 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
         </div>
         <div className="mt-3 grid gap-4 xl:grid-cols-[1fr_320px]">
           <div className="min-w-0">
-            <TrailGraph g={graph} reveal={shown} onEdge={scalpel && canDecide ? (e) => setPick(e) : undefined} picked={pick ? `${pick.from}>${pick.to}` : null} />
-            {scalpel && canDecide && <p className="mt-2 text-[12.5px] muted">Click any arrow between two accounts to check that payment. If it wasn&apos;t scam money (a real sale, a family transfer), rule it out: Scalpel re-runs the trace.</p>}
+            <TrailGraph g={graph} reveal={shown} onEdge={canCut ? (e) => setPick(e) : undefined} picked={pick ? `${pick.from}>${pick.to}` : null} />
+            {canCut && <p className="mt-2 text-[12.5px] muted">Click any arrow between two accounts to check that payment. If it wasn&apos;t scam money (a real sale, a family transfer), rule it out: Scalpel re-runs the trace.</p>}
           </div>
           <div className="space-y-3">
-            {pick && canDecide && (
+            {pick && canCut && (
               <div className="rounded-2xl border-2 border-[var(--warn)] bg-white p-3 text-[13.5px]" data-testid="cut-panel">
                 <div className="flex items-start justify-between gap-2">
                   <p className="font-semibold">{names[pick.from] ?? pick.from} → {names[pick.to] ?? pick.to}</p>
                   <button type="button" aria-label="Close" onClick={() => setPick(null)}><X size={15} aria-hidden /></button>
                 </div>
                 <p className="mt-1 muted">{inr(pick.amount)} of victims&apos; money moved on along this arrow.</p>
-                <ActForm action={cutArrowAction} hidden={{ case: caseId, from: pick.from, to: pick.to }} label={<span className="inline-flex items-center gap-1.5"><Scissors size={14} aria-hidden />Not scam money</span>} variant="ghost" size="sm" className="mt-2 space-y-2" testid="cut-arrow">
-                  <input name="reason" className="input" placeholder="Why? e.g. holder sold goods, invoice seen" data-testid="cut-reason" />
-                </ActForm>
+                {cuts.some((c) => c.from === pick.from && c.to === pick.to)
+                  ? <p className="mt-2 text-[13px]" data-testid="cut-already">You ruled this out. Put it back below if that was wrong.</p>
+                  : <ActForm action={cutArrowAction} hidden={{ case: caseId, from: pick.from, to: pick.to }} label={<span className="inline-flex items-center gap-1.5"><Scissors size={14} aria-hidden />Not scam money</span>} variant="ghost" size="sm" className="mt-2 space-y-2" testid="cut-arrow" onDone={() => setPick(null)}>
+                    <input name="reason" className="input" placeholder="Why? e.g. holder sold goods, invoice seen" data-testid="cut-reason" />
+                  </ActForm>}
               </div>
             )}
             <ol className="panel space-y-2 p-4 text-[13px]" data-testid="trace-log">
@@ -121,7 +125,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
                 <ul className="mt-1.5 space-y-2">
                   {cuts.map((c) => (
                     <li key={`${c.from}>${c.to}`}><b>{c.fromName} → {c.toName}</b><span className="block muted">&ldquo;{c.reason}&rdquo;</span>
-                      {canDecide && <ActForm action={cutArrowAction} hidden={{ case: caseId, from: c.from, to: c.to, undo: "yes", reason: "" }} label="Put it back" variant="ghost" size="sm" className="mt-1" testid="uncut" />}</li>
+                      {canCut && <ActForm action={cutArrowAction} hidden={{ case: caseId, from: c.from, to: c.to, undo: "yes", reason: "" }} label="Put it back" variant="ghost" size="sm" className="mt-1" testid="uncut" />}</li>
                   ))}
                 </ul>
               </div>
@@ -381,7 +385,12 @@ function BoxDetail({ r, a, set, typedOk, amountError, ok, next }: { r: DraftRow;
           )}
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className={`btn ${a.verdict === "agree" ? "btn-primary" : ""} py-3`} disabled={!typedOk} onClick={() => { set({ verdict: "agree", choice: r.choice }); next(); }} data-testid="agree">{a.verdict === "agree" ? "Agreed" : r.must && !typedOk ? "Type the figure first" : "Agree"}</button>
-            <button type="button" className={`btn ${a.verdict === "change" ? "btn-primary" : ""} py-3`} onClick={() => { if (a.verdict !== "change") set({ verdict: "change", reason: "" }); }} data-testid="change">Change</button>
+            <button type="button" className={`btn ${a.verdict === "change" ? "btn-primary" : ""} py-3`} onClick={() => {
+              if (a.verdict === "change") return;
+              // Start from the victims' money still here (within what the police asked), not Scalpel's figure.
+              const here = Math.min(r.cap, r.proof);
+              set({ verdict: "change", reason: "", ...(r.choice === "HOLD" && here > r.amount ? { amount: String(Math.floor(here / 100)) } : {}) });
+            }} data-testid="change">Change</button>
           </div>
           <p className="text-[12px] muted"><b>Agree:</b> the payments back Scalpel&apos;s draft. <b>Change:</b> you decide differently and say why. Both go on the record under your name.</p>
           {a.verdict === "change" && (

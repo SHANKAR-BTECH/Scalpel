@@ -29,10 +29,12 @@ export function IntakeStep({ caseId, summary, checks, saved, started, canDecide,
   if (started) {
     return (
       <details className="panel p-4" data-testid="intake-done">
-        <summary className="cursor-pointer text-[14px] font-semibold">Step 1 · Complaints checked: {checks.length} checks, {ex.length} exception{ex.length === 1 ? "" : "s"} settled by {saved?.by ?? "the officer"}{saved?.leftOut ? `, ${saved.leftOut} payment${saved.leftOut === 1 ? "" : "s"} left out` : ""}</summary>
-        <ul className="mt-3 space-y-1.5 text-[13.5px]">
+        <summary className="cursor-pointer text-[14px] font-semibold">{saved
+          ? <>Step 1 · Complaints checked: {checks.length} checks, {ex.length} exception{ex.length === 1 ? "" : "s"} settled by {saved.by}{saved.leftOut ? `, ${saved.leftOut} payment${saved.leftOut === 1 ? "" : "s"} left out` : ""}</>
+          : <>Step 1 · This trail was started before the complaint check, so no exceptions were settled. Every complaint&apos;s payment was traced.</>}</summary>
+        {saved && <ul className="mt-3 space-y-1.5 text-[13.5px]">
           {ex.map((k) => <li key={k.id}><b>{k.title}:</b> {LABEL[(saved?.answers[k.id]?.choice ?? "bank") as keyof typeof LABEL]}. <span className="muted">&ldquo;{saved?.answers[k.id]?.note}&rdquo;</span></li>)}
-        </ul>
+        </ul>}
       </details>
     );
   }
@@ -51,8 +53,8 @@ export function IntakeStep({ caseId, summary, checks, saved, started, canDecide,
               <div key={k.id} className="rounded-2xl border-2 border-[var(--warn)] bg-white p-4" data-testid="exception" data-check={k.id}>
                 <p className="flex items-center gap-2 text-[15px] font-semibold"><AlertTriangle size={16} className="text-[var(--warn)]" aria-hidden />{k.title}</p>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3"><p className="label flex items-center gap-1.5"><FileText size={12} aria-hidden />What the victim said</p><p className="mt-1 text-[14px] font-medium">{k.said}</p></div>
-                  <div className="rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3"><p className="label flex items-center gap-1.5"><Landmark size={12} aria-hidden />What the bank shows</p><p className="mt-1 text-[14px] font-medium">{k.bank}</p></div>
+                  <div className="rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3"><p className="label flex items-center gap-1.5"><FileText size={12} aria-hidden />{k.kind === "repeat" ? "The second report" : "What the victim said"}</p><p className="mt-1 text-[14px] font-medium">{k.said}</p></div>
+                  <div className="rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3"><p className="label flex items-center gap-1.5"><Landmark size={12} aria-hidden />{k.kind === "repeat" ? "The first report" : "What the bank shows"}</p><p className="mt-1 text-[14px] font-medium">{k.bank}</p></div>
                 </div>
                 <p className="mt-2 text-[13px] muted">{k.detail}</p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">

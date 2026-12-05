@@ -719,6 +719,7 @@ export async function cutArrow(u: User, caseId: string, from: string, to: string
   const tr = d.trails.get(caseId);
   must(tr && tr.source === "scalpel", "Start the trace first.");
   must(model().accounts.has(from) && txnsOfArrow(from, to).length > 0, "That arrow isn't a payment between two accounts.");
+  must(!d.decisions.some((x) => x.caseId === caseId) && !d.proposals.some((p) => p.caseId === caseId && !p.seed), "The plan for this case is sent: the trail is fixed now.");
   const has = tr.cuts.some((x) => x.from === from && x.to === to);
   must(undo ? has : !has, undo ? "That arrow isn't ruled out." : "You already ruled that arrow out.");
   const why = reason.trim().slice(0, 300);

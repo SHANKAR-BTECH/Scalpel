@@ -1194,3 +1194,30 @@ describe("Priya's intake and live trace", () => {
     expect((await desk()).handovers.get(id)!.text).toMatch(/Vikram/);
   });
 });
+
+describe("every screen uses the officer's live trace", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  const id = "CASE-001";
+  it("after a cut, Vikram's brief and Meera's proof show the figure Priya saw; the trail locks once the plan is sent", async () => {
+    const { cutArrow } = await import("@/lib/server/desk");
+    const { liveOf } = await import("@/lib/server/coworker");
+    const { caseProof } = await import("@/lib/server/proof");
+    const { ruledOutMoney } = await import("@/lib/server/live");
+    await traceIt(priya, id);
+    const lv = liveOf(await desk(), id)!;
+    const arrow = lv.view.edges.filter((e) => !e.exit && !e.from.startsWith("V:") && (lv.view.shareOf[e.to] ?? 0) > 0).sort((a, b) => b.amount - a.amount)[0]!;
+    await cutArrow(priya, id, arrow.from, arrow.to, "Holder showed an invoice for goods");
+    const lv2 = liveOf(await desk(), id)!;
+    expect(ruledOutMoney(lv2)).toBeGreaterThan(0);
+    const rows = draftPlan(await desk(), id, (x) => x);
+    await sendPlan(priya, id, rows.filter((r) => r.must).map((r) => ({ account: r.account, verdict: "agree" as const, typed: r.proof })), { warnings: ["x"], override: "Checked the trail myself" });
+    const d = await desk();
+    for (const p of d.proposals.filter((x) => x.caseId === id && x.kind === "HOLD")) {
+      const live = lv2.views.get(p.account)!.traced;
+      expect(briefFor(d, p.pid)!.rec.traced).toBe(live);
+      expect(caseProof(d, id)!.rows.find((r) => r.account === p.account)!.traced).toBe(live);
+    }
+    expect(caseProof(d, id)!.totals.ruledOut).toBe(ruledOutMoney(lv2));
+    await expect(cutArrow(priya, id, arrow.from, arrow.to, "", true)).rejects.toThrow(/plan for this case is sent/);
+  });
+});

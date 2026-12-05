@@ -11,7 +11,7 @@ import { ActForm } from "@/components/ActForm";
 import { CaseWork, type DoneItem, type PhoneHelp, type LiveStats, type CutView } from "@/components/CaseWork";
 import { IntakeStep } from "@/components/IntakeStep";
 import { How } from "@/components/How";
-import { intakeChecks, endName } from "@/lib/server/live";
+import { intakeChecks, endName, ruledOutMoney } from "@/lib/server/live";
 import { draftPlan, liveOf } from "@/lib/server/coworker";
 import { askTelcoAction } from "@/app/actions";
 import { ago, inr, when, count, plainRefusal } from "@/lib/format";
@@ -82,6 +82,9 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   ];
   const cuts: CutView[] = (trail?.cuts ?? []).map((x) => ({ ...x, fromName: endName(x.from), toName: endName(x.to) }));
   const names = Object.fromEntries(graph.nodes.map((n) => [n.id, n.label]));
+  // Money the officer took out of the trace: ruled "not scam money", or a complaint she left out at the check.
+  const ruled = lv ? ruledOutMoney(lv) : 0;
+  const outPays = (trail?.leftOut ?? intake?.leftOut ?? []).reduce((t, id) => t + (W.txns.find((x) => x.id === id)?.amount ?? 0), 0);
   const stats: LiveStats | null = lv ? { ...lv.stats, leftOut: trail?.leftOut.length ?? 0, movedOut: lv.view.movedOut, catchable: lv.view.catchable } : null;
   return (
     <div>
@@ -91,11 +94,12 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
           <p className="label"><span className="mono">{c.id}</span> · {count(c.complaints.length, "complaints")} · first {when(c.firstAt)}</p>
           <h1 className="mt-1">{c.scamType}: {count(c.complaints.length, "victims")}</h1>
         </div>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-right sm:grid-cols-4" data-testid="case-numbers">
+        <dl className={`grid grid-cols-2 gap-x-6 gap-y-2 text-right ${ruled + outPays >= 100 ? "sm:grid-cols-5" : "sm:grid-cols-4"}`} data-testid="case-numbers">
           <div><dt className="text-[12px] muted">Lost by victims</dt><dd className="text-[20px]"><How v={inr(c.reported)} how={`What the ${count(c.complaints.length, "complaints")} on this case say the victims paid, added up.`} /></dd></div>
           <div><dt className="text-[12px] muted">Still at our bank</dt><dd className="text-[20px] text-[var(--accent)]"><How v={inr(view.catchable)} how={`The trace follows each victim's payment, share by share, through every account it passed. This is their money still sitting in our accounts${lv ? `, from the ${count(lv.stats.payments, "payments")} you confirmed` : ""}.`} /></dd></div>
           <div><dt className="text-[12px] muted">Scalpel says hold</dt><dd className="text-[20px]" data-testid="held-total"><How v={trail ? inr(drafted) : "—"} how={trail ? `Scalpel's drafted holds still on the board, plus holds waiting for Vikram or placed (${inr(heldTotal)} placed so far). A hold never exceeds the victims' money in that account.` : "Scalpel drafts holds after the trace."} /></dd></div>
           <div><dt className="text-[12px] muted">Already gone</dt><dd className="text-[20px]"><How v={inr(view.movedOut)} how="Victims' money that left the bank: cash at ATMs, crypto, gold, or other banks. A hold can't reach it; other banks must be asked." /></dd></div>
+          {ruled + outPays >= 100 && <div><dt className="text-[12px] muted">Taken out by you</dt><dd className="text-[20px]" data-testid="ruled-total"><How v={inr(ruled + outPays)} how={[ruled >= 100 && `${inr(ruled)} went along arrows you ruled "not scam money": paid on to someone innocent, so Scalpel stops following it.`, outPays >= 100 && `${inr(outPays)} is the complaint you left out at the check.`, "Still here + already gone + taken out by you = lost by victims (give or take rounding)."].filter(Boolean).join(" ")} /></dd></div>}
         </dl>
       </div>
 

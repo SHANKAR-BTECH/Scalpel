@@ -13,7 +13,7 @@ import { aiView, type Choice } from "./judge";
 import { party } from "./bank";
 import { inr, when } from "@/lib/format";
 import type { Desk } from "./desk";
-import { liveCase, type LiveCase } from "./live";
+import { liveCase, liveOfTrails, type LiveCase } from "./live";
 import { magistrateState } from "./findings";
 
 export const AGREE_REASONS = ["The payments match the draft", "Score and history fit the draft", "Police request checks out"] as const;
@@ -54,9 +54,7 @@ export interface DraftRow {
 
 /** The live trace behind a Scalpel trail (her confirmed payments, minus arrows she ruled out). Null for a hand-built trail. */
 export function liveOf(d: Desk, caseId: string): LiveCase | null {
-  const tr = d.trails.get(caseId);
-  if (!tr || tr.source !== "scalpel") return null;
-  return liveCase(caseId, tr.leftOut ?? [], tr.cuts ?? []);
+  return liveOfTrails(d.trails, caseId);
 }
 
 const txById = new Map(W.txns.map((t) => [t.id, t]));

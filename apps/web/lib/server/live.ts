@@ -184,3 +184,20 @@ export function liveCase(caseId: string, leftOut: string[] = [], cuts: Cut[] = [
 
 /** Name an arrow's ends in plain words. */
 export const endName = (id: string) => { const v = model().accounts.get(id); return v ? holderName(v.a) : id.startsWith("V:") ? model().victimById.get(id.slice(2))?.name ?? "Victim" : exitLabel(id); };
+
+/** The live trace for a case as its saved trail stands (null when the case was traced by hand or not at all). */
+export interface TrailLike { source: string; leftOut?: string[]; cuts?: Cut[] }
+export function liveOfTrails(trails: Map<string, TrailLike>, caseId: string): LiveCase | null {
+  const t = trails.get(caseId);
+  if (!t || t.source !== "scalpel") return null;
+  return liveCase(caseId, t.leftOut ?? [], t.cuts ?? []);
+}
+/** One account's figures as the officer's live trace sees them, so every screen shows the same "victims' money here". */
+export function liveAccount(trails: Map<string, TrailLike>, caseId: string, account: string): AccountView {
+  return liveOfTrails(trails, caseId)?.views.get(account) ?? model().accounts.get(account)!;
+}
+/** Victims' money that went along an arrow the officer ruled "not scam money" (it reached an innocent person). */
+export function ruledOutMoney(lv: LiveCase): number {
+  const vs = new Set(Object.values(lv.view.complaints.map((k) => k.victim)));
+  return lv.tr.exits.filter((x) => x.cleared).reduce((s, x) => s + Object.entries(x.taint).reduce((t, [v, p]) => t + (vs.has(v) ? p : 0), 0), 0);
+}

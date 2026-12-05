@@ -10,6 +10,7 @@
  */
 import { createHash } from "node:crypto";
 import { model, holderName, POLICIES, W } from "./world";
+import { liveOfTrails, ruledOutMoney } from "./live";
 import { statement } from "./bank";
 import type { Desk } from "./desk";
 import { spotOf } from "./review";
@@ -30,7 +31,7 @@ export interface Pick { pid: string; account: string; holder: string; txn: strin
 export interface Rule { label: string; source: string; ref: string; verified: boolean; proposed: boolean; assumed?: boolean }
 export interface Proof {
   caseId: string; title: string; rows: ProofRow[]; phones: PhoneRow[]; picks: Pick[];
-  totals: { decided: number; undecided: number; undecidedTraced: number; asked: number; fast: number; team: number; traced: number; overFast: number; overTeam: number; accepted: number; gone: number; phonesDecided: number; phones: number; sweepGenuine: number; teamGenuine: number; sweepIdOwners: number; red: number };
+  totals: { decided: number; undecided: number; undecidedTraced: number; asked: number; fast: number; team: number; traced: number; overFast: number; overTeam: number; accepted: number; gone: number; ruledOut: number; phonesDecided: number; phones: number; sweepGenuine: number; teamGenuine: number; sweepIdOwners: number; red: number };
   rules: Record<"fast" | "exact" | "request" | "clocks" | "sop", Rule>;
   signed: { by: string; at: number; hash: string; issues: number } | null;
   hash: string;
@@ -71,8 +72,10 @@ export function caseProof(d: Desk, caseId: string): Proof | null {
     const on = d.holdByAccount.get(acct)?.caseId ?? d.pendingByAccount.get(acct)?.caseId ?? d.decisionByAccount.get(acct)?.caseId;
     return on !== undefined && on !== caseId;
   };
+  // The officer's live trace for this case, so the proof shows the same figures she and the supervisor saw.
+  const lv = liveOfTrails(d.trails, caseId);
   const rows: ProofRow[] = c.accounts.filter((acct) => !elsewhere(acct)).map((acct) => {
-    const v = m.accounts.get(acct)!;
+    const v = lv?.views.get(acct) ?? m.accounts.get(acct)!;
     const askedWhole = v.request.asksWholeAccount;
     const asked = askedWhole ? v.balance : Math.min(v.balance, v.request.amountRequested ?? 0);
     const dec = d.decisionByAccount.get(acct);
@@ -133,7 +136,7 @@ export function caseProof(d: Desk, caseId: string): Proof | null {
   const totals = {
     decided: decidedRows.length, undecided: rows.length - decidedRows.length, undecidedTraced: sum(rows.filter((r) => !r.decided), "traced"),
     asked: sum(decidedRows, "asked"), fast: sum(decidedRows, "fast"), team: sum(decidedRows, "team"), traced: sum(decidedRows, "traced"),
-    overFast: sum(decidedRows, "overFast"), overTeam: sum(decidedRows, "overTeam"), accepted: sum(decidedRows, "accepted"), gone: c.movedOut,
+    overFast: sum(decidedRows, "overFast"), overTeam: sum(decidedRows, "overTeam"), accepted: sum(decidedRows, "accepted"), gone: lv?.view.movedOut ?? c.movedOut, ruledOut: lv ? ruledOutMoney(lv) : 0,
     phonesDecided: decidedPhones.length, phones: phones.length,
     sweepGenuine: decidedPhones.length ? decidedPhones.reduce((s, p) => s + p.sweep.genuine, 0) + idOwners.size : 0, teamGenuine: decidedPhones.reduce((s, p) => s + (p.team?.genuine ?? 0), 0),
     sweepIdOwners: decidedPhones.length ? idOwners.size : 0, red,

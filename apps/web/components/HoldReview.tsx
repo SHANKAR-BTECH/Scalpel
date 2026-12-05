@@ -158,6 +158,7 @@ function StatementView({ r }: { r: Review }) {
               <tr key={x.id} data-testid="money-in"><td>{x.from} <span className="mono muted">{x.id}</span></td><td className="money text-right">{inr(x.amount)}</td><td className="money text-right">{inr(x.victims)}</td><td className="money text-right">{inr(x.running)}</td></tr>
             ))}
             <tr className="border-t border-[var(--line)]"><td colSpan={3}>Moved on again ({r.money.outCount} {r.money.outCount === 1 ? "payment" : "payments"} out)</td><td className="money text-right" data-testid="money-out">− {inr(r.money.outTotal)}</td></tr>
+            {r.money.other > 0 && <tr><td colSpan={3}>Victims of other cases, also here</td><td className="money text-right" data-testid="money-other">+ {inr(r.money.other)}</td></tr>}
             <tr className="font-semibold"><td colSpan={3}>Victims&apos; money here</td><td className="money text-right" data-testid="money-still">{inr(r.money.still)}</td></tr>
           </tbody>
         </table>

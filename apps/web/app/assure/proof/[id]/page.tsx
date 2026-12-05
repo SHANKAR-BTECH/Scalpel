@@ -52,6 +52,7 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
       </section>
       <div className="mt-3 grid gap-2 text-[13px] sm:grid-cols-2">
         <p className="rounded-xl bg-white/60 px-3 py-2"><b>{inr(t.gone)}</b> of victims&apos; money had already left as cash, crypto or gold before anyone could act. No freeze reaches it, fast or right.</p>
+        {t.ruledOut >= 100 && <p className="rounded-xl bg-white/60 px-3 py-2" data-testid="proof-ruled-out"><b>{inr(t.ruledOut)}</b> was ruled &ldquo;not scam money&rdquo; by the officer (paid on to someone innocent, with her reason on the record), so it is left out of both columns.</p>}
         <p className="rounded-xl bg-white/60 px-3 py-2" data-testid="proof-undecided"><b>{t.undecided} account{t.undecided === 1 ? "" : "s"}</b> not decided yet ({inr(t.undecidedTraced)} traced there). They are left out of both columns, not guessed.</p>
       </div>
 
