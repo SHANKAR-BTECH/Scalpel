@@ -1,3 +1,4 @@
+import { traceIt } from "./intake";
 // @vitest-environment node
 import { beforeEach, describe, expect, it } from "vitest";
 import { verifyChain } from "@scalpel/engine";
@@ -39,7 +40,7 @@ describe("victim status from the live record", () => {
     expect(s.traced).toBeGreaterThan(0);
     expect(s.traced).toBeLessThanOrEqual(s.lost);
     expect(s.current).toBe(0);
-    await runTrace(priya, "CASE-001");
+    await traceIt(priya, "CASE-001");
     expect(victimStatus(victim, await desk())!.current).toBe(steps.indexOf("Money traced"));
     const h = await holdGeetasMoney();
     s = victimStatus(victim, await desk())!;

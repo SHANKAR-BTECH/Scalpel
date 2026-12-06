@@ -5,9 +5,11 @@ import type { Result } from "@/app/actions";
 
 type Act = (prev: Result | null, f: FormData) => Promise<Result>;
 
-export function ActForm({ action, children, label, variant = "primary", size, className = "", hidden, testid, pendingLabel, disabled = false }: {
+export function ActForm({ action, children, label, variant = "primary", size, className = "", hidden, testid, pendingLabel, disabled = false, onDone }: {
   action: Act; children?: React.ReactNode; label: React.ReactNode; variant?: "primary" | "ghost" | "danger" | "phone"; size?: "sm";
   className?: string; hidden?: Record<string, string | number>; testid?: string; pendingLabel?: string; disabled?: boolean;
+  /** Called after a successful answer (e.g. to close a panel). */
+  onDone?: () => void;
 }) {
   const form = useRef<HTMLFormElement>(null);
   const [state, run, pending] = useActionState(async (prev: Result | null, f: FormData) => {
@@ -16,6 +18,7 @@ export function ActForm({ action, children, label, variant = "primary", size, cl
     if (r?.ok) form.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input[type=text], input:not([type]), textarea").forEach((el) => { el.value = ""; });
     // Also shown at the corner of the screen: the button may disappear once the page refreshes (e.g. an approved item).
     if (r) window.dispatchEvent(new CustomEvent("scalpel-flash", { detail: r }));
+    if (r?.ok && onDone) onDone();
     return r;
   }, null);
   const [shown, setShown] = useState<Result | null>(null);

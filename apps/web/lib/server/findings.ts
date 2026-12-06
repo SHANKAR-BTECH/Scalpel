@@ -6,6 +6,7 @@
 import { model, policyNow, W } from "./world";
 import type { Desk } from "./desk";
 import type { AccountView } from "./world";
+import { liveAccount } from "./live";
 import { blocking } from "./judge";
 const magistrateHours = () => policyNow(W.now).requisition.magistrate_intimation_hours;
 
@@ -55,7 +56,8 @@ export interface RecordView { pathOk: boolean; firstFrom: string; within: boolea
 export function recordView(d: Desk, pid: string, path: { from: string; kind: string }[]): RecordView | null {
   const p = d.proposals.find((x) => x.pid === pid);
   if (!p) return null;
-  const v = model().accounts.get(p.account)!;
+  // The officer's live trace (her confirmed payments, minus moves she ruled out) is the figure every screen uses.
+  const v = liveAccount(d.trails, p.caseId, p.account);
   const first = path[0];
   const pathOk = Boolean(first && first.kind === "payment" && W.victims.some((x) => `EXT-${x.id}` === first.from));
   const before = (v.a as typeof v.a & { before?: { kind: string; text: string; monthly?: number } }).before;

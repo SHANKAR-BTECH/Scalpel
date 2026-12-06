@@ -1,9 +1,10 @@
-/** Runs the rules engine's money trace for one case right now and reports what it found, hop by hop.
- *  The page then shows it at a pace a person can follow; `ms` is how long the engine really took. */
+/** Runs the rules engine's money trace for one case right now, on the payments the officer confirmed and minus
+ *  any money move she ruled "not scam money", and reports what it found, hop by hop. `ms` is the engine's real time. */
 import { NextResponse } from "next/server";
-import { trace } from "@scalpel/engine";
 import { currentUser } from "@/lib/server/auth";
-import { caseById, model, W } from "@/lib/server/world";
+import { caseById } from "@/lib/server/world";
+import { desk } from "@/lib/server/desk";
+import { liveCase } from "@/lib/server/live";
 
 export const dynamic = "force-dynamic";
 
@@ -12,27 +13,23 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   if (!u || !["officer", "supervisor"].includes(u.role)) return NextResponse.json({ error: "Sign in as the fraud officer." }, { status: 401 });
   const c = caseById((await params).id);
   if (!c) return NextResponse.json({ error: "No such case." }, { status: 404 });
-  const victimTxns = Object.fromEntries(c.complaints.map((k) => [k.txnId, k.victim]));
-  const t0 = performance.now();
-  const tr = trace({ opening: Object.fromEntries(W.accounts.map((a) => [a.id, a.opening])), txns: W.txns as never, victimTxns, asOf: W.now });
-  const ms = performance.now() - t0;
-  const m = model();
-  const ours = new Set(c.accounts);
-  const victims = new Set(c.complaints.map((k) => k.victim));
+  const d = await desk();
+  const t = d.trails.get(c.id);
+  const intake = d.intakes.get(c.id);
+  const lv = liveCase(c.id, t?.leftOut ?? intake?.leftOut ?? [], t?.cuts ?? []);
+  if (!lv) return NextResponse.json({ error: "No such case." }, { status: 404 });
   const hops = new Map<number, { accounts: number; money: number }>();
-  for (const id of ours) {
-    const a = tr.accounts[id];
-    if (!a) continue;
-    const share = Object.entries(a.taint).reduce((s, [v, x]) => s + (victims.has(v) ? x : 0), 0);
-    const h = Math.min(4, Math.max(1, m.accounts.get(id)?.hop ?? 1));
+  for (const id of lv.view.accounts) {
+    const money = lv.view.shareOf[id] ?? 0;
+    if (money <= 0) continue;
+    const h = Math.min(4, Math.max(1, lv.views.get(id)?.hop ?? 1));
     const x = hops.get(h) ?? { accounts: 0, money: 0 };
-    x.accounts++; x.money += share;
+    x.accounts++; x.money += money;
     hops.set(h, x);
   }
-  const flows = tr.flows.filter((f) => ours.has(f.to) && Object.keys(f.taint).some((v) => victims.has(v))).length;
   return NextResponse.json({
-    ms: Math.round(ms * 10) / 10, txnsRead: W.txns.length, flows,
+    ms: lv.stats.ms, txnsRead: lv.stats.txnsRead, flows: lv.stats.moves, payments: lv.stats.payments, cleared: lv.stats.cleared,
     hops: [...hops.entries()].sort((a, b) => a[0] - b[0]).map(([h, x]) => ({ hop: h, ...x })),
-    movedOut: c.movedOut, catchable: c.catchable,
+    movedOut: lv.view.movedOut, catchable: lv.view.catchable,
   });
 }

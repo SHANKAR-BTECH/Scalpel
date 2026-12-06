@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { model, holderName, W } from "./world";
 import { statement, party } from "./bank";
+import { liveOfTrails, type LiveCase } from "./live";
 import type { Desk } from "./desk";
 import { inr } from "@/lib/format";
 
@@ -25,7 +26,7 @@ export interface HoldReview {
   impact: { balance: number; hold: number; left: number; before: string | null; monthly: number | null };
   sum: { hold: number; asked: number | null; officer: number | null };
   /** Victims' money into this account, minus what moved on, equals what is still here. Whole rupees, so it adds up on screen. */
-  money: { ins: { id: string; at: number; from: string; amount: number; victims: number; running: number }[]; inTotal: number; outTotal: number; outCount: number; still: number };
+  money: { ins: { id: string; at: number; from: string; amount: number; victims: number; running: number }[]; inTotal: number; outTotal: number; outCount: number; still: number; other: number };
   seed: string | null;
 }
 
@@ -40,20 +41,25 @@ function rupees(parts: number[], total: number): number[] {
 }
 
 /** The arithmetic behind "victims' money here": every credit that carried it, and what left again. */
-export function moneyIn(account: string) {
+export function moneyIn(account: string, lv: LiveCase | null = null) {
   const m = model();
   const all = (t: Record<string, number>) => Object.values(t).reduce((s, x) => s + x, 0);
-  const ins = m.trace.flows.filter((f) => f.to === account && all(f.taint) > 0).sort((a, b) => a.at - b.at);
-  const outs = [...m.trace.flows, ...m.trace.exits].filter((f) => f.from === account && all(f.taint) > 0);
+  // On a case the officer traced live, this is her trace: her confirmed payments, minus the moves she ruled out.
+  const tr = lv?.tr ?? m.trace;
+  const ins = tr.flows.filter((f) => f.to === account && all(f.taint) > 0).sort((a, b) => a.at - b.at);
+  const outs = [...tr.flows, ...tr.exits].filter((f) => f.from === account && all(f.taint) > 0 && !("cleared" in f && f.cleared));
   const inP = ins.reduce((s, f) => s + all(f.taint), 0);
-  const still = m.accounts.get(account)!.traced;
+  const total = lv?.views.get(account)?.traced ?? m.accounts.get(account)!.traced;
+  const caseHere = lv ? all(lv.tr.accounts[account]?.taint ?? {}) : total;
+  const other = Math.max(0, Math.round((total - caseHere) / 100) * 100);
+  const still = caseHere;
   const shown = rupees(ins.map((f) => all(f.taint)), inP);
   const inTotal = shown.reduce((s, x) => s + x, 0);
   const stillR = Math.round(still / 100) * 100;
   let run = 0;
   return {
     ins: ins.map((f, i) => { run += shown[i]!; const t = txById.get(f.txnId); return { id: f.txnId, at: f.at, from: party(f.from).name, amount: t?.amount ?? 0, victims: shown[i]!, running: run }; }),
-    inTotal, outTotal: inTotal - stillR, outCount: outs.length, still: stillR,
+    inTotal, outTotal: Math.max(0, inTotal - stillR), outCount: outs.length, still: stillR + other, other,
   };
 }
 
@@ -125,7 +131,7 @@ export function holdReview(d: Desk, pid: string): HoldReview | null {
       asked: r.asksWholeAccount ? "the whole account" : fmt(r.amountRequested ?? 0), receivedAt: r.receivedAt },
     impact: { balance: v.balance, hold: p.amount, left: Math.max(0, v.balance - p.amount), before: before?.text ?? null, monthly: before?.monthly ?? null },
     sum: { hold: p.amount, asked: r.asksWholeAccount ? null : r.amountRequested ?? null, officer },
-    money: moneyIn(p.account),
+    money: moneyIn(p.account, liveOfTrails(d.trails, p.caseId)),
     seed: p.seed ?? null,
   };
 }

@@ -8,6 +8,7 @@ import { inr, when } from "@/lib/format";
 import { ActForm } from "@/components/ActForm";
 import { proofCheckAction, proofSignAction } from "@/app/actions";
 import { userById } from "@/lib/users";
+import { OfficerWork } from "@/components/OfficerWork";
 
 const STATUS: Record<RowStatus, string> = { held: "Held", waiting: "Waiting for approval", "no-hold": "No hold", "sent-back": "Request sent back", released: "Released", undecided: "Not decided" };
 
@@ -34,6 +35,7 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
       <h1 className="mt-2">The proof: {p.caseId}</h1>
       <p className="mt-1 text-[13.5px] muted">{p.title}. Built live from the record: what the team did, next to freezing exactly as the police asked. Both are counted on the same {t.decided} decided account{t.decided === 1 ? "" : "s"}.</p>
 
+      <div className="mt-4"><OfficerWork d={d} caseId={p.caseId} /></div>
       {t.decided === 0 ? (
         <p className="card mt-5 p-5 text-[14px] muted" data-testid="proof-empty">Nothing on this case is decided yet. The proof fills in as the team decides accounts.</p>
       ) : <>
@@ -50,6 +52,7 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
       </section>
       <div className="mt-3 grid gap-2 text-[13px] sm:grid-cols-2">
         <p className="rounded-xl bg-white/60 px-3 py-2"><b>{inr(t.gone)}</b> of victims&apos; money had already left as cash, crypto or gold before anyone could act. No freeze reaches it, fast or right.</p>
+        {t.ruledOut >= 100 && <p className="rounded-xl bg-white/60 px-3 py-2" data-testid="proof-ruled-out"><b>{inr(t.ruledOut)}</b> was ruled &ldquo;not scam money&rdquo; by the officer (paid on to someone innocent, with her reason on the record), so it is left out of both columns.</p>}
         <p className="rounded-xl bg-white/60 px-3 py-2" data-testid="proof-undecided"><b>{t.undecided} account{t.undecided === 1 ? "" : "s"}</b> not decided yet ({inr(t.undecidedTraced)} traced there). They are left out of both columns, not guessed.</p>
       </div>
 

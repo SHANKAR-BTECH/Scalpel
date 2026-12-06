@@ -7,11 +7,12 @@ import { desk, phoneTarget } from "@/lib/server/desk";
 import { caseById, model, holderName, W, GATEWAY } from "@/lib/server/world";
 import { caseGraph } from "@/lib/server/graph";
 import { TrailGraph } from "@/components/TrailGraph";
-import { AccountRow } from "@/components/AccountRow";
 import { ActForm } from "@/components/ActForm";
-import { CountUp } from "@/components/CountUp";
-import { CaseWork, type DoneItem, type PhoneHelp } from "@/components/CaseWork";
-import { draftPlan } from "@/lib/server/coworker";
+import { CaseWork, type DoneItem, type PhoneHelp, type LiveStats, type CutView } from "@/components/CaseWork";
+import { IntakeStep } from "@/components/IntakeStep";
+import { How } from "@/components/How";
+import { intakeChecks, endName, ruledOutMoney } from "@/lib/server/live";
+import { draftPlan, liveOf } from "@/lib/server/coworker";
 import { askTelcoAction } from "@/app/actions";
 import { ago, inr, when, count, plainRefusal } from "@/lib/format";
 import { userById } from "@/lib/users";
@@ -27,8 +28,8 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const m = model();
   const d = await desk();
   const g = caseGraph(c, d);
-  // Priya's own saved trail decides what she sees: only accounts it reaches can be decided.
   const trail = d.trails.get(c.id);
+  const lv = liveOf(d, c.id);
   const reach = new Set((trail?.reached ?? []).filter((a) => c.accounts.includes(a)));
   const txById = new Map(W.txns.map((t) => [t.id, t]));
   const victimOf = new Map(c.complaints.map((x) => [x.txnId, x.victim]));
@@ -36,11 +37,10 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
     const t = txById.get(p.ref);
     return !t ? "" : p.kind === "payment" ? `V:${victimOf.get(t.id)}>${t.to}` : `${t.from}>${t.to}`;
   }));
-  const mine = trail ? caseGraph(c, d, reach, goneKeys) : null;
-  const accts = c.accounts.filter((a) => reach.has(a)).map((a) => m.accounts.get(a)!).sort((a, b) => (a.hop ?? 9) - (b.hop ?? 9) || b.traced - a.traced);
-  // Below the Rs 1,000 minimum a hold isn't allowed anyway: list those accounts briefly instead of as full cards.
+  const graph = lv ? caseGraph(lv.view, d, undefined, undefined, lv.views) : trail ? caseGraph(c, d, reach, goneKeys) : g;
+  const viewOf = (a: string) => lv?.views.get(a) ?? m.accounts.get(a)!;
+  const accts = [...new Set([...c.accounts, ...(lv?.view.accounts ?? [])])].filter((a) => reach.has(a)).map(viewOf);
   const withMoney = accts.filter((v) => v.traced >= 1000_00);
-  const rest = accts.filter((v) => v.traced < 1000_00);
   const done: DoneItem[] = [];
   for (const v of withMoney) {
     const dec = d.decisionByAccount.get(v.a.id);
@@ -51,10 +51,6 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   }
   const rows = draftPlan(d, c.id, (x) => userById(x)?.name ?? x);
   const heldTotal = withMoney.reduce((s, v) => s + (d.holdByAccount.get(v.a.id)?.hold.amount ?? 0), 0);
-  const tracedTotal = withMoney.reduce((s, v) => s + v.traced, 0);
-  const decidedN = withMoney.filter((v) => d.decisionByAccount.has(v.a.id)).length;
-  const heldN = withMoney.filter((v) => d.holdByAccount.has(v.a.id)).length;
-  const waitingN = withMoney.filter((v) => d.pendingByAccount.has(v.a.id)).length;
   const linked = [...new Set(c.rigs.flatMap((r) => (m.casesOfRig.get(r) ?? []).filter((x) => x !== c.id)))];
   const lead = c.rigs.map((r) => W.rigs.find((x) => x.id === r)).find(Boolean);
   const bands = accts.map((v) => v.phone?.fri).filter(Boolean) as string[];
@@ -71,6 +67,25 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
     if (r === GATEWAY.id) return { rig: null, gw: true, t: phoneTarget("MSISDN", GATEWAY.pilot, d.now, d.checks), kind: "MSISDN" as const, value: GATEWAY.pilot };
     return rig ? { rig, gw: false, t: phoneTarget("IMEI", rig.imei, d.now, d.checks), kind: "IMEI" as const, value: rig.imei } : { rig: null, gw: false, t: phoneTarget("MSISDN", r, d.now, d.checks), kind: "MSISDN" as const, value: r };
   });
+  // Step 1: the complaints against the bank's own record.
+  const checks = intakeChecks(c.id);
+  const intake = d.intakes.get(c.id);
+  const leftOut = intake?.leftOut.length ?? 0;
+  const view = lv?.view ?? c;
+  const drafted = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.amount : 0), 0) + heldTotal + d.proposals.filter((p) => p.caseId === c.id && p.kind === "HOLD" && p.status === "pending").reduce((t, p) => t + p.amount, 0);
+  const days = Math.max(1, Math.round((c.lastReportAt - c.firstAt) / 86_400_000));
+  const summary = [
+    `${count(c.complaints.length, "people")} reported a ${c.scamType.toLowerCase()} scam over ${count(days, "days")}, from ${when(c.firstAt)}. They lost ${inr(c.reported)} in all.`,
+    `How they were tricked, in the first victim's words: "${c.complaints[0]!.story}"`,
+    c.calls.length ? `The calls came from ${phoneHelp!.device === "recently swapped SIM" ? "a recently swapped SIM" : `one ${phoneHelp!.device}`}: ${count(c.calls.length, "calls")} to ${count(phoneHelp!.victims, "victims")}.` : "No scam calls are linked to these victims at Telco-A.",
+    `Their money reached ${count(c.accounts.length, "accounts")} at this bank. The police sent a hold request for each account the victims paid.`,
+  ];
+  const cuts: CutView[] = (trail?.cuts ?? []).map((x) => ({ ...x, fromName: endName(x.from), toName: endName(x.to) }));
+  const names = Object.fromEntries(graph.nodes.map((n) => [n.id, n.label]));
+  // Money the officer took out of the trace: ruled "not scam money", or a complaint she left out at the check.
+  const ruled = lv ? ruledOutMoney(lv) : 0;
+  const outPays = (trail?.leftOut ?? intake?.leftOut ?? []).reduce((t, id) => t + (W.txns.find((x) => x.id === id)?.amount ?? 0), 0);
+  const stats: LiveStats | null = lv ? { ...lv.stats, leftOut: trail?.leftOut.length ?? 0, movedOut: lv.view.movedOut, catchable: lv.view.catchable } : null;
   return (
     <div>
       <Link href="/inbox" className="inline-flex items-center gap-1 text-[13px] muted hover:text-[var(--fg)]"><ChevronLeft size={15} aria-hidden />Inbox</Link>
@@ -78,59 +93,33 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
         <div>
           <p className="label"><span className="mono">{c.id}</span> · {count(c.complaints.length, "complaints")} · first {when(c.firstAt)}</p>
           <h1 className="mt-1">{c.scamType}: {count(c.complaints.length, "victims")}</h1>
-          <p className="mt-1 max-w-[720px] muted">&ldquo;{c.complaints[0]!.story}&rdquo;</p>
         </div>
-        <dl className="grid grid-cols-3 gap-4 text-right">
-          <div><dt className="text-[12px] muted">Reported lost</dt><dd className="money text-[20px]"><CountUp value={c.reported} format="inr" /></dd></div>
-          <div><dt className="text-[12px] muted">Accounts on your trail</dt><dd className="money text-[20px] text-[var(--accent)]" data-testid="on-trail">{trail ? reach.size : "Not started"}</dd></div>
-          <div><dt className="text-[12px] muted">Held so far</dt><dd className="money text-[20px]" data-testid="held-total">{inr(heldTotal)}</dd></div>
+        <dl className={`grid grid-cols-2 gap-x-6 gap-y-2 text-right ${ruled + outPays >= 100 ? "sm:grid-cols-5" : "sm:grid-cols-4"}`} data-testid="case-numbers">
+          <div><dt className="text-[12px] muted">Lost by victims</dt><dd className="text-[20px]"><How v={inr(c.reported)} how={`What the ${count(c.complaints.length, "complaints")} on this case say the victims paid, added up.`} /></dd></div>
+          <div><dt className="text-[12px] muted">Still at our bank</dt><dd className="text-[20px] text-[var(--accent)]"><How v={inr(view.catchable)} how={`The trace follows each victim's payment, share by share, through every account it passed. This is their money still sitting in our accounts${lv ? `, from the ${count(lv.stats.payments, "payments")} you confirmed` : ""}.`} /></dd></div>
+          <div><dt className="text-[12px] muted">Scalpel says hold</dt><dd className="text-[20px]" data-testid="held-total"><How v={trail ? inr(drafted) : "—"} how={trail ? `Scalpel's drafted holds still on the board, plus holds waiting for Vikram or placed (${inr(heldTotal)} placed so far). A hold never exceeds the victims' money in that account.` : "Scalpel drafts holds after the trace."} /></dd></div>
+          <div><dt className="text-[12px] muted">Already gone</dt><dd className="text-[20px]"><How v={inr(view.movedOut)} how="Victims' money that left the bank: cash at ATMs, crypto, gold, or other banks. A hold can't reach it; other banks must be asked." /></dd></div>
+          {ruled + outPays >= 100 && <div><dt className="text-[12px] muted">Taken out by you</dt><dd className="text-[20px]" data-testid="ruled-total"><How v={inr(ruled + outPays)} how={[ruled >= 100 && `${inr(ruled)} went along arrows you ruled "not scam money": paid on to someone innocent, so Scalpel stops following it.`, outPays >= 100 && `${inr(outPays)} is the complaint you left out at the check.`, "Still here + already gone + taken out by you = lost by victims (give or take rounding)."].filter(Boolean).join(" ")} /></dd></div>}
         </dl>
       </div>
 
       {u.role === "officer" && <div className="mt-4"><LearningPanel view={learningView(d)} compact /></div>}
-      <div className="mt-5"><CaseWork caseId={c.id} graph={trail?.source === "hand" && mine ? mine : g} trail={trail ? { version: trail.version, source: trail.source, by: trail.by } : null} rows={rows} done={done} canDecide={u.role === "officer"} phone={phoneHelp} /></div>
+      <div className="mt-5"><IntakeStep caseId={c.id} summary={summary} checks={checks} started={Boolean(trail)} canDecide={u.role === "officer"} payments={c.complaints.length - leftOut}
+        saved={intake ? { by: userById(intake.by)?.name ?? intake.by, answers: intake.answers, leftOut } : null} /></div>
+      {trail && <div className="mt-5"><CaseWork caseId={c.id} graph={graph} trail={{ version: trail.version, source: trail.source, by: trail.by }} rows={rows} done={done} canDecide={u.role === "officer"} phone={phoneHelp} stats={stats} cuts={cuts} names={names} /></div>}
 
-      <section className="panel mt-5 p-4" data-testid="trail-card">
+      <section className="panel mt-5 p-3" data-testid="trail-card">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="min-w-0 flex-1 text-[13.5px] muted">{trail
-            ? <>Trail version {trail.version}, {trail.source === "scalpel" ? "traced by Scalpel" : "built by hand"} for {userById(trail.by)?.name ?? trail.by} {ago(trail.at, d.now)}: {count(trail.pins.length, "payments")} followed, {reach.size} of this case&apos;s accounts reached.</>
-            : <>{count(c.complaints.length, "complaints")} on this case. Scalpel traces from each victim&apos;s payment.</>}</p>
-          <Link href={`/case/${c.id}/work`} className="btn btn-sm" data-testid="open-trail">Check the trail by hand</Link>
+          <p className="min-w-0 flex-1 text-[13px] muted">{trail
+            ? <>Trail version {trail.version}, {trail.source === "scalpel" ? "traced by Scalpel" : "built by hand"} for {userById(trail.by)?.name ?? trail.by} {ago(trail.at, d.now)}: {reach.size} of this case&apos;s accounts still hold victims&apos; money.</>
+            : <>Prefer to follow the money yourself? The hand workbench lets you pin each payment.</>}</p>
+          {!trail && <p className="sr-only" data-testid="board-locked">The board opens after the trace.</p>}
+          <Link href={`/case/${c.id}/work`} className="btn btn-sm btn-ghost" data-testid="open-trail">Check the trail by hand</Link>
         </div>
-        {!trail && (
-          <ul className="mt-3 grid gap-1.5 text-[13.5px] sm:grid-cols-2" data-testid="complaint-list">
-            {c.complaints.map((x, i) => <li key={x.id} className="flex items-center gap-2"><span className="font-medium">{c.victims[i]!.name}</span><span className="mono muted">{x.txnId}</span><span className="money ml-auto">{inr(txById.get(x.txnId)!.amount)}</span></li>)}
-          </ul>
-        )}
       </section>
 
-
-      <section className="mt-6 grid gap-4 lg:grid-cols-[1fr_340px]">
-        <div className="min-w-0">
-          {!trail ? <div className="panel p-4 text-[14px] muted" data-testid="board-locked">After you send the plan, every account the money reached shows here with where it stands: held, waiting for Vikram, or decided.</div> : <>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2>After you send</h2>
-            <p className="text-[13px] muted">{decidedN} of {withMoney.length} decided · {heldN} held · {waitingN} waiting approval</p>
-          </div>
-          <div className="thread mt-2" aria-label={`${inr(heldTotal)} of ${inr(tracedTotal)} victims' money held`}>
-            <span className="thread-fill" style={{ width: `${tracedTotal ? Math.min(100, (heldTotal / tracedTotal) * 100) : 0}%` }} />
-          </div>
-          <p className="mt-1.5 text-[13px] muted"><span className="money text-[var(--fg)]">{inr(heldTotal)}</span> of <span className="money text-[var(--fg)]">{inr(tracedTotal)}</span> victims&apos; money in these accounts is held. A hold is never more than the victims&apos; money in the account.
-            {tracedTotal - c.catchable >= 100 && <> Of it, <span className="money text-[var(--fg)]">{inr(c.catchable)}</span> is this case&apos;s victims&apos; money (the figure on the inbox); <span className="money text-[var(--fg)]">{inr(tracedTotal - c.catchable)}</span> belongs to victims on other cases whose money reached the same accounts, and goes back to them.</>}</p>
-          <div id="accounts" className="card board mt-3 scroll-mt-24" data-testid="accounts">
-            <div className="board-head"><span>Account</span><span>Layer</span><span>Mule score</span><span className="text-right">Victims&apos; money here</span><span className="text-right">Status</span><span /></div>
-            {withMoney.map((v) => <AccountRow key={v.a.id} v={v} desk={d} />)}
-          </div>
-          {rest.length > 0 && (
-            <details className="mt-3 panel p-3">
-              <summary className="text-[14px] font-medium">{rest.length} more accounts on your trail have less than ₹1,000 of victims&apos; money left (below the minimum hold)</summary>
-              <ul className="mt-2 grid gap-1 text-[13.5px] sm:grid-cols-2">{rest.map((v) => <li key={v.a.id}>{holderName(v.a)} <span className="mono muted">{v.a.id}</span> <span className="money muted">{inr(v.traced)}</span></li>)}</ul>
-            </details>
-          )}
-          </>}
-        </div>
-
-        <aside className="space-y-3">
+      <section className="mt-6">
+        <aside className="grid items-start gap-3 lg:grid-cols-2">
           <div className="card p-4" data-testid="phone-panel">
             <h2 className="text-[var(--phone)]">The phone behind it</h2>
             <p className="mt-1 text-[14px]">{c.calls.length} scam calls reached these victims.</p>
@@ -218,7 +207,7 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "TELCO_ACTION": return `Telco-A ${p.outcome === "BLOCKED" ? "blocked" : "refused to block"} ${p.value}`;
     case "EVIDENCE_EXPORTED": return `${who} downloaded the evidence file`;
     case "TRACE_SAVED": return `${who} saved the SIM trace for ${p.alert}, version ${p.version}`;
-    case "TRAIL_SAVED": return `${who} saved the money trail, version ${p.version} (${count((p.pins as unknown[]).length, "pins")})`;
+    case "TRAIL_SAVED": return p.source === "scalpel" ? `${who} ${p.version === 1 ? "started Scalpel's trace" : `re-ran the trace (version ${p.version})`}${typeof p.note === "string" && p.version !== 1 ? `: ${p.note}` : ""}` : `${who} saved the money trail, version ${p.version} (${count((p.pins as unknown[]).length, "pins")})`;
     case "DECISION": return `${who} decided ${acct}: ${p.choice === "HOLD" ? `hold${p.amount ? ` ${inr(p.amount)}` : ""}` : p.choice === "NO_HOLD" ? "no hold, watch" : "send back to police"}${p.trail ? ` (trail v${p.trail.version})` : ""}`;
     case "TELCO_DECISION": return `Telco-A (${who}) decided ${p.alert}: ${(ACTION_LABEL as Record<string, string>)[p.action]?.toLowerCase() ?? p.action}`;
     case "TELCO_GROUP": return `Telco-A (${who}) acted on ${(p.sims as unknown[]).length} linked SIMs from ${p.alert}`;
@@ -241,6 +230,8 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "LEA_DECISION": return `${who} decided a police request: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;
     case "RETURN_CHECK": return `${who} checked a request to bring numbers back into service`;
     case "RETURN_DECISION": return `${who} decided a request to bring numbers back into service: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;
+    case "INTAKE_SAVED": return `${who} checked the complaints: ${count(Object.keys((p.answers as object) ?? {}).length, "exceptions")} settled${(p.leftOut as unknown[])?.length ? `, ${count((p.leftOut as unknown[]).length, "payments")} left out` : ""}`;
+    case "PLAN_NOTE": return `${who} sent the handover note to Vikram${(p.warnings as unknown[])?.length ? ` (past ${count((p.warnings as unknown[]).length, "warnings")} from Scalpel's check)` : ""}`;
     default: return `${who} made a change to the case`;
   }
 }

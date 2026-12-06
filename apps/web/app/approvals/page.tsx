@@ -4,6 +4,7 @@ import { desk, briefFor, cleanGroup } from "@/lib/server/desk";
 import { answersFor } from "@/lib/server/ask";
 import { learningView, lessonsOf, LEARN_AFTER } from "@/lib/server/coworker";
 import { LearningPanel } from "@/components/LearningPanel";
+import { OfficerWork } from "@/components/OfficerWork";
 import { model, holderName } from "@/lib/server/world";
 import { ApprovalBoard, type ApprovalItem } from "@/components/ApprovalBoard";
 import { suggestion } from "@/components/AccountRow";
@@ -85,6 +86,11 @@ export default async function Approvals() {
       <h1>{items.length ? `${items.length} waiting for you` : "Nothing waiting"}</h1>
       <p className="mt-1 max-w-[760px] muted">Nothing is held until you approve it. Answer the checks Scalpel flags on each brief, then decide.</p>
       <div className="mt-4"><LearningPanel view={learningView(d)} compact /></div>
+      {(() => {
+        const cs = [...new Set(items.map((x) => x.caseId).filter(Boolean))] as string[];
+        const show = cs.filter((c) => d.intakes.has(c) || d.handovers.has(c));
+        return show.length ? <div className="mt-4 space-y-2">{show.map((c) => <OfficerWork key={c} d={d} caseId={c} open={show.length === 1} />)}</div> : null;
+      })()}
       <div className="mt-5" data-testid="pending-list">{items.length > 0 ? <ApprovalBoard items={items} clean={clean} /> : <p className="sheet p-4 text-[14px] muted">When the officer proposes a hold or overrules the AI, it lands here.</p>}</div>
       {done.length > 0 && (
         <section className="mt-10 max-w-[760px]">

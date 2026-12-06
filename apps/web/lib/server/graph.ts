@@ -1,5 +1,5 @@
 /** Lays out one case as a picture: phones → victims → accounts by layer → where the money left. */
-import { model, exitLabel, holderName, W, GATEWAY, type CaseView } from "./world";
+import { model, exitLabel, holderName, W, GATEWAY, type CaseView, type AccountView } from "./world";
 import type { Desk } from "./desk";
 
 export interface GNode {
@@ -16,12 +16,13 @@ const inrShort = (p: number) => {
 
 /** With `only`, the picture shows just those accounts (the officer's own trail), the money between them, and only
  *  the payments and cash-outs in `gone` ("from>to" keys she pinned, victims as "V:<id>"). */
-export function caseGraph(c: CaseView, d: Desk, only?: Set<string>, gone?: Set<string>): Graph {
+export function caseGraph(c: CaseView, d: Desk, only?: Set<string>, gone?: Set<string>, views?: Map<string, AccountView>): Graph {
   const m = model();
+  const acc = (id: string) => views?.get(id) ?? m.accounts.get(id);
   if (only) c = { ...c, accounts: c.accounts.filter((a) => only.has(a)), edges: c.edges.filter((e) => (e.from.startsWith("V:") ? !gone || gone.has(`${e.from}>${e.to}`) : only.has(e.from)) && (e.exit ? !gone || gone.has(`${e.from}>${e.to}`) : only.has(e.to))) };
   const nodes = new Map<string, GNode>();
   let edges: GEdge[] = [];
-  const maxHop = Math.min(4, Math.max(1, ...c.accounts.map((a) => m.accounts.get(a)?.hop ?? 1)));
+  const maxHop = Math.min(4, Math.max(1, ...c.accounts.map((a) => acc(a)?.hop ?? 1)));
   const colOfHop = (h: number | null) => 1 + Math.min(maxHop, Math.max(1, h ?? 1));
   const exitCol = 2 + maxHop;
 
@@ -45,7 +46,7 @@ export function caseGraph(c: CaseView, d: Desk, only?: Set<string>, gone?: Set<s
     nodes.set(`V:${v.id}`, { id: `V:${v.id}`, col: 1, kind: "victim", label: v.name, sub: `paid ${inrShort(paid)}`, amount: paid, tip: `${v.city} · ${comp.scamType}` });
   }
   for (const a of c.accounts) {
-    const v = m.accounts.get(a)!;
+    const v = acc(a)!;
     const held = d.holdByAccount.get(a);
     nodes.set(a, {
       id: a, col: colOfHop(v.hop), kind: v.role === "mule" ? "mule" : "innocent", label: holderName(v.a),

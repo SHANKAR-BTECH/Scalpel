@@ -20,25 +20,56 @@ async function as(browser: Browser, who: string): Promise<Page> {
   return p;
 }
 
-/** Priya with Scalpel: Trace it, review every row it asks for (catching its salary blind spot unless told not to), send. */
-async function traceAndSend(p: Page, caseId = "CASE-001", catchIt = true, every = false) {
+/** Step 1: settle every exception Scalpel found in the complaints (bank's figure; repeat reports left out), save, start the trace. */
+async function startTrace(p: Page, caseId = "CASE-001") {
   await p.goto(`/case/${caseId}`);
+  await expect(p.getByTestId("intake")).toBeVisible();
+  const ex = p.getByTestId("exception");
+  for (let i = 0; i < await ex.count(); i++) {
+    const e = ex.nth(i);
+    const repeat = (await e.getAttribute("data-check"))!.startsWith("repeat:");
+    await e.getByTestId(repeat ? "choose-leave" : "choose-bank").click();
+    await e.getByTestId("exception-note").fill(repeat ? "Same payment reported twice" : "Bank record is the source of truth");
+  }
+  await p.getByTestId("save-intake").click();
+  await expect(p.getByTestId("trace-it")).toBeVisible({ timeout: 15_000 });
   await p.getByTestId("trace-it").click();
   await expect(p.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
+}
+
+/** Open a box on the board; the detail opens below the lanes. */
+async function openBox(p: Page, r: ReturnType<Page["locator"]>) {
+  const acct = await r.getAttribute("data-account");
+  const d = p.locator(`[data-testid=row-detail][data-account="${acct}"]`);
+  if (!(await d.count())) await r.getByTestId("open-row").click();
+  await expect(d).toBeVisible();
+  return d;
+}
+
+/** Agree with a box; on one Scalpel asked her to check, type the figure from the evidence first. */
+async function agreeBox(p: Page, r: ReturnType<Page["locator"]>) {
+  const d = await openBox(p, r);
+  if ((await r.getAttribute("data-must")) === "yes") await d.getByTestId("typed").fill(String(Number(await r.getAttribute("data-proof")) / 100));
+  await d.getByTestId("agree").click();
+}
+
+/** Priya with Scalpel: check the complaints, start the trace, review every box it asks for (catching its salary blind spot unless told not to), send. */
+async function traceAndSend(p: Page, caseId = "CASE-001", catchIt = true, every = false) {
+  await startTrace(p, caseId);
   const must = p.locator(every ? "[data-testid=plan-row]" : "[data-testid=plan-row][data-must=yes]");
   const n = await must.count();
   for (let i = 0; i < n; i++) {
     const r = must.nth(i);
-    if (!(await r.getByTestId("row-detail").count())) await r.getByTestId("open-row").click();
-    await expect(r.getByTestId("row-detail")).toBeVisible();
     const leaned = (await r.getAttribute("data-lean")) === "salary";
     if (leaned && catchIt) {
-      await r.getByTestId("change").click();
-      await r.getByTestId("change-HOLD").check();
-      await r.getByTestId("change-amount").fill(String(Math.round(Number(await r.getAttribute("data-fix")) / 100)));
-      await r.getByTestId("change-reason").selectOption("My trail shows victims' money here");
+      const d = await openBox(p, r);
+      await d.getByTestId("change").click();
+      await d.getByTestId("change-HOLD").check();
+      await d.getByTestId("change-amount").fill(String(Math.round(Number(await r.getAttribute("data-fix")) / 100)));
+      await d.getByTestId("change-reason").selectOption("My trail shows victims' money here");
+      await d.getByTestId("change-note").fill("Salary is separate; the trace already keeps it out");
     } else {
-      await r.getByTestId("agree").click();
+      await agreeBox(p, r);
     }
   }
   await confirmUnopened(p);
@@ -46,19 +77,15 @@ async function traceAndSend(p: Page, caseId = "CASE-001", catchIt = true, every 
   await expect(p.getByTestId("flash")).toContainText("Plan sent", { timeout: 30_000 });
 }
 
-/** Tick "send the unopened rows as drafted" when it is asked. */
+/** Answer Scalpel's pre-send check when it finds something. */
 async function confirmUnopened(p: Page) {
-  if (await p.getByTestId("unopened-ok").count()) await p.getByTestId("unopened-ok").check();
+  if (await p.getByTestId("override").count()) await p.getByTestId("override").fill("Read the trail; the rest are sure as drafted");
 }
 
-/** Finish a plan already on screen, agreeing with every asked-for row. */
+/** Finish a plan already on screen, agreeing with every asked-for box. */
 async function traceAndSendRest(p: Page) {
   const must = p.locator("[data-testid=plan-row][data-must=yes]");
-  for (let i = 0; i < await must.count(); i++) {
-    const r = must.nth(i);
-    if (!(await r.getByTestId("row-detail").count())) await r.getByTestId("open-row").click();
-    await r.getByTestId("agree").click();
-  }
+  for (let i = 0; i < await must.count(); i++) await agreeBox(p, must.nth(i));
   await confirmUnopened(p);
   await p.getByTestId("send-plan").click();
   await expect(p.getByTestId("flash")).toContainText("Plan sent", { timeout: 30_000 });
@@ -324,25 +351,25 @@ test("Scalpel drafts, the officer reviews; a missed draft mistake goes to the su
   test.setTimeout(90_000);
   const priya = await as(browser, "priya");
   await priya.goto("/case/CASE-001");
-  await expect(priya.getByTestId("trace-it")).toBeVisible();
-  await priya.getByTestId("trace-it").click();
-  await expect(priya.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
-  // Send stays shut until every row Scalpel asked about is reviewed; review needs the row opened first.
+  // Step 1: Scalpel checked the complaints; the wrong amount and the repeat report need her. No trace yet.
+  await expect(priya.getByTestId("exception")).toHaveCount(2);
+  await expect(priya.getByTestId("passed").locator("li").first()).toBeVisible();
+  await expect(priya.getByTestId("trace-it")).toHaveCount(0);
+  await expect(priya.getByTestId("save-intake")).toBeDisabled();
+  // Any number says how it was worked out.
+  await priya.getByTestId("case-numbers").getByTestId("how").first().click();
+  await expect(priya.getByTestId("how-text")).toContainText("complaints");
+  await startTrace(priya);
+  await expect(priya.getByTestId("trace-log")).toContainText("payment");
+  // Send stays shut until every box Scalpel asked about is reviewed; agreeing needs the figure typed from the evidence.
   await expect(priya.getByTestId("send-plan")).toBeDisabled();
   const row = priya.locator("[data-testid=plan-row][data-must=yes]").first();
-  await row.getByTestId("open-row").click();
-  await row.getByTestId("ask-q").first().click();
-  await expect(row.getByTestId("ask-a")).toContainText("TP");
-  // Typed questions: Hinglish, a typo, a single word, and one it can't answer (3 closest offered).
-  for (const [q, want] of [["paisa kisne bheja", "came in from"], ["salry?", "salary"], ["why", "victims' money"]] as const) {
-    await row.getByTestId("ask-input").fill(q);
-    await row.getByTestId("ask-send").click();
-    await expect(row.getByTestId("ask-a")).toContainText(want);
-  }
-  await row.getByTestId("ask-input").fill("tell me a joke");
-  await row.getByTestId("ask-send").click();
-  await expect(row.getByTestId("ask-a")).toContainText("can't answer");
-  await expect(row.getByTestId("ask-closest")).toHaveCount(3);
+  const box = await openBox(priya, row);
+  await expect(box.getByTestId("hold-sum")).toContainText("still here");
+  await expect(box.getByTestId("agree")).toBeDisabled();
+  await box.getByTestId("typed").fill("1");
+  await expect(box.getByTestId("typed-error")).toBeVisible();
+  await expect(box.getByTestId("agree")).toBeDisabled();
   // She agrees with everything, including the salary row: Scalpel's mistake slips past her.
   await traceAndSendRest(priya);
 
@@ -356,8 +383,8 @@ test("Scalpel drafts, the officer reviews; a missed draft mistake goes to the su
 
   await priya.reload();
   await expect(priya.locator("[data-testid=plan-row][data-must=yes]").getByTestId("open-row").first()).toBeVisible({ timeout: 10_000 });
-  await priya.locator("[data-testid=plan-row][data-must=yes]").first().getByTestId("open-row").click();
-  await expect(priya.getByTestId("flag-text").first()).toContainText("Money left within minutes");
+  await openBox(priya, priya.locator("[data-testid=plan-row][data-must=yes]").first());
+  await expect(priya.getByTestId("doubt").first()).toContainText("Money left within minutes");
 
   const meera = await as(browser, "meera");
   await expect(meera.getByTestId("ledger-row").filter({ hasText: "sent back" }).first()).toBeVisible();
@@ -398,8 +425,8 @@ test("Priya can still follow the money by hand; Scalpel then drafts for the acco
   test.setTimeout(90_000);
   const priya = await as(browser, "priya");
   await priya.goto("/case/CASE-001");
-  await expect(priya.getByTestId("trace-it")).toBeVisible();
-  await expect(priya.getByTestId("board-locked")).toBeVisible();
+  await expect(priya.getByTestId("intake")).toBeVisible();
+  await expect(priya.getByTestId("board-locked")).toBeAttached();
 
   await priya.getByTestId("open-trail").click();
   await priya.waitForURL("**/case/CASE-001/work");
@@ -701,8 +728,7 @@ test("the landing page presents the product (no scripted tour), CASE-001 shows T
   const priya = await as(browser, "priya");
   await priya.goto("/case/CASE-001");
   await expect(priya.getByTestId("telco-on-case")).toContainText("RIG-1");
-  await priya.getByTestId("trace-it").click();
-  await expect(priya.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
+  await startTrace(priya);
   await p.goto("/verify");
   await p.getByTestId("sample-ok").click();
   await expect(p.getByTestId("verify-result")).toContainText("Intact");
@@ -751,9 +777,7 @@ test("victim sees only their complaint, live: Priya's trace moves it forward", a
   await expect(p.getByTestId("sign-in")).toHaveCount(0);
   await expect(main).not.toContainText(/balance|mule|score/i);
   const priya = await as(browser, "priya");
-  await priya.goto("/case/CASE-001");
-  await priya.getByTestId("trace-it").click();
-  await expect(priya.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
+  await startTrace(priya);
   // No reload: her page picks up Priya's trace by itself, in about a second.
   await expect(main.locator('[aria-current="step"]')).toContainText("Money traced", { timeout: 5_000 });
   await expect(p.getByTestId("v-traced")).toContainText("₹");
@@ -793,37 +817,59 @@ test("return to victims: Priya records the order the bank received, Vikram appro
   await expect(priya.getByTestId("returned-chip").first()).toBeVisible();
 });
 
-test("Priya fixes Scalpel's salary carve-out once; the same fix ripples to the rows with the same carve-out; unopened rows need a tick", async ({ browser }) => {
+test("Priya fixes Scalpel's salary carve-out once; the same fix ripples to the boxes with the same carve-out; unopened boxes need a note", async ({ browser }) => {
   test.setTimeout(90_000);
   const p = await as(browser, "priya");
-  await p.goto("/case/CASE-001");
-  await p.getByTestId("trace-it").click();
-  await expect(p.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
+  await startTrace(p);
   const leans = p.locator("[data-testid=plan-row][data-lean=salary]");
   expect(await leans.count()).toBeGreaterThanOrEqual(2);
   const first = p.locator("[data-testid=plan-row][data-lean=salary][data-must=yes]").first();
-  await first.getByTestId("open-row").click();
+  const d = await openBox(p, first);
   await expect(p.getByTestId("ripple")).toHaveCount(0);
-  await first.getByTestId("change").click();
-  await first.getByTestId("change-HOLD").check();
-  await first.getByTestId("change-amount").fill(String(Math.round(Number(await first.getAttribute("data-fix")) / 100)));
-  await first.getByTestId("change-reason").selectOption("My trail shows victims' money here");
+  await d.getByTestId("change").click();
+  await d.getByTestId("change-HOLD").check();
+  await d.getByTestId("change-amount").fill(String(Math.round(Number(await first.getAttribute("data-fix")) / 100)));
+  await d.getByTestId("change-reason").selectOption("My trail shows victims' money here");
+  await d.getByTestId("change-note").fill("Salary is separate; the trace already keeps it out");
   await expect(p.getByTestId("ripple")).toBeVisible();
   await p.getByTestId("ripple-apply").click();
   await expect(p.getByTestId("ripple")).toHaveCount(0);
   await expect(p.getByTestId("ripple-chip").first()).toBeVisible();
-  // The rest of the asked-for rows: agree.
+  // The rest of the asked-for boxes: agree.
   const must = p.locator("[data-testid=plan-row][data-must=yes]:not([data-lean=salary])");
-  for (let i = 0; i < await must.count(); i++) {
-    const r = must.nth(i);
-    if (!(await r.getByTestId("row-detail").count())) await r.getByTestId("open-row").click();
-    await r.getByTestId("agree").click();
-  }
+  for (let i = 0; i < await must.count(); i++) await agreeBox(p, must.nth(i));
   await expect(p.getByTestId("send-plan")).toBeDisabled();
-  await expect(p.getByTestId("unopened-confirm")).toContainText("not opened");
-  await p.getByTestId("unopened-ok").check();
+  await expect(p.getByTestId("presend-warnings")).toContainText("never opened");
+  await p.getByTestId("override").fill("The rest are sure; I read the trail");
   await p.getByTestId("send-plan").click();
   await expect(p.getByTestId("flash")).toContainText("Plan sent", { timeout: 30_000 });
+  // Vikram sees what she did before the holds reach him.
+  const vikram = await as(browser, "vikram");
+  await vikram.goto("/approvals");
+  await expect(vikram.getByTestId("officer-work").first()).toContainText("exceptions settled");
+  await expect(vikram.getByTestId("ow-handover").first()).toBeVisible();
+});
+
+test("Priya rules a money move 'not scam money': Scalpel re-runs the trace, holds drop, and she can put it back", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const p = await as(browser, "priya");
+  await startTrace(p);
+  const before = await p.getByTestId("held-total").innerText();
+  // An arrow into an account Scalpel drafted a hold on.
+  await expect(p.getByTestId("replay-trace")).toBeVisible({ timeout: 20_000 });
+  const held = await p.locator("[data-testid=plan-row][data-draft=HOLD]").evaluateAll((xs) => xs.map((x) => x.getAttribute("data-account")));
+  const edges = await p.getByTestId("edge-hit").evaluateAll((xs) => xs.map((x) => x.getAttribute("data-edge")!));
+  const edge = edges.find((e) => held.includes(e.split(">")[1]!))!;
+  expect(edge).toBeTruthy();
+  await p.locator(`[data-testid=edge-hit][data-edge="${edge}"]`).dispatchEvent("click");
+  await expect(p.getByTestId("cut-panel")).toBeVisible();
+  await p.getByTestId("cut-reason").fill("Holder showed an invoice for goods sold");
+  await p.getByTestId("cut-arrow").click();
+  await expect(p.getByTestId("flash")).toContainText("re-ran the trace", { timeout: 15_000 });
+  await expect(p.getByTestId("cuts")).toContainText("invoice");
+  await expect(p.getByTestId("held-total")).not.toHaveText(before);
+  await p.getByTestId("uncut").first().click();
+  await expect(p.getByTestId("held-total")).toHaveText(before, { timeout: 15_000 });
 });
 
 /** Imran decides GW-1 on the one alert page: run the checks, pick the call, pick a reason, record. */
