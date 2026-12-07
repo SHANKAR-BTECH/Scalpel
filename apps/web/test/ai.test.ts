@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { model, W } from "@/lib/server/world";
 import { answersFor, whatIf } from "@/lib/server/ask";
 import { matchAnswer, otherNamed } from "@/components/AskScalpel";
-import { blindSpot, draftOf, lessonsOf, learningView, LEARN_AFTER } from "@/lib/server/coworker";
+import { draftOf, modelOf, learningView } from "@/lib/server/coworker";
 import { alerts } from "@/lib/server/telco";
 import type { Desk } from "@/lib/server/desk";
 
@@ -49,28 +49,22 @@ describe("Ask Scalpel (rule-based)", () => {
   });
 });
 
-describe("Scalpel learns from people's catches", () => {
-  const fake = (salaryCatches: number, policeCatches: number) => ({
-    decisions: Array.from({ length: salaryCatches }, (_, i) => ({ caseId: `CASE-${i}`, draftWrong: true, caught: true, by: "priya", draft: { choice: "NO_HOLD", amount: null }, choice: "HOLD", amount: 1 })),
-    findings: new Map(Array.from({ length: policeCatches }, (_, i) => [`P${i}`, { by: "vikram", caught: ["police"] }])),
+describe("Scalpel's drafts are never wrong on purpose", () => {
+  const fake = (n: number) => ({
+    decisions: Array.from({ length: n }, (_, i) => ({ caseId: `CASE-${i}`, draftWrong: false, caught: false, by: "priya", draft: { choice: "NO_HOLD", amount: null }, choice: "HOLD", amount: 1 })),
+    findings: new Map(),
   }) as unknown as Desk;
-  const spot = [...m.accounts.values()].find((v) => v.traced >= 1000_00 && blindSpot(v));
-  it("counts only people's catches and stops the salary mistake after enough of them", () => {
-    expect(lessonsOf(fake(1, 0)).salary).toBe(1);
-    const same = fake(3, 0) as unknown as { decisions: { caseId: string }[] };
-    same.decisions.forEach((x) => (x.caseId = "CASE-001"));
-    expect(lessonsOf(same as unknown as Desk).salary).toBe(1);
-    expect(learningView(fake(LEARN_AFTER, 1)).lessons.map((l) => l.learned)).toEqual([true, false]);
-    if (spot) {
-      const before = draftOf(spot, W.now, undefined, false), after = draftOf(spot, W.now, undefined, true);
-      expect(before.wrong).toBe(true);
-      expect(before.choice === "NO_HOLD" || before.amount < after.amount).toBe(true);
-      expect(after.choice).toBe("HOLD");
-      expect(after.amount).toBe(spot.suggested);
+  it("a draft is the rules and the trace as they are; the model's view sits alongside", () => {
+    for (const v of [...m.accounts.values()].filter((x) => x.traced >= 1000_00)) {
+      const dr = draftOf(v, W.now);
+      expect(dr.amount).toBe(dr.ai.suggest === "HOLD" ? dr.ai.amount : 0);
+      const mv = modelOf(v, dr.choice === "HOLD");
+      if (mv) expect(mv.reads).toBe(mv.score >= 0.8 ? "mule" : mv.score < 0.2 ? "innocent" : "unsure");
     }
+    expect(learningView(fake(2)).lessons).toEqual([]);
   });
   it("overrule rates are reported per kind of draft", () => {
-    expect(learningView(fake(2, 0)).kinds).toEqual([{ choice: "NO_HOLD", drafts: 2, overruled: 2 }]);
+    expect(learningView(fake(2)).kinds).toEqual([{ choice: "NO_HOLD", drafts: 2, overruled: 2 }]);
   });
 });
 

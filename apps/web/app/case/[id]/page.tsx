@@ -88,13 +88,11 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const ruled = lv ? ruledOutMoney(lv) : 0;
   const outPays = (trail?.leftOut ?? intake?.leftOut ?? []).reduce((t, id) => t + (W.txns.find((x) => x.id === id)?.amount ?? 0), 0);
   // The workflow: take in the evidence, check it, follow the money, review Scalpel's draft, send to Vikram.
-  const taken = d.taken.get(c.id);
-  const isIn = Boolean(taken || intake || trail);
   const paid = c.complaints.reduce((t, k) => t + (txById.get(k.txnId)?.amount ?? 0), 0);
   const sent = done.length > 0;
   const steps: StepView[] = [
-    { id: "step-evidence", title: "Take in evidence", state: isIn ? "done" : "now", hint: isIn ? "Complaints and police requests in" : "Read what arrived, take it in" },
-    { id: "step-check", title: "Check complaints", state: intake || trail ? "done" : isIn ? "now" : "locked", hint: intake || trail ? "Exceptions settled" : isIn ? "Settle what Scalpel flagged" : "Opens when the evidence is in" },
+    { id: "step-evidence", title: "Tickets in", state: "done", hint: `${count(evidencePacket(c.id).rows.length, "tickets")} from the portal, matched by Scalpel` },
+    { id: "step-check", title: "Check mismatches", state: intake || trail ? "done" : "now", hint: intake || trail ? "Settled" : "Settle what doesn't match the bank" },
     { id: "step-trace", title: "Follow the money", state: trail ? "done" : intake ? "now" : "locked", hint: trail ? (trail.source === "scalpel" ? "Traced with Scalpel" : "Traced by hand") : intake ? "With Scalpel, or by hand" : "Opens when the checks are saved" },
     { id: "step-board", title: "Review the holds", state: sent ? "done" : trail ? "now" : "locked", hint: sent ? "Reviewed" : trail ? "Check Scalpel's draft, agree or change" : "Opens after the trace" },
     { id: "step-send", title: "Send to Vikram", state: sent ? "done" : "locked", hint: sent ? "With the supervisor" : "Opens when the boxes you must check are done" },
@@ -119,8 +117,9 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
 
       {u.role === "officer" && <div className="mt-4"><LearningPanel view={learningView(d)} compact /></div>}
       <div className="mt-5"><StepBar steps={steps} /></div>
-      <div className="mt-5"><EvidenceStep caseId={c.id} packet={evidencePacket(c.id)} canDecide={u.role === "officer"} taken={isIn ? (taken ? { by: userById(taken.by)?.name ?? taken.by, at: ago(taken.at, d.now) } : { by: "the officer", at: "" }) : null} /></div>
-      <div className="mt-5"><IntakeStep caseId={c.id} summary={summary} checks={checks} canDecide={u.role === "officer"} payments={c.complaints.length} total={paid} open={isIn}
+      <div className="mt-5"><EvidenceStep caseId={c.id} packet={evidencePacket(c.id)} canDecide={u.role === "officer"} open={!intake && !trail}
+        asks={(d.policeAsks.get(c.id) ?? []).map((x) => ({ what: x.what, to: x.to, by: userById(x.by)?.name ?? x.by, ago: ago(x.at, d.now) }))} /></div>
+      <div className="mt-5"><IntakeStep caseId={c.id} summary={summary} checks={checks} canDecide={u.role === "officer"} payments={c.complaints.length} total={paid} open
         saved={intake ? { by: userById(intake.by)?.name ?? intake.by, answers: intake.answers, leftOut } : trail ? { by: "nobody (the trail was started before the check)", answers: {}, leftOut: 0 } : null} /></div>
 
       {trail ? <div className="mt-5" id="step-trace"><CaseWork caseId={c.id} graph={graph} trail={{ version: trail.version, source: trail.source, by: trail.by }} rows={rows} done={done} canDecide={u.role === "officer"} phone={phoneHelp} stats={stats} cuts={cuts} names={names} /></div>
@@ -159,7 +158,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
 
       <section className="mt-6">
         <aside className="grid items-start gap-3 lg:grid-cols-2">
-          <div className="card p-4" data-testid="phone-panel">
+          <div className="card p-4" id="phone-panel" data-testid="phone-panel">
             <h2 className="text-[var(--phone)]">The phone behind it</h2>
             <p className="mt-1 text-[14px]">{c.calls.length} scam calls reached these victims.</p>
             {(() => {
@@ -269,6 +268,7 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "LEA_DECISION": return `${who} decided a police request: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;
     case "RETURN_CHECK": return `${who} checked a request to bring numbers back into service`;
     case "RETURN_DECISION": return `${who} decided a request to bring numbers back into service: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;
+    case "POLICE_ASK": return `${who} asked ${p.to} for the ${p.what}`;
     case "EVIDENCE_TAKEN": return `${who} took in the evidence: the complaints and the police requests`;
     case "INTAKE_SAVED": return `${who} checked the complaints: ${count(Object.keys((p.answers as object) ?? {}).length, "exceptions")} settled${(p.leftOut as unknown[])?.length ? `, ${count((p.leftOut as unknown[]).length, "payments")} left out` : ""}`;
     case "PLAN_NOTE": return `${who} sent the handover note to Vikram${(p.warnings as unknown[])?.length ? ` (past ${count((p.warnings as unknown[]).length, "warnings")} from Scalpel's check)` : ""}`;

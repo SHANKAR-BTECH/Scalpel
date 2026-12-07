@@ -52,7 +52,7 @@ export function IntakeStep({ caseId, summary, checks, saved, canDecide, payments
   if (saved) {
     return (
       <details className="panel p-4" id="step-check" data-testid="intake-done">
-        <summary className="cursor-pointer text-[14px] font-semibold">Step 2 · Complaints checked: {checks.length} checks, {ex.length} exception{ex.length === 1 ? "" : "s"} settled by {saved.by}{saved.leftOut ? `, ${saved.leftOut} payment${saved.leftOut === 1 ? "" : "s"} left out` : ""}</summary>
+        <summary className="cursor-pointer text-[14px] font-semibold">Step 2 · Mismatches settled: {checks.length} checks, {ex.length} exception{ex.length === 1 ? "" : "s"} settled by {saved.by}{saved.leftOut ? `, ${saved.leftOut} payment${saved.leftOut === 1 ? "" : "s"} left out` : ""}</summary>
         <ul className="mt-3 space-y-1.5 text-[13.5px]">
           {ex.map((k) => <li key={k.id}><b>{k.title}:</b> {LABEL[(saved.answers[k.id]?.choice ?? "bank") as keyof typeof LABEL]}. <span className="muted">&ldquo;{saved.answers[k.id]?.note}&rdquo;</span></li>)}
         </ul>
@@ -62,7 +62,7 @@ export function IntakeStep({ caseId, summary, checks, saved, canDecide, payments
 
   const found = checks.filter((k) => k.kind === "found");
   const work = [
-    `Read ${found.length + checks.filter((k) => k.kind === "repeat").length} complaints and ${checks.filter((k) => k.kind === "police").length} police requests.`,
+    `Read ${found.length + checks.filter((k) => k.kind === "repeat").length} tickets and ${checks.filter((k) => k.kind === "police").length} police requests.`,
     `Looked up ${found.length} payment references in the bank's records: ${found.filter((k) => k.ok).length} found.`,
     `Compared what each victim says they paid with the bank: ${checks.filter((k) => k.kind === "amount" && !k.ok).length} differ.`,
     `Looked for the same payment reported twice: ${checks.filter((k) => k.kind === "repeat").length} found.`,
@@ -71,10 +71,10 @@ export function IntakeStep({ caseId, summary, checks, saved, canDecide, payments
 
   return (
     <section className="card p-5" id="step-check" data-testid="intake">
-      <p className="label">Step 2 of 5 · Check the complaints</p>
+      <p className="label">Step 2 of 5 · Check what doesn&apos;t match</p>
       <h2 className="mt-1">Scalpel checked {checks.length} things. {ex.length ? `${ex.length} need${ex.length === 1 ? "s" : ""} you.` : "Nothing needs you."}</h2>
       <ol className="panel mt-3 max-w-[860px] space-y-1 p-3 text-[13.5px]" data-testid="scalpel-work">
-        <li className="flex items-center gap-1.5 font-semibold"><Bot size={14} aria-hidden />What Scalpel did with the evidence</li>
+        <li className="flex items-center gap-1.5 font-semibold"><Bot size={14} aria-hidden />What Scalpel did with the tickets</li>
         {work.map((x, i) => <li key={x} className="pop-in flex gap-2" style={{ animationDelay: `${i * 180}ms` }}><Check size={14} className="mt-0.5 shrink-0 text-[var(--good)]" aria-hidden />{x}</li>)}
       </ol>
       <ul className="mt-3 max-w-[860px] space-y-0.5 text-[14px]" data-testid="case-summary">{summary.map((x) => <li key={x}>{x}</li>)}</ul>

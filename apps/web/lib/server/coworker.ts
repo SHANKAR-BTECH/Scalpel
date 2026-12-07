@@ -3,9 +3,9 @@
  * much, no hold, or send back), shows the payments behind each draft, and marks the few rows it is least sure of.
  * She reviews those, plus one row picked at random that it was sure of, then sends the plan.
  *
- * It has one known blind spot, written down on Asha's admin page: it reads regular salary credits as a sign of an
- * innocent account. On a high-scoring account with salary coming in, it drafts "don't hold" although the trace puts
- * victims' money there. The evidence it shows makes that visible, so a careful officer catches it.
+ * Nothing is wrong on purpose. The draft comes from the rules, the money trace and the mule-score model (logistic
+ * regression, 17 clues) as they are. Where the model is unsure, or disagrees with the trace or the phone rating, the
+ * row goes to her: those are the model's real weak spots.
  */
 import { createHash } from "node:crypto";
 import { model, holderName, W, type AccountView } from "./world";
@@ -50,6 +50,25 @@ export interface DraftRow {
   proof: number;
   /** The most this account may hold: victims' money here, within what the police asked. */
   cap: number;
+  /** What the mule-score model says about the holder: its score, how sure it is, and the clues that pushed it. */
+  model: ModelView | null;
+}
+
+/** The mule-score model on one account, for the page. `sure`: the score is far from the middle (under 20 or over 80). */
+export interface ModelView { score: number; sure: boolean; reads: "mule" | "innocent" | "unsure"; top: { clue: string; push: number }[]; disagree: string | null }
+
+/** The model's own view of an account, and where it disagrees with the trace (the money is what decides a hold). */
+export function modelOf(v: AccountView, holdDrafted: boolean): ModelView | null {
+  const s = v.a.score;
+  if (!s) return null;
+  const score = s.muleScore;
+  const reads = score >= 0.8 ? "mule" : score < 0.2 ? "innocent" : "unsure";
+  const top = [...(s.why ?? [])].sort((a, b) => Math.abs(b.push) - Math.abs(a.push)).slice(0, 3);
+  const pct = Math.round(score * 100);
+  const disagree = reads === "innocent" && holdDrafted ? `The model reads the holder as likely innocent (${pct}/100), but the trace puts victims' money here.`
+    : reads === "mule" && !holdDrafted && v.traced < 1000_00 ? `The model reads it as a likely mule (${pct}/100), but little of these victims' money is still here.`
+    : null;
+  return { score, sure: reads !== "unsure", reads, top, disagree };
 }
 
 /** The live trace behind a Scalpel trail (her confirmed payments, minus arrows she ruled out). Null for a hand-built trail. */
@@ -60,18 +79,6 @@ export function liveOf(d: Desk, caseId: string): LiveCase | null {
 const txById = new Map(W.txns.map((t) => [t.id, t]));
 const salaryIn = (a: string) => W.txns.filter((t) => t.to === a && t.from === "EXT-EMPLOYER");
 const pensionIn = (a: string) => W.txns.filter((t) => t.to === a && t.from === "EXT-PENSION");
-
-/** The latest salary credit into an account, which Scalpel's blind spot keeps out of a hold. */
-export function latestSalary(a: string) {
-  const s = salaryIn(a).sort((x, y) => y.at - x.at)[0];
-  return s ? { id: s.id, amount: s.amount } : null;
-}
-/** The known blind spot: on a salaried account Scalpel keeps the latest salary credit out of the hold "so the holder
- *  can live". The trace already shares every payment out pro rata between the victims and the holder's own money,
- *  so this counts the salary twice and holds too little. Server only. */
-export function blindSpot(v: AccountView): boolean {
-  return v.suggested > 0 && salaryIn(v.a.id).length > 0 && v.gate.decision !== "ROUTE" && v.gate.decision !== "DENY";
-}
 
 // ---- What Scalpel learns from people ----
 
@@ -101,12 +108,7 @@ export const learned = (n: number) => n >= LEARN_AFTER;
 /** What Scalpel has learned, and how often people overrule each kind of draft, for the pages to show. */
 export function learningView(d: Desk) {
   const L = lessonsOf(d);
-  const lessons = [
-    { id: "salary", title: "Salary credits don't decide whose money it is", caught: L.salary, learned: learned(L.salary),
-      now: learned(L.salary) ? "Now I go by the trace on salaried accounts, and flag them for a look." : `I still keep the latest salary out of a hold, and pass a money trail that starts at an employer. ${LEARN_AFTER - L.salary} more catch${LEARN_AFTER - L.salary === 1 ? "" : "es"} and I stop.` },
-    { id: "police", title: "A signed police request can still break the state's court rule", caught: L.police, learned: learned(L.police),
-      now: learned(L.police) ? "Now I check the state court rule, not just the signature." : `I still pass a signed request. ${LEARN_AFTER - L.police} more catch${LEARN_AFTER - L.police === 1 ? "" : "es"} and I stop.` },
-  ];
+  const lessons: { id: string; title: string; caught: number; learned: boolean; now: string }[] = [];
   const drafted = d.decisions.filter((x) => x.draft && !x.by.startsWith("system"));
   const kinds = (["HOLD", "NO_HOLD", "SEND_BACK"] as Choice[]).map((c) => {
     const mine = drafted.filter((x) => x.draft!.choice === c);
@@ -115,19 +117,10 @@ export function learningView(d: Desk) {
   return { lessons, kinds };
 }
 
-/** What Scalpel drafts for one account. `learnedSalary`: people have caught the salary blind spot often enough. */
-export function draftOf(v: AccountView, now: number, band?: string, learnedSalary = false) {
+/** What Scalpel drafts for one account: the rules, then the trace, with the mule-score model's view alongside. */
+export function draftOf(v: AccountView, now: number, band?: string) {
   const ai = aiView(v, now, band);
-  if (blindSpot(v) && learnedSalary) {
-    return { ai, choice: ai.suggest, amount: ai.suggest === "HOLD" ? ai.amount : 0, headline: `Salary comes in here too. The trace already keeps the holder's own money out, so I no longer take the salary off again: people caught me on it. Draft: hold the victims' money, ${inr(ai.amount)}.`, wrong: false, learnt: true, carve: null };
-  }
-  if (blindSpot(v) && ai.suggest === "HOLD") {
-    const sal = latestSalary(v.a.id)!;
-    const left = Math.max(0, ai.amount - sal.amount);
-    if (left < 1000_00) return { ai, choice: "NO_HOLD" as Choice, amount: 0, headline: `Salary comes in here (latest ${inr(sal.amount)}, ${sal.id}). Kept out of a hold, the victims' money left is too small to hold. Draft: don't hold, keep watching.`, wrong: true, learnt: false, carve: sal };
-    return { ai, choice: "HOLD" as Choice, amount: left, headline: `Hold ${inr(left)}: the victims' money here, less the latest salary (${inr(sal.amount)}, ${sal.id}) so the holder can live.`, wrong: true, learnt: false, carve: sal };
-  }
-  return { ai, choice: ai.suggest, amount: ai.suggest === "HOLD" ? ai.amount : 0, headline: ai.headline, wrong: false, learnt: false, carve: null };
+  return { ai, choice: ai.suggest, amount: ai.suggest === "HOLD" ? ai.amount : 0, headline: ai.headline };
 }
 
 function shareOf(caseId: string) {
@@ -190,24 +183,23 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
     .sort((a, b) => (a.hop ?? 9) - (b.hop ?? 9) || b.traced - a.traced);
   const rows: DraftRow[] = accts.map((v) => {
     const band = d.fri.get(v.phone?.msisdn ?? "")?.band;
-    const dr = draftOf(v, d.now, band, learned(L.salary));
+    const dr = draftOf(v, d.now, band);
     const ai = dr.ai;
     const score = v.a.score?.muleScore ?? null;
+    const mv = modelOf(v, dr.choice === "HOLD");
     const asked = "amount" in v.asked ? inr(v.asked.amount) : "the whole account";
     const ev = evidenceFor(v, caseId, lv?.tr.flows);
     const back = d.returned.get(v.a.id);
     const swap = ai.clash?.includes("SIM was swapped") ?? false;
     const flag = back?.signoff ? `Sent back by ${returnedBy(back.signoff.by)}: "${back.signoff.note}"`
-      : dr.wrong ? `Salary comes in here. I kept the latest salary (${inr(dr.carve!.amount)}, ${dr.carve!.id}) out of the hold.`
-      : dr.learnt ? `I changed how I read salary after ${L.salary} catches by people. Check that the trace backs this hold.`
+      : mv?.disagree ? `${mv.disagree} Check the payments and the holder's story.`
       : dr.choice === "HOLD" && magistrateState(v, d.now).late ? "The police haven't shown the magistrate was told within 24 hours. Vikram's brief will flag it; ask the police for proof."
       : score !== null && score >= 0.2 && score < 0.8 ? `The mule-score model is unsure (${Math.round(score * 100)}/100). Check the payments.`
       : swap ? "The SIM was swapped just before the money arrived. The real owner may have lost control of this account."
       : null;
     const age = d.now - v.a.openedAt;
-    const sure = dr.wrong ? Math.min(ai.confidence, 0.7) : ai.confidence;
+    const sure = ai.confidence;
     const unsure = [
-      ...(dr.carve ? [`whether keeping the latest salary (${inr(dr.carve.amount)}) out is right: the trace may already keep the holder's own money out`] : []),
       ...(ai.clash ? [ai.clash] : []),
       ...(score !== null && score >= 0.2 && score < 0.8 && !ai.clash ? [`who the holder is: the mule-score model is unsure (${Math.round(score * 100)}/100)`] : []),
       ...(magistrateState(v, d.now).late ? ["whether the magistrate was told within 24 hours"] : []),
@@ -216,23 +208,19 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
       account: v.a.id, name: holderName(v.a), hop: v.hop,
       sub: `${TYPE[v.a.type] ?? v.a.type}, ${v.a.holder.city}, opened ${age > YEAR ? `${Math.floor(age / YEAR)} yr ago` : `${Math.max(1, Math.round(age / 86_400_000))} days ago`}`,
       // "Strong" comes from the same verdict as the sentence: sure, unflagged, and not leaning on the salary carve-out.
-      choice: dr.choice, amount: dr.amount, strong: flag === null && !dr.wrong && !ai.clash && ai.confidence >= 0.85,
+      choice: dr.choice, amount: dr.amount, strong: flag === null && !ai.clash && ai.confidence >= 0.85,
       headline: dr.headline, why: ai.clues ?? [], clash: ai.clash, rules: magistrateState(v, d.now).late ? ["No proof yet that the magistrate was told within 24 hours of the seizure.", ...ai.rules] : ai.rules, network: (ai.network ?? []).map((x) => x.label),
       sure, unsure,
-      flag, lean: dr.wrong ? "salary" : null, fix: dr.ai.suggest === "HOLD" ? dr.ai.amount : 0, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
+      flag, lean: null, fix: dr.ai.suggest === "HOLD" ? dr.ai.amount : 0, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
       evidence: ev,
       returned: back?.signoff ? { by: returnedBy(back.signoff.by), note: back.signoff.note } : null,
-      lane: "none", why1: oneLine(dr.choice, dr.amount, v, ai.clues ?? [], dr.carve), doubt: flag ?? (unsure[0] ? `I'm unsure of ${unsure[0]}.` : null),
-      sum: sumOf(v, lv, vs), proof: Math.floor(v.traced / 100) * 100, cap: ai.amount,
+      lane: "none", why1: oneLine(dr.choice, dr.amount, v, ai.clues ?? [], null), doubt: flag ?? (unsure[0] ? `I'm unsure of ${unsure[0]}.` : null),
+      sum: sumOf(v, lv, vs), proof: Math.floor(v.traced / 100) * 100, cap: ai.amount, model: mv,
     };
   });
-  // Scalpel doesn't know its carve-out is wrong: it asks for her eye only on the biggest one (it moves the most
-  // money) and is sure of the rest. Her correction there is what can ripple to the others.
-  const leans = rows.filter((r) => r.lean === "salary").sort((a, b) => b.fix - a.fix);
-  for (const r of leans.slice(1)) if (r.flag?.startsWith("Salary comes in here")) r.flag = null;
-  // At most three flagged rows (sent back first, then the carve-out, then the rest), plus one sure row at random.
-  const order = (r: DraftRow) => (r.returned ? 0 : r.lean ? 1 : 2);
-  rows.filter((r) => r.flag).sort((a, b) => order(a) - order(b)).forEach((r, i) => { if (i < 3 || r.returned) r.must = true; else r.flag = null; });
+  // At most four flagged rows (sent back first, then the most money at stake), plus one sure row at random.
+  const order = (r: DraftRow) => (r.returned ? 0 : 1);
+  rows.filter((r) => r.flag).sort((a, b) => order(a) - order(b) || b.amount - a.amount || b.traced - a.traced).forEach((r, i) => { if (i < 4 || r.returned) r.must = true; else r.flag = null; });
   const sure = rows.filter((r) => !r.must).sort((a, b) => a.account.localeCompare(b.account));
   if (sure.length) {
     // The random pick stays put when she rules an arrow out (the trail's version changes, the case doesn't).
@@ -253,17 +241,12 @@ export interface BriefCheck { key: BriefKey; title: string; pass: boolean; says:
 /** The record's view, as recordView() works it out (passed in to keep this file free of desk imports). */
 export interface BriefRecord { pathOk: boolean; firstFrom: string; within: boolean; traced: number; hold: number; carve: boolean; income: string | null; usable: boolean; failed: string[]; signed: boolean; magistrate: boolean; magistrateDue: number; magistrateLate: boolean }
 
-/** What Scalpel passes or flags. Its two known blind spots (written on Asha's page): it reads a salary credit as an
- *  ordinary transfer, and on a police request it checks the signature, not the state's court rule. Server only. */
-function aiPass(k: BriefKey, r: BriefRecord, L: Lessons): boolean {
-  if (k === "path") return r.pathOk || (!learned(L.salary) && r.firstFrom === "EXT-EMPLOYER");
-  if (k === "amount") return r.within;
-  if (k === "income") return !r.carve;
-  // Its blind spot: a signed request passes, whatever the state court says (until people have caught it enough).
-  // It does check the magistrate (as /legal says).
-  return (r.usable || (!learned(L.police) && r.signed)) && !r.magistrateLate;
+/** What Scalpel passes or flags on a hold: the record's own checks, nothing wrong on purpose. Server only. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+function aiPass(k: BriefKey, r: BriefRecord, _L?: Lessons): boolean {
+  return truth(k, r);
 }
-const truth = (k: BriefKey, r: BriefRecord) => (k === "path" ? r.pathOk : k === "amount" ? r.within : k === "income" ? !r.carve : r.usable);
+const truth = (k: BriefKey, r: BriefRecord) => (k === "path" ? r.pathOk : k === "amount" ? r.within : k === "income" ? !r.carve : r.usable && !r.magistrateLate);
 /** Checks where Scalpel's pass/flag is wrong on this hold. Server only: never sent to the page. */
 export const aiWrong = (r: BriefRecord, L: Lessons): BriefKey[] => BRIEF_KEYS.filter((k) => aiPass(k, r, L) !== truth(k, r));
 

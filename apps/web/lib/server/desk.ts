@@ -27,7 +27,7 @@ import { REVIEW_CHECKS, SEND_BACK_CODES, holdReview } from "./review";
 import { cleanFindings, findsProblem, recordView, recordProblem, trapOrder, TRAPS, type Findings, type Trap } from "./findings";
 import { sisters, protectedReason, shopAbuse, shopDocCount, blast } from "./telcogroup";
 import { caseProof, pickAnswer, MATCH } from "./proof";
-import { draftPlan, AGREE_REASONS, blindSpot as draftWrong, vikramBrief, aiWrong, BRIEF_KEYS, lessonsOf, learned, type BriefKey } from "./coworker";
+import { draftPlan, AGREE_REASONS, vikramBrief, aiWrong, BRIEF_KEYS, lessonsOf, type BriefKey } from "./coworker";
 import { norm as tnorm, T } from "./telcodata";
 import { returnSplit, ORDER_KINDS, POLICE_RESTORE_BELOW, type OrderKind, type SplitLine } from "./closing";
 const REVIEW_LABEL: Record<string, string> = { path: "money path", amount: "amount", police: "police request", impact: "holder impact" };
@@ -153,8 +153,10 @@ export interface Desk {
   closed: Map<string, CaseClosed>;
   /** Priya's intake of each case: her answers to the exceptions, and the payments she left out. */
   intakes: Map<string, Intake>;
-  /** Cases whose evidence (complaints + police requests) she has taken in: the first step on a case. */
+  /** Cases whose evidence (complaints + police requests) she has taken in (older records only: tickets now arrive on their own). */
   taken: Map<string, { by: string; at: number }>;
+  /** What she asked the police for on each case (the FIR copy, a court hold order). */
+  policeAsks: Map<string, { what: string; to: string; by: string; at: number }[]>;
   /** Her handover note to Vikram, per case (latest wins). */
   handovers: Map<string, { text: string; by: string; at: number; warnings: string[] }>;
 }
@@ -165,6 +167,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const proposals = new Map<string, Proposal>();
   const intakes = new Map<string, Intake>();
   const taken = new Map<string, { by: string; at: number }>();
+  const policeAsks = new Map<string, { what: string; to: string; by: string; at: number }[]>();
   const handovers = new Map<string, { text: string; by: string; at: number; warnings: string[] }>();
   const findings = new Map<string, LockedFindings>();
   let seedRotation: number | null = null;
@@ -302,6 +305,9 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         trails.set(p.caseId, { caseId: p.caseId, version: p.version, hash: p.hash, pins: p.pins, holds: p.holds ?? {}, note: p.note ?? "", by: e.actor, at: e.at, reached: Array.isArray(p.reached) ? p.reached : reachedOf(p.pins), source: p.source === "scalpel" ? "scalpel" : "hand",
           leftOut: Array.isArray(p.leftOut) ? p.leftOut : [], cuts: Array.isArray(p.cuts) ? p.cuts : [] });
         break;
+      case "POLICE_ASK":
+        policeAsks.set(p.caseId, [...(policeAsks.get(p.caseId) ?? []), { what: String(p.what), to: String(p.to), by: e.actor, at: e.at }]);
+        break;
       case "EVIDENCE_TAKEN":
         taken.set(p.caseId, { by: e.actor, at: e.at });
         break;
@@ -359,7 +365,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const linkOf = new Map(links.filter((l) => l.ok).map((l) => [l.alert, l] as const));
   const trailOfAccount = new Map<string, SavedTrail>();
   for (const t of trails.values()) for (const a of t.reached) if (!trailOfAccount.has(a)) trailOfAccount.set(a, t);
-  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed, intakes, taken, handovers };
+  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed, intakes, taken, policeAsks, handovers };
 }
 
 /** Read once per page render: the header and the page share it instead of each asking the database. */
@@ -656,18 +662,22 @@ export async function decideAccount(u: User, account: string, choice: Choice, re
   return { message: pid ? `Sent to the supervisor: hold ${inr(hold)} on ${who}.` : needsSignoff ? `Recorded. You overruled a confident AI, so the supervisor will check it.` : `Recorded: ${CHOICE_LABEL[choice].toLowerCase()} for ${who}.` };
 }
 
-/** Step 1: she takes in the evidence that arrived (complaints from the 1930 helpline and the cyber crime portal, and
- *  the police hold requests). Scalpel then runs its routine checks on it; the exceptions wait for her in step 2. */
-export async function takeInEvidence(u: User, caseId: string): Promise<ActionResult> {
+/** She asks the police who sent the hold requests for more: the FIR copy, or a court hold order. Recorded on the
+ *  case; the police reply outside Scalpel. */
+export async function askPolice(u: User, caseId: string, what: string): Promise<ActionResult> {
   must(u.role === "officer", "Only the fraud officer works a case.");
   const c = model().cases.find((x) => x.id === caseId);
   must(c, "Unknown case.");
+  const label = what === "fir" ? "FIR copy" : what === "order" ? "court hold order" : "";
+  must(label, "Pick what to ask for.");
+  const req = c.accounts.map((a) => model().accounts.get(a)!).find((v) => c.complaints.some((k) => W.txns.find((t) => t.id === k.txnId)?.to === v.a.id));
+  must(req, "No police request on this case to reply to.");
+  const to = `${req.request.issuer.rank ?? ""} ${req.request.issuer.name}, ${req.request.issuer.station}`.trim();
   const s = await store();
   const now = await demoNow(s);
-  await s.append([{ at: now, actor: u.id, type: "EVIDENCE_TAKEN", caseId, payload: { caseId } }],
-    (ch) => { const d = fold(ch, now); must(!d.taken.has(caseId) && !d.intakes.has(caseId) && !d.trails.has(caseId), "The evidence on this case is already taken in."); });
-  const ex = intakeChecks(caseId).filter((k) => !k.ok && k.choices.length).length;
-  return { message: `Evidence taken in. Scalpel checked it against the bank's records: ${ex ? `${ex} thing${ex === 1 ? "" : "s"} need${ex === 1 ? "s" : ""} you` : "nothing needs you"}.` };
+  await s.append([{ at: now, actor: u.id, type: "POLICE_ASK", caseId, payload: { caseId, what: label, to } }],
+    (ch) => must(!(fold(ch, now).policeAsks.get(caseId) ?? []).some((x) => x.what === label), `You already asked for the ${label}.`));
+  return { message: `Asked ${to} for the ${label}. It is on the case record.` };
 }
 
 /** She types a payment reference from a new complaint or a police letter; Scalpel looks it up in the bank's records.
@@ -828,13 +838,10 @@ export async function sendPlan(u: User, caseId: string, raw: PlanAnswer[], extra
     const note = verdict === "agree" ? [`Agreed with Scalpel's draft${r.must ? " after checking the evidence" : ""}`, ...points].join(" · ") : "Sent as Scalpel drafted (not opened)";
     return { r, verdict, choice: r.choice, amount: r.choice === "HOLD" ? r.amount : null, reason, note };
   });
-  let holds = 0, caught = 0;
-  const salaryLearnt = learned(lessonsOf(d).salary);
+  let holds = 0;
   for (const x of plan) {
-    const wrong = draftWrong(m.accounts.get(x.r.account)!) && x.r.lean === "salary" && !salaryLearnt;
-    // Caught: she held more than the carve-out left (back towards the trace's figure).
-    const fixed = wrong && x.choice === "HOLD" && (x.amount ?? 0) > (x.r.choice === "HOLD" ? x.r.amount : 0);
-    if (fixed) caught++;
+    // Nothing in Scalpel's draft is wrong on purpose, so there is no planted mistake to catch.
+    const wrong = false, fixed = false;
     await decideAccount(u, x.r.account, x.choice, x.reason, x.note, x.amount, { choice: x.r.choice, amount: x.r.choice === "HOLD" ? x.r.amount : null },
       { draft: { choice: x.r.choice, amount: x.r.choice === "HOLD" ? x.r.amount : null }, reviewed: x.verdict || "unopened", flagged: x.r.flag !== null, spot: x.r.spot, draftWrong: wrong, caught: fixed }, true);
     if (x.choice === "HOLD") holds++;
@@ -847,7 +854,7 @@ export async function sendPlan(u: User, caseId: string, raw: PlanAnswer[], extra
   if (holds || signoffs) await s.notify([{ at: await demoNow(s), to: "vikram", link: "/approvals",
     text: `${u.name} sent the plan for ${caseId}: ${[holds && `${holds} hold${holds === 1 ? "" : "s"} to approve`, signoffs && `${signoffs} call${signoffs === 1 ? "" : "s"} to sign off`].filter(Boolean).join(" and ")}.` }]);
   // One plan is one catch, however many rows it fixed (the learning panel counts it the same way).
-  return { message: `Plan sent: ${plan.length} account${plan.length === 1 ? "" : "s"} decided, ${holds} hold${holds === 1 ? "" : "s"} with Vikram.${caught ? ` You caught Scalpel's salary mistake${caught > 1 ? ` (fixed on ${caught} rows)` : ""}.` : ""}` };
+  return { message: `Plan sent: ${plan.length} account${plan.length === 1 ? "" : "s"} decided, ${holds} hold${holds === 1 ? "" : "s"} with Vikram.` };
 }
 
 export async function signoff(u: User, did: string, approved: boolean, note: string): Promise<ActionResult> {

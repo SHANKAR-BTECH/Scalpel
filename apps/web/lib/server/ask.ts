@@ -74,8 +74,7 @@ export function answersFor(v: AccountView, caseId: string, d: { choice: Choice; 
   const mag = magistrateState(v, now);
   // Vikram's brief passes a signed request whatever the state rule says, until people have caught it enough. Ask
   // speaks with the same voice there, but says what it doesn't check.
-  const policeBlind = Boolean(ctx.brief && ctx.lessons && ctx.lessons.police < ctx.lessons.after) && v.request.signed && !mag.late
-    && blocking(v.gate.checks).length > 0;
+  const policeBlind = false;
   const failed = blocking(v.gate.checks);
   if (mag.late) failed.unshift(mag.told ? "The magistrate was told more than 24 hours after the seizure (s.106(3) BNSS)." : `No proof the magistrate was told within 24 hours (due by ${when(mag.due)}, s.106(3) BNSS). Ask the police for it before the hold is approved.`);
   const r = v.request;
@@ -115,7 +114,7 @@ export function answersFor(v: AccountView, caseId: string, d: { choice: Choice; 
       : "This account has no mule score: the model only scores accounts on a money trail." },
     { id: "mind", q: "What would change your mind?", keys: ["change", "mind", "flip", "if", "unsure", "doubt", "wrong"], a: changeMind(v, d.choice, ctx.carve) },
     { id: "track", q: "Where have you been wrong before?", keys: ["wrong", "mistake", "mistakes", "learn", "learned", "learnt", "caught", "last", "before", "blind", "trust", "reliable"], a:
-      `I have two known blind spots, listed on the admin page. I let salary credits decide (I draft no hold on a salaried account, and I pass a money trail that starts with an employer credit), and on a police request I check the signature and the magistrate, not each state's court rule.${ctx.lessons ? ` People have caught the first ${ctx.lessons.salary} time${ctx.lessons.salary === 1 ? "" : "s"} and the second ${ctx.lessons.police} time${ctx.lessons.police === 1 ? "" : "s"}; after ${ctx.lessons.after} catches I stop making that mistake.` : ""} Anything else I get wrong only people can catch, so open the payments before you agree.` },
+      `Nothing in my drafts is wrong on purpose. My weak spot is the mule-score model: it is a logistic regression on 17 clues, and on accounts with ordinary history it lands in the middle (40 to 70 out of 100), where it is often unsure. The money trace decides the hold, not the score. Where the score is unsure, or disagrees with the trace or the phone's risk rating, I send the box to a person. Open the payments before you agree.` },
     { id: "path", q: "Where did the money come from?", keys: ["where", "from", "came", "path", "trail", "trace", "source", "hop", "victim", "victims"], a: victims.length
       ? `${victims.length} victim${victims.length === 1 ? "" : "s"} of this case have money here: ${victims.slice(0, 4).map(([k, p]) => `${m.victimById.get(k)?.name ?? k} ${inr(p)}`).join(", ")}${victims.length > 4 ? ", and others" : ""}. ${v.hop === 1 ? "They paid this account directly." : `It is ${v.hop} steps from the victims' own payments.`} The biggest payments in: ${ins.slice(0, 3).map((x) => `${x.id} from ${x.from} (${inr(x.victims)} of it victims' money)`).join(", ") || "none"}.`
       : "No victim of this case has money traced here." },
