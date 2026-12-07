@@ -201,6 +201,12 @@ export async function sendPlanAction(_: Result | null, f: FormData) {
   try { extra = JSON.parse(str(f, "extra") || "{}"); } catch { extra = {}; }
   return run(async () => D.sendPlan(await me(), str(f, "case"), Array.isArray(rows) ? rows : [], extra && typeof extra === "object" ? extra : {}));
 }
+export async function takeInEvidenceAction(_: Result | null, f: FormData) {
+  return run(async () => D.takeInEvidence(await me(), str(f, "case")));
+}
+export async function lookupRefAction(_: Result | null, f: FormData) {
+  return run(async () => D.lookupPaymentRef(await me(), str(f, "case"), str(f, "ref")));
+}
 export async function saveIntakeAction(_: Result | null, f: FormData) {
   let answers: Record<string, { choice?: string; note?: string }> = {};
   try { answers = JSON.parse(str(f, "answers") || "{}"); } catch { answers = {}; }

@@ -48,7 +48,7 @@ export function caseComplaints(c: CaseView): Complaint[] {
 export type CheckChoice = "bank" | "leave" | "keep";
 export interface IntakeCheck {
   id: string; kind: "amount" | "repeat" | "found" | "police"; ok: boolean; complaint?: string; victim?: string;
-  title: string; said?: string; bank?: string; detail: string; choices: CheckChoice[]; txn?: string;
+  title: string; said?: string; bank?: string; detail: string; choices: CheckChoice[]; txn?: string; amount?: number;
 }
 export const CHOICE_LABEL: Record<CheckChoice, string> = { bank: "Use the bank's figure", leave: "Leave it out", keep: "Keep both" };
 
@@ -64,7 +64,7 @@ export function intakeChecks(caseId: string): IntakeCheck[] {
     const to = m.accounts.get(t.to);
     if (k.repeatOf) {
       const first = ks.find((x) => x.id === k.repeatOf)!;
-      out.push({ id: `repeat:${k.id}`, kind: "repeat", ok: false, complaint: k.id, victim: v.name, txn: t.id,
+      out.push({ id: `repeat:${k.id}`, kind: "repeat", ok: false, complaint: k.id, victim: v.name, txn: t.id, amount: t.amount,
         title: `${v.name} reported the same payment twice`,
         said: `${k.channel}, ${day(k.reportedAt)}: ${inr(k.reportedAmount)} (${t.id})`, bank: `${first.channel}, ${day(first.reportedAt)}: the same payment ${t.id}`,
         detail: "Counting it twice would overstate what was lost. The money trace is the same either way.", choices: ["leave", "keep"] });
@@ -74,7 +74,7 @@ export function intakeChecks(caseId: string): IntakeCheck[] {
     out.push({ id: `found:${k.id}`, kind: "found", ok: Boolean(to), complaint: k.id, victim: v.name, txn: t.id,
       title: `${v.name}: payment found in our records`, said: `"${k.story}"`, bank: bankSays, detail: `Reported ${day(k.reportedAt)} on the ${k.channel}.`, choices: [] });
     const same = k.reportedAmount === t.amount;
-    out.push({ id: `amount:${k.id}`, kind: "amount", ok: same, complaint: k.id, victim: v.name, txn: t.id,
+    out.push({ id: `amount:${k.id}`, kind: "amount", ok: same, complaint: k.id, victim: v.name, txn: t.id, amount: t.amount,
       title: same ? `${v.name}: amount matches` : `${v.name}: the amount doesn't match`,
       said: `Victim says ${inr(k.reportedAmount)}`, bank: `Bank shows ${inr(t.amount)}`,
       detail: same ? "Same figure in the complaint and in the bank's record." : "The trace follows the bank's record. Leaving the complaint out drops this victim's money from the trace.",
@@ -200,4 +200,27 @@ export function liveAccount(trails: Map<string, TrailLike>, caseId: string, acco
 export function ruledOutMoney(lv: LiveCase): number {
   const vs = new Set(Object.values(lv.view.complaints.map((k) => k.victim)));
   return lv.tr.exits.filter((x) => x.cleared).reduce((s, x) => s + Object.entries(x.taint).reduce((t, [v, p]) => t + (vs.has(v) ? p : 0), 0), 0);
+}
+
+// ---- the evidence as it arrives, before she takes it in ----
+
+export interface PacketRow { victim: string; channel: string; ack: string; at: number; said: number; ref: string }
+export interface PacketRequest { holder: string; issuer: string; station: string; ref: string; at: number }
+export interface Packet { rows: PacketRow[]; requests: PacketRequest[] }
+
+/** What landed on the desk for a case: each complaint (where it was reported, its acknowledgement number, what the
+ *  victim says they paid and the payment reference they gave) and each police hold request. */
+export function evidencePacket(caseId: string): Packet {
+  const m = model();
+  const c = m.cases.find((x) => x.id === caseId);
+  if (!c) return { rows: [], requests: [] };
+  const rows = caseComplaints(c).map((k) => ({ victim: m.victimById.get(k.victim)?.name ?? k.victim, channel: k.channel, ack: k.ack, at: k.reportedAt, said: k.reportedAmount, ref: k.txnId }))
+    .sort((a, b) => a.at - b.at);
+  const requests: PacketRequest[] = [];
+  for (const a of c.accounts) {
+    if (!c.complaints.some((k) => W.txns.find((t) => t.id === k.txnId)?.to === a)) continue;
+    const v = m.accounts.get(a)!;
+    requests.push({ holder: holderName(v.a), issuer: `${v.request.issuer.rank ?? ""} ${v.request.issuer.name}`.trim(), station: v.request.issuer.station, ref: v.request.id, at: v.request.receivedAt });
+  }
+  return { rows, requests };
 }
