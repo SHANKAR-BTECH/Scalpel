@@ -10,10 +10,12 @@ import { TrailGraph } from "@/components/TrailGraph";
 import { ActForm } from "@/components/ActForm";
 import { CaseWork, type DoneItem, type PhoneHelp, type LiveStats, type CutView } from "@/components/CaseWork";
 import { IntakeStep } from "@/components/IntakeStep";
+import { EvidenceStep, LookupRef } from "@/components/EvidenceStep";
+import { StepBar, type StepView } from "@/components/StepBar";
 import { How } from "@/components/How";
-import { intakeChecks, endName, ruledOutMoney } from "@/lib/server/live";
+import { intakeChecks, endName, ruledOutMoney, evidencePacket } from "@/lib/server/live";
 import { draftPlan, liveOf } from "@/lib/server/coworker";
-import { askTelcoAction } from "@/app/actions";
+import { askTelcoAction, runTraceAction } from "@/app/actions";
 import { ago, inr, when, count, plainRefusal } from "@/lib/format";
 import { userById } from "@/lib/users";
 import { LearningPanel } from "@/components/LearningPanel";
@@ -85,6 +87,18 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   // Money the officer took out of the trace: ruled "not scam money", or a complaint she left out at the check.
   const ruled = lv ? ruledOutMoney(lv) : 0;
   const outPays = (trail?.leftOut ?? intake?.leftOut ?? []).reduce((t, id) => t + (W.txns.find((x) => x.id === id)?.amount ?? 0), 0);
+  // The workflow: take in the evidence, check it, follow the money, review Scalpel's draft, send to Vikram.
+  const taken = d.taken.get(c.id);
+  const isIn = Boolean(taken || intake || trail);
+  const paid = c.complaints.reduce((t, k) => t + (txById.get(k.txnId)?.amount ?? 0), 0);
+  const sent = done.length > 0;
+  const steps: StepView[] = [
+    { id: "step-evidence", title: "Take in evidence", state: isIn ? "done" : "now", hint: isIn ? "Complaints and police requests in" : "Read what arrived, take it in" },
+    { id: "step-check", title: "Check complaints", state: intake || trail ? "done" : isIn ? "now" : "locked", hint: intake || trail ? "Exceptions settled" : isIn ? "Settle what Scalpel flagged" : "Opens when the evidence is in" },
+    { id: "step-trace", title: "Follow the money", state: trail ? "done" : intake ? "now" : "locked", hint: trail ? (trail.source === "scalpel" ? "Traced with Scalpel" : "Traced by hand") : intake ? "With Scalpel, or by hand" : "Opens when the checks are saved" },
+    { id: "step-board", title: "Review the holds", state: sent ? "done" : trail ? "now" : "locked", hint: sent ? "Reviewed" : trail ? "Check Scalpel's draft, agree or change" : "Opens after the trace" },
+    { id: "step-send", title: "Send to Vikram", state: sent ? "done" : "locked", hint: sent ? "With the supervisor" : "Opens when the boxes you must check are done" },
+  ];
   const stats: LiveStats | null = lv ? { ...lv.stats, leftOut: trail?.leftOut.length ?? 0, movedOut: lv.view.movedOut, catchable: lv.view.catchable } : null;
   return (
     <div>
@@ -104,19 +118,44 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
       </div>
 
       {u.role === "officer" && <div className="mt-4"><LearningPanel view={learningView(d)} compact /></div>}
-      <div className="mt-5"><IntakeStep caseId={c.id} summary={summary} checks={checks} started={Boolean(trail)} canDecide={u.role === "officer"} payments={c.complaints.length - leftOut}
-        saved={intake ? { by: userById(intake.by)?.name ?? intake.by, answers: intake.answers, leftOut } : null} /></div>
-      {trail && <div className="mt-5"><CaseWork caseId={c.id} graph={graph} trail={{ version: trail.version, source: trail.source, by: trail.by }} rows={rows} done={done} canDecide={u.role === "officer"} phone={phoneHelp} stats={stats} cuts={cuts} names={names} /></div>}
+      <div className="mt-5"><StepBar steps={steps} /></div>
+      <div className="mt-5"><EvidenceStep caseId={c.id} packet={evidencePacket(c.id)} canDecide={u.role === "officer"} taken={isIn ? (taken ? { by: userById(taken.by)?.name ?? taken.by, at: ago(taken.at, d.now) } : { by: "the officer", at: "" }) : null} /></div>
+      <div className="mt-5"><IntakeStep caseId={c.id} summary={summary} checks={checks} canDecide={u.role === "officer"} payments={c.complaints.length} total={paid} open={isIn}
+        saved={intake ? { by: userById(intake.by)?.name ?? intake.by, answers: intake.answers, leftOut } : trail ? { by: "nobody (the trail was started before the check)", answers: {}, leftOut: 0 } : null} /></div>
 
-      <section className="panel mt-5 p-3" data-testid="trail-card">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="min-w-0 flex-1 text-[13px] muted">{trail
-            ? <>Trail version {trail.version}, {trail.source === "scalpel" ? "traced by Scalpel" : "built by hand"} for {userById(trail.by)?.name ?? trail.by} {ago(trail.at, d.now)}: {reach.size} of this case&apos;s accounts still hold victims&apos; money.</>
-            : <>Prefer to follow the money yourself? The hand workbench lets you pin each payment.</>}</p>
-          {!trail && <p className="sr-only" data-testid="board-locked">The board opens after the trace.</p>}
-          <Link href={`/case/${c.id}/work`} className="btn btn-sm btn-ghost" data-testid="open-trail">Check the trail by hand</Link>
-        </div>
-      </section>
+      {trail ? <div className="mt-5" id="step-trace"><CaseWork caseId={c.id} graph={graph} trail={{ version: trail.version, source: trail.source, by: trail.by }} rows={rows} done={done} canDecide={u.role === "officer"} phone={phoneHelp} stats={stats} cuts={cuts} names={names} /></div>
+        : (
+          <section className={`card mt-5 p-5 ${intake ? "" : "opacity-80"}`} id="step-trace" data-testid="follow-step">
+            <p className="label">Step 3 of 5 · Follow the money</p>
+            <h2 className="mt-1">{intake ? "Pick how to follow the money" : "Opens when your checks are saved"}</h2>
+            <p className="mt-1 max-w-[860px] text-[14px]">{intake ? `Scalpel can trace all ${count(c.complaints.length - leftOut, "confirmed payments")} now and draw the network, for you to check and challenge. Or follow each payment yourself on the hand workbench.` : "Settle the exceptions above and save, then trace with Scalpel. You can follow the money by hand at any time."}</p>
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              <div className={`rounded-2xl border-2 p-4 ${intake ? "border-[var(--fg,#0d0d0d)]" : "border-[var(--line)]"}`}>
+                <p className="font-semibold">Trace with Scalpel <span className="chip chip-blue ml-1">recommended</span></p>
+                <p className="mt-1 text-[13px] muted">Runs the engine on the payments you confirmed{leftOut ? `; ${leftOut} left out by you` : ""}. You can rule out any arrow that wasn&apos;t scam money, and the holds re-run.</p>
+                {intake && u.role === "officer"
+                  ? <><ActForm action={runTraceAction} hidden={{ case: c.id }} label={`Start the trace from ${count(c.complaints.length - leftOut, "confirmed payments")}`} testid="trace-it" pendingLabel="Tracing…" className="mt-3" />
+                    <p className="sr-only" data-testid="trace-input">Step 3. Using {c.complaints.length - leftOut} confirmed payments{leftOut ? `; ${leftOut} left out by you` : ""}.</p></>
+                  : <button type="button" className="btn mt-3" disabled data-testid="trace-locked">Start the trace</button>}
+              </div>
+              <div className="rounded-2xl border-2 border-[var(--line-strong)] p-4">
+                <p className="font-semibold">Follow it by hand</p>
+                <p className="mt-1 text-[13px] muted">Open each payment and statement yourself, and pin where the money went. Scalpel then drafts holds for the accounts your trail reaches.</p>
+                <Link href={`/case/${c.id}/work`} className="btn mt-3" data-testid="open-trail">Check the trail by hand</Link>
+              </div>
+            </div>
+            <p className="sr-only" data-testid="board-locked">The board opens after the trace.</p>
+          </section>
+        )}
+      {trail && (
+        <section className="panel mt-5 p-3" data-testid="trail-card">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="min-w-0 flex-1 text-[13px] muted">Trail version {trail.version}, {trail.source === "scalpel" ? "traced by Scalpel" : "built by hand"} for {userById(trail.by)?.name ?? trail.by} {ago(trail.at, d.now)}: {reach.size} of this case&apos;s accounts still hold victims&apos; money.</p>
+            <Link href={`/case/${c.id}/work`} className="btn btn-sm" data-testid="open-trail">Check the trail by hand</Link>
+          </div>
+        </section>
+      )}
+      {u.role === "officer" && <div className="panel mt-5 p-3" data-testid="lookup"><LookupRef caseId={c.id} /></div>}
 
       <section className="mt-6">
         <aside className="grid items-start gap-3 lg:grid-cols-2">
@@ -230,6 +269,7 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "LEA_DECISION": return `${who} decided a police request: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;
     case "RETURN_CHECK": return `${who} checked a request to bring numbers back into service`;
     case "RETURN_DECISION": return `${who} decided a request to bring numbers back into service: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;
+    case "EVIDENCE_TAKEN": return `${who} took in the evidence: the complaints and the police requests`;
     case "INTAKE_SAVED": return `${who} checked the complaints: ${count(Object.keys((p.answers as object) ?? {}).length, "exceptions")} settled${(p.leftOut as unknown[])?.length ? `, ${count((p.leftOut as unknown[]).length, "payments")} left out` : ""}`;
     case "PLAN_NOTE": return `${who} sent the handover note to Vikram${(p.warnings as unknown[])?.length ? ` (past ${count((p.warnings as unknown[]).length, "warnings")} from Scalpel's check)` : ""}`;
     default: return `${who} made a change to the case`;

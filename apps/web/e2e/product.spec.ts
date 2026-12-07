@@ -21,9 +21,17 @@ async function as(browser: Browser, who: string): Promise<Page> {
 }
 
 /** Step 1: settle every exception Scalpel found in the complaints (bank's figure; repeat reports left out), save, start the trace. */
+/** Step 1: take in the evidence that arrived, so Scalpel checks it. */
+async function takeIn(p: Page) {
+  await expect(p.getByTestId("evidence").or(p.getByTestId("evidence-done"))).toBeVisible();
+  if (await p.getByTestId("evidence-done").count()) return;
+  await p.getByTestId("take-in").click();
+  await expect(p.getByTestId("intake")).toBeVisible({ timeout: 15_000 });
+}
+
 async function startTrace(p: Page, caseId = "CASE-001") {
   await p.goto(`/case/${caseId}`);
-  await expect(p.getByTestId("intake")).toBeVisible();
+  await takeIn(p);
   const ex = p.getByTestId("exception");
   for (let i = 0; i < await ex.count(); i++) {
     const e = ex.nth(i);
@@ -36,6 +44,41 @@ async function startTrace(p: Page, caseId = "CASE-001") {
   await p.getByTestId("trace-it").click();
   await expect(p.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
 }
+
+test("Priya takes in the evidence; each exception card says what her choice does and settles once she writes why", async ({ browser }) => {
+  const priya = await as(browser, "priya");
+  await priya.goto("/case/CASE-001");
+  await takeIn(priya);
+  await expect(priya.getByTestId("case-log")).toContainText("took in the evidence");
+  const bar = priya.getByTestId("intake-bar");
+  await expect(bar.getByTestId("left-count")).toContainText("2 of 2 left");
+  await expect(priya.getByTestId("save-intake")).toBeDisabled();
+  const mismatch = priya.locator("[data-testid=exception][data-check^='amount:']");
+  // A choice shows its effect at once, and asks for the note.
+  await mismatch.getByTestId("choose-leave").click();
+  await expect(mismatch.getByTestId("choice-effect")).toContainText("drops out of the trace");
+  await expect(mismatch.getByTestId("needs-note")).toBeVisible();
+  await expect(bar.getByTestId("trace-preview")).toContainText("5 of 6");
+  await mismatch.getByTestId("choose-bank").click();
+  await expect(mismatch.getByTestId("choice-effect")).toContainText("the bank's figure");
+  await expect(bar.getByTestId("trace-preview")).toContainText("6 of 6");
+  await mismatch.getByTestId("exception-note").fill("Victim dropped a digit");
+  await expect(mismatch).toHaveAttribute("data-settled", "yes");
+  await expect(mismatch.getByTestId("settled")).toContainText("Use the bank's figure");
+  await expect(bar.getByTestId("left-count")).toContainText("1 of 2 left");
+  const repeat = priya.locator("[data-testid=exception][data-check^='repeat:']");
+  await repeat.getByTestId("choose-leave").click();
+  await repeat.getByTestId("exception-note").fill("Same payment reported twice");
+  await expect(bar.getByTestId("left-count")).toContainText("All settled");
+  await expect(priya.getByTestId("save-intake")).toBeEnabled();
+  // She can look up a payment reference from a new complaint.
+  await priya.getByTestId("lookup-input").fill("tp0002794");
+  await priya.getByTestId("lookup-ref").click();
+  await expect(priya.getByTestId("lookup-ref-result")).toContainText("already on this case");
+  await priya.getByTestId("lookup-input").fill("XX999");
+  await priya.getByTestId("lookup-ref").click();
+  await expect(priya.getByTestId("lookup-ref-result")).toContainText("no such payment");
+});
 
 /** Open a box on the board; the detail opens below the lanes. */
 async function openBox(p: Page, r: ReturnType<Page["locator"]>) {
@@ -351,7 +394,15 @@ test("Scalpel drafts, the officer reviews; a missed draft mistake goes to the su
   test.setTimeout(90_000);
   const priya = await as(browser, "priya");
   await priya.goto("/case/CASE-001");
-  // Step 1: Scalpel checked the complaints; the wrong amount and the repeat report need her. No trace yet.
+  // Step 1: the evidence waits for her; the check and the trace are locked until she takes it in.
+  await expect(priya.getByTestId("packet-complaints").locator("tbody tr")).toHaveCount(7);
+  await expect(priya.getByTestId("intake-locked")).toBeVisible();
+  await expect(priya.getByTestId("trace-locked")).toBeDisabled();
+  await expect(priya.getByTestId("step").first()).toHaveAttribute("data-state", "now");
+  await takeIn(priya);
+  await expect(priya.getByTestId("step").nth(1)).toHaveAttribute("data-state", "now");
+  await expect(priya.getByTestId("scalpel-work")).toContainText("1 differ");
+  // Step 2: Scalpel checked the complaints; the wrong amount and the repeat report need her. No trace yet.
   await expect(priya.getByTestId("exception")).toHaveCount(2);
   await expect(priya.getByTestId("passed").locator("li").first()).toBeVisible();
   await expect(priya.getByTestId("trace-it")).toHaveCount(0);
@@ -425,7 +476,8 @@ test("Priya can still follow the money by hand; Scalpel then drafts for the acco
   test.setTimeout(90_000);
   const priya = await as(browser, "priya");
   await priya.goto("/case/CASE-001");
-  await expect(priya.getByTestId("intake")).toBeVisible();
+  // The hand workbench is a real choice in step 3, open even before the checks.
+  await expect(priya.getByTestId("follow-step")).toBeVisible();
   await expect(priya.getByTestId("board-locked")).toBeAttached();
 
   await priya.getByTestId("open-trail").click();

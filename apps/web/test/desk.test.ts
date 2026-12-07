@@ -1164,6 +1164,21 @@ describe("Priya's intake and live trace", () => {
     expect(t.leftOut).toEqual([amt.txn]);
     expect(t.pins.some((p) => p.ref === amt.txn)).toBe(false);
   });
+  it("taking in the evidence is recorded once; a payment ref is looked up in the bank's records", async () => {
+    const { takeInEvidence, lookupPaymentRef } = await import("@/lib/server/desk");
+    const { evidencePacket } = await import("@/lib/server/live");
+    const pk = evidencePacket(id);
+    expect(pk.rows.length).toBe(model().cases.find((c) => c.id === id)!.complaints.length + 1);
+    expect(pk.requests.length).toBeGreaterThan(0);
+    await expect(takeInEvidence(vikram, id)).rejects.toThrow(/fraud officer/);
+    const r = await takeInEvidence(priya, id);
+    expect(r.message).toMatch(/2 things need you/);
+    expect((await desk()).taken.get(id)?.by).toBe("priya");
+    await expect(takeInEvidence(priya, id)).rejects.toThrow(/already taken in/);
+    const ref = pk.rows[0]!.ref;
+    expect((await lookupPaymentRef(priya, id, ref.toLowerCase())).message).toMatch(/already on this case/);
+    await expect(lookupPaymentRef(priya, id, "NOPE123")).rejects.toThrow(/no such payment/);
+  });
   it("ruling an arrow 'not scam money' re-runs the trace: holds go down, and putting it back restores them", async () => {
     const { cutArrow } = await import("@/lib/server/desk");
     const { liveOf } = await import("@/lib/server/coworker");

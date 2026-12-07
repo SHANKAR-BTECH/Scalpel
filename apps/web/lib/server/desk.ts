@@ -4,7 +4,7 @@
  * cannot approve the same proposal twice or approve their own proposal.
  */
 import { DeskError, must } from "./validate";
-import { inr } from "@/lib/format";
+import { inr, when as whenOf } from "@/lib/format";
 import { createHash } from "node:crypto";
 import {
   verifyChain, createHold, applyEvent, clockViews, settle, evaluateGate,
@@ -153,6 +153,8 @@ export interface Desk {
   closed: Map<string, CaseClosed>;
   /** Priya's intake of each case: her answers to the exceptions, and the payments she left out. */
   intakes: Map<string, Intake>;
+  /** Cases whose evidence (complaints + police requests) she has taken in: the first step on a case. */
+  taken: Map<string, { by: string; at: number }>;
   /** Her handover note to Vikram, per case (latest wins). */
   handovers: Map<string, { text: string; by: string; at: number; warnings: string[] }>;
 }
@@ -162,6 +164,7 @@ export const holdRef = (seq: number) => `H-${((48211 + seq * 7919) % 90000) + 10
 export function fold(chain: AuditEntry[], now: number): Desk {
   const proposals = new Map<string, Proposal>();
   const intakes = new Map<string, Intake>();
+  const taken = new Map<string, { by: string; at: number }>();
   const handovers = new Map<string, { text: string; by: string; at: number; warnings: string[] }>();
   const findings = new Map<string, LockedFindings>();
   let seedRotation: number | null = null;
@@ -299,6 +302,9 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         trails.set(p.caseId, { caseId: p.caseId, version: p.version, hash: p.hash, pins: p.pins, holds: p.holds ?? {}, note: p.note ?? "", by: e.actor, at: e.at, reached: Array.isArray(p.reached) ? p.reached : reachedOf(p.pins), source: p.source === "scalpel" ? "scalpel" : "hand",
           leftOut: Array.isArray(p.leftOut) ? p.leftOut : [], cuts: Array.isArray(p.cuts) ? p.cuts : [] });
         break;
+      case "EVIDENCE_TAKEN":
+        taken.set(p.caseId, { by: e.actor, at: e.at });
+        break;
       case "INTAKE_SAVED":
         intakes.set(p.caseId, { caseId: p.caseId, by: e.actor, at: e.at, answers: p.answers ?? {}, leftOut: Array.isArray(p.leftOut) ? p.leftOut : [] });
         break;
@@ -353,7 +359,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const linkOf = new Map(links.filter((l) => l.ok).map((l) => [l.alert, l] as const));
   const trailOfAccount = new Map<string, SavedTrail>();
   for (const t of trails.values()) for (const a of t.reached) if (!trailOfAccount.has(a)) trailOfAccount.set(a, t);
-  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed, intakes, handovers };
+  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed, intakes, taken, handovers };
 }
 
 /** Read once per page render: the header and the page share it instead of each asking the database. */
@@ -648,6 +654,38 @@ export async function decideAccount(u: User, account: string, choice: Choice, re
   else if (pid) await s.notify([{ at: now, to: "vikram", text: `${u.name} proposed a hold of ${inr(hold)} on ${who} (${caseId})${agreed ? "" : ", overruling the AI"}`, link: "/approvals" }]);
   else if (needsSignoff) await s.notify([{ at: now, to: "vikram", text: `${u.name} overruled a confident AI on ${who} (${caseId}): ${CHOICE_LABEL[choice]}. Needs your sign-off.`, link: "/approvals" }]);
   return { message: pid ? `Sent to the supervisor: hold ${inr(hold)} on ${who}.` : needsSignoff ? `Recorded. You overruled a confident AI, so the supervisor will check it.` : `Recorded: ${CHOICE_LABEL[choice].toLowerCase()} for ${who}.` };
+}
+
+/** Step 1: she takes in the evidence that arrived (complaints from the 1930 helpline and the cyber crime portal, and
+ *  the police hold requests). Scalpel then runs its routine checks on it; the exceptions wait for her in step 2. */
+export async function takeInEvidence(u: User, caseId: string): Promise<ActionResult> {
+  must(u.role === "officer", "Only the fraud officer works a case.");
+  const c = model().cases.find((x) => x.id === caseId);
+  must(c, "Unknown case.");
+  const s = await store();
+  const now = await demoNow(s);
+  await s.append([{ at: now, actor: u.id, type: "EVIDENCE_TAKEN", caseId, payload: { caseId } }],
+    (ch) => { const d = fold(ch, now); must(!d.taken.has(caseId) && !d.intakes.has(caseId) && !d.trails.has(caseId), "The evidence on this case is already taken in."); });
+  const ex = intakeChecks(caseId).filter((k) => !k.ok && k.choices.length).length;
+  return { message: `Evidence taken in. Scalpel checked it against the bank's records: ${ex ? `${ex} thing${ex === 1 ? "" : "s"} need${ex === 1 ? "s" : ""} you` : "nothing needs you"}.` };
+}
+
+/** She types a payment reference from a new complaint or a police letter; Scalpel looks it up in the bank's records.
+ *  Read only: it says where the payment went and which case (if any) it belongs to. */
+export async function lookupPaymentRef(u: User, caseId: string, raw: string): Promise<ActionResult> {
+  must(u.role === "officer" || u.role === "supervisor", "Only bank staff can look up payments.");
+  const ref = String(raw ?? "").trim().toUpperCase().replace(/\s+/g, "");
+  must(ref.length >= 4, "Type the payment reference (for example TP0002794).");
+  const t = W.txns.find((x) => x.id.toUpperCase() === ref);
+  must(t, `${ref}: no such payment in the bank's records. Check the reference with the victim or the police.`);
+  const m = model();
+  const to = m.accounts.get(t.to);
+  const here = m.cases.find((x) => x.complaints.some((k) => k.txnId === t.id));
+  const paidTo = to ? holderName(to.a) : "an account outside this bank";
+  const where = here ? (here.id === caseId ? "It is already on this case, so it is in the trace." : `It is already on ${here.id}.`)
+    : to && m.cases.find((x) => x.accounts.includes(t.to)) ? `No complaint names it yet, but ${paidTo}'s account is on ${m.cases.find((x) => x.accounts.includes(t.to))!.id}. Send it to the complaints desk to add it as a new complaint.`
+    : "No complaint or case names it yet. Send it to the complaints desk to open one.";
+  return { message: `${t.id}: ${inr(t.amount)} on ${whenOf(t.at)} to ${paidTo}. ${where}` };
 }
 
 /** Priya's intake: her answer to every exception Scalpel found in the complaints. The trace stays locked until each
