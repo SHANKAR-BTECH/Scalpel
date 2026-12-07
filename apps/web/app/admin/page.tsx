@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireUser, secretSource } from "@/lib/server/auth";
 import { desk, seedPlan } from "@/lib/server/desk";
 import { model, holderName } from "@/lib/server/world";
-import { draftOf } from "@/lib/server/coworker";
+import { draftOf, modelOf } from "@/lib/server/coworker";
 import { store } from "@/lib/server/store";
 import { ActForm } from "@/components/ActForm";
 import { clockAction, resetAction } from "@/app/actions";
@@ -65,11 +65,11 @@ export default async function Admin() {
       </section>
       <section className="mt-4 card p-4" data-testid="answer-key">
         <h2>Answer key for the demo</h2>
-        <p className="mt-1 text-[13.5px] muted">Scalpel has two known blind spots, built in so the demo shows why people still check: on a salaried account it keeps the latest salary out of the hold, which counts the holder's own money twice (and Vikram's brief passes a money trail that starts at a salary credit), and on a police request it checks the signature, not the state&apos;s court rule. Once people have caught the same blind spot twice, Scalpel stops making that mistake (Assure shows the count), so the traps below only work until then. A reset starts it fresh. Only you see this page.</p>
-        <h3 className="mt-3 text-[15px] font-semibold">Priya, CASE-001</h3>
+        <p className="mt-1 text-[13.5px] muted">Nothing in Scalpel is wrong on purpose. Its drafts come from the rules, the money trace and the mule-score model as they are. Where the model is unsure, or disagrees with the trace, Scalpel sends the box to a person. Only you see this page.</p>
+        <h3 className="mt-3 text-[15px] font-semibold">Priya, CASE-001: where the mule-score model needs a person</h3>
         <ul className="mt-1 list-disc pl-5 text-[13.5px]">
-          {model().cases[0]!.accounts.map((a) => model().accounts.get(a)!).map((v) => ({ v, dr: draftOf(v, d.now, undefined, false) })).filter((x) => x.dr.wrong).sort((x, y) => y.v.suggested - x.v.suggested).map(({ v, dr }, i) => (
-            <li key={v.a.id} data-testid="key-priya"><b>{holderName(v.a)}</b> (<span className="mono">{v.a.id}</span>): Scalpel drafts {dr.choice === "HOLD" ? <>a hold of {inr(dr.amount)}</> : <>&ldquo;don&apos;t hold&rdquo;</>}, keeping the latest salary ({inr(dr.carve!.amount)}) out. The trace already keeps the holder&apos;s own money out. Right answer: <b>Change</b> to hold {inr(v.suggested)}.{i === 0 ? " Scalpel flags only this one; fixing it offers the same fix for the others." : " Not flagged: the ripple from the first fix brings it up."}</li>
+          {model().cases[0]!.accounts.map((a) => model().accounts.get(a)!).map((v) => ({ v, dr: draftOf(v, d.now), mv: modelOf(v, draftOf(v, d.now).choice === "HOLD") })).filter((x) => x.mv && (!x.mv.sure || x.mv.disagree)).sort((x, y) => y.v.suggested - x.v.suggested).map(({ v, dr, mv }) => (
+            <li key={v.a.id} data-testid="key-priya"><b>{holderName(v.a)}</b> (<span className="mono">{v.a.id}</span>): model {Math.round(mv!.score * 100)}/100{mv!.disagree ? `, disagrees with the trace` : ", unsure"}. Scalpel drafts {dr.choice === "HOLD" ? <>a hold of {inr(dr.amount)}</> : <>&ldquo;don&apos;t hold&rdquo;</>}. The trace decides the money; the holder&apos;s story decides what to tell them.</li>
           ))}
         </ul>
         <h3 className="mt-3 text-[15px] font-semibold">Vikram, the four demo-seed holds</h3>
@@ -80,8 +80,8 @@ export default async function Admin() {
             const KEY: Record<string, string> = {
               clean: "Every check holds and Scalpel passes all four. Right answer: approve (sending it back is the mistake).",
               pension: "Scalpel rightly flags the amount and the holder's pension. Right answer: agree with both flags and send it back.",
-              salary: "Scalpel passes the money path, wrongly: its first step is a salary credit. Right answer: disagree on the money path and send it back.",
-              police: "Scalpel passes the police request because it is signed, wrongly: the state's court rule says police alone can't freeze here. Right answer: disagree on the police request and send it back.",
+              salary: "Scalpel flags the money path: its first step is a salary credit, not a victim's payment. Right answer: agree with the flag and send it back.",
+              police: "Scalpel flags the police request: it is signed, but the state's court rule says police alone can't freeze here. Right answer: agree with the flag and send it back.",
             };
             return <li key={t} data-testid="key-vikram">{i + 1}. <b>{holderName(model().accounts.get(x.account)!.a)}</b> ({x.caseId}, {TRAP_LABEL[t].split(" (")[0]}): {KEY[t]}</li>;
           })}

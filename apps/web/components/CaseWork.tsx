@@ -10,6 +10,7 @@ import type { Graph } from "@/lib/server/graph";
 import type { Choice } from "@/lib/server/judge";
 import type { DraftRow } from "@/lib/server/coworker";
 import { TrailGraph } from "./TrailGraph";
+import { ModelCard, ModelChip } from "./ModelCard";
 import { ActForm } from "./ActForm";
 import { How } from "./How";
 import { cutArrowAction, sendPlanAction } from "@/app/actions";
@@ -132,6 +133,22 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
             )}
           </div>
         </div>
+        {rows.some((r) => r.model) && (
+          <div className="mt-4 border-t border-[var(--line)] pt-3" data-testid="model-table">
+            <p className="label flex items-center gap-1.5"><Bot size={13} aria-hidden />The mule-score model on the accounts the trace reached</p>
+            <p className="mt-0.5 text-[12.5px] muted">The trace says where the money is. The model says who the holder probably is. Unsure scores, and scores that disagree with the trace, go to you.</p>
+            <ul className="mt-2 grid gap-1.5 text-[13px] md:grid-cols-2">
+              {[...rows].filter((r) => r.model).sort((a, b) => Number(a.model!.sure && !a.model!.disagree) - Number(b.model!.sure && !b.model!.disagree) || b.model!.score - a.model!.score).map((r) => (
+                <li key={r.account} className="flex items-center gap-2" data-testid="model-row" data-sure={r.model!.sure && !r.model!.disagree ? "yes" : "no"}>
+                  <span className="w-[150px] shrink-0 truncate font-semibold">{r.name}</span>
+                  <span className="mono w-[52px] shrink-0 text-right">{Math.round(r.model!.score * 100)}/100</span>
+                  <span className="h-1.5 w-[70px] shrink-0 rounded-full bg-[var(--surface-2,#eef0f3)]"><span className={`block h-1.5 rounded-full ${r.model!.reads === "mule" ? "bg-[var(--bad)]" : r.model!.reads === "innocent" ? "bg-[var(--good)]" : "bg-[var(--warn)]"}`} style={{ width: `${Math.max(4, Math.round(r.model!.score * 100))}%` }} /></span>
+                  <span className={`min-w-0 truncate ${r.model!.sure && !r.model!.disagree ? "muted" : "text-[var(--warn)]"}`}>{r.model!.disagree ? "disagrees with the trace" : r.model!.sure ? r.model!.top[0]?.clue ?? "" : "unsure: check"}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       {rows.length > 0 && canDecide && <Board caseId={caseId} rows={rows} cuts={cuts} />}
@@ -310,6 +327,7 @@ function Board({ caseId, rows, cuts }: { caseId: string; rows: DraftRow[]; cuts:
                         </span>
                         <span className="mt-1 block text-[13px]">{r.why1}</span>
                         <span className="mt-1.5 flex flex-wrap gap-1.5">
+                          {r.model && <ModelChip m={r.model} />}
                           {r.must && !r.spot && <span className="chip chip-warn inline-flex items-center gap-1" data-testid="flag-chip"><Eye size={12} aria-hidden />Needs your eye</span>}
                           {r.spot && <span className="chip chip-blue inline-flex items-center gap-1" data-testid="spot-chip"><Shuffle size={12} aria-hidden />Random check</span>}
                           {extra.has(r.account) && !r.must && <span className="chip chip-warn" data-testid="ripple-chip">Same carve-out</span>}
@@ -378,6 +396,7 @@ function BoxDetail({ r, a, set, typedOk, amountError, ok, next }: { r: DraftRow;
           {r.rules.length > 0 && <ul className="list-disc pl-5 text-[13px] text-[var(--warn)]">{r.rules.map((x) => <li key={x}>{x}</li>)}</ul>}
         </div>
         <div className="space-y-3" data-testid="row-review">
+          {r.model && <ModelCard m={r.model} />}
           {r.must && (
             <label className="block text-[13.5px]"><span className="font-semibold">Victims&apos; money still here, from the evidence (₹)</span>
               <input className="input mono mt-1" inputMode="numeric" value={a.typed} onChange={(e) => set({ typed: e.target.value })} placeholder="Type the figure" data-testid="typed" aria-invalid={a.typed !== "" && !typedOk} />

@@ -20,18 +20,10 @@ async function as(browser: Browser, who: string): Promise<Page> {
   return p;
 }
 
-/** Step 1: settle every exception Scalpel found in the complaints (bank's figure; repeat reports left out), save, start the trace. */
-/** Step 1: take in the evidence that arrived, so Scalpel checks it. */
-async function takeIn(p: Page) {
-  await expect(p.getByTestId("evidence").or(p.getByTestId("evidence-done"))).toBeVisible();
-  if (await p.getByTestId("evidence-done").count()) return;
-  await p.getByTestId("take-in").click();
-  await expect(p.getByTestId("intake")).toBeVisible({ timeout: 15_000 });
-}
-
+/** Steps 1-3: the tickets are already in; settle every mismatch Scalpel found (bank's figure; repeat reports left out), save, start the trace. */
 async function startTrace(p: Page, caseId = "CASE-001") {
   await p.goto(`/case/${caseId}`);
-  await takeIn(p);
+  await expect(p.getByTestId("intake")).toBeVisible();
   const ex = p.getByTestId("exception");
   for (let i = 0; i < await ex.count(); i++) {
     const e = ex.nth(i);
@@ -45,11 +37,16 @@ async function startTrace(p: Page, caseId = "CASE-001") {
   await expect(p.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
 }
 
-test("Priya takes in the evidence; each exception card says what her choice does and settles once she writes why", async ({ browser }) => {
+test("tickets arrive on their own; each mismatch card says what her choice does and settles once she writes why; she can ask the police for more", async ({ browser }) => {
   const priya = await as(browser, "priya");
+  await priya.goto("/inbox");
+  await expect(priya.getByTestId("inbox-how")).toContainText("cybercrime portal");
   await priya.goto("/case/CASE-001");
-  await takeIn(priya);
-  await expect(priya.getByTestId("case-log")).toContainText("took in the evidence");
+  await expect(priya.getByTestId("step").first()).toHaveAttribute("data-state", "done");
+  await expect(priya.getByTestId("packet-complaints").locator("tbody tr")).toHaveCount(7);
+  await priya.getByTestId("ask-fir").click();
+  await expect(priya.getByTestId("police-asks")).toContainText("FIR copy");
+  await expect(priya.getByTestId("case-log")).toContainText("for the FIR copy");
   const bar = priya.getByTestId("intake-bar");
   await expect(bar.getByTestId("left-count")).toContainText("2 of 2 left");
   await expect(priya.getByTestId("save-intake")).toBeDisabled();
@@ -390,16 +387,13 @@ test("pages fit a phone screen", async ({ browser }) => {
   await fits();
 });
 
-test("Scalpel drafts, the officer reviews; a missed draft mistake goes to the supervisor, who sends it back; compliance sees it", async ({ browser }) => {
+test("Scalpel drafts with the mule-score model shown, the officer overrules one; the supervisor sends it back; compliance sees it", async ({ browser }) => {
   test.setTimeout(90_000);
   const priya = await as(browser, "priya");
   await priya.goto("/case/CASE-001");
-  // Step 1: the evidence waits for her; the check and the trace are locked until she takes it in.
+  // Step 1: the tickets are already in from the portal; the trace stays locked until the mismatches are settled.
   await expect(priya.getByTestId("packet-complaints").locator("tbody tr")).toHaveCount(7);
-  await expect(priya.getByTestId("intake-locked")).toBeVisible();
   await expect(priya.getByTestId("trace-locked")).toBeDisabled();
-  await expect(priya.getByTestId("step").first()).toHaveAttribute("data-state", "now");
-  await takeIn(priya);
   await expect(priya.getByTestId("step").nth(1)).toHaveAttribute("data-state", "now");
   await expect(priya.getByTestId("scalpel-work")).toContainText("1 differ");
   // Step 2: Scalpel checked the complaints; the wrong amount and the repeat report need her. No trace yet.
@@ -421,7 +415,17 @@ test("Scalpel drafts, the officer reviews; a missed draft mistake goes to the su
   await box.getByTestId("typed").fill("1");
   await expect(box.getByTestId("typed-error")).toBeVisible();
   await expect(box.getByTestId("agree")).toBeDisabled();
-  // She agrees with everything, including the salary row: Scalpel's mistake slips past her.
+  // The mule-score model is shown on the box: its score, and the clues that pushed it.
+  await expect(box.getByTestId("model-card")).toBeVisible();
+  await expect(box.getByTestId("model-clues").locator("li").first()).toBeVisible();
+  await expect(priya.getByTestId("model-table").getByTestId("model-row").first()).toBeVisible();
+  // She overrules a confident hold draft ("don't hold"); the rest she agrees with. Overruling goes to the supervisor.
+  const sure = priya.locator("[data-testid=plan-row][data-draft=HOLD][data-must=no]").first();
+  const sd = await openBox(priya, sure);
+  await sd.getByTestId("change").click();
+  await sd.getByTestId("change-NO_HOLD").check();
+  await sd.getByTestId("change-reason").selectOption("Long-standing account with normal history");
+  await sd.getByTestId("change-note").fill("Looks like an ordinary shop account to me");
   await traceAndSendRest(priya);
 
   const vikram = await as(browser, "vikram");
@@ -735,13 +739,13 @@ test("Lakshmi's \"Not my number\" report: he looks up her ID, cuts what she neve
   await expect(meera.getByTestId("returns-ledger-row")).toHaveAttribute("data-right", "yes");
 });
 
-test("Vikram works Scalpel's brief on the four demo seeds and catches the one that is wrong about salary", async ({ browser }) => {
+test("Vikram works Scalpel's brief on the four demo seeds; Scalpel itself flags the hold whose money path starts at a salary", async ({ browser }) => {
   const admin = await as(browser, "asha");
   await admin.getByTestId("reset").click();
   await expect(admin.getByTestId("reset-result")).toContainText("four demo-seed holds");
   await admin.reload();
   await expect(admin.getByTestId("key-vikram")).toHaveCount(4);
-  await expect(admin.getByTestId("key-priya").first()).toContainText("Change");
+  await expect(admin.getByTestId("answer-key")).toContainText("Nothing in Scalpel is wrong on purpose");
   const vikram = await as(browser, "vikram");
   await vikram.goto("/approvals");
   await expect(vikram.locator("[data-testid=pending-item][data-seed=yes]")).toHaveCount(4);
@@ -754,20 +758,16 @@ test("Vikram works Scalpel's brief on the four demo seeds and catches the one th
   }
   const path = vikram.getByTestId("brief-path");
   await expect(path.getByTestId("brief-fact")).toContainText("Employer (salary)");
-  // Scalpel passes the path (its blind spot); the key fact shows the truth. He opens it and disagrees.
-  await expect(path).toHaveAttribute("data-pass", "yes");
+  // Scalpel flags the path itself (nothing is wrong on purpose). He opens it, agrees with the flag, and sends it back.
+  await expect(path).toHaveAttribute("data-pass", "no");
   await expect(vikram.getByTestId("approve")).toBeDisabled();
-  await path.getByTestId("open-path").click();
-  await expect(vikram.getByTestId("review-path")).toContainText("Employer (salary)");
-  await path.getByTestId("disagree-path").check();
-  await answerBrief(vikram, (k) => (k === "path" ? "disagree" : "agree"));
+  await answerBrief(vikram);
   await expect(vikram.getByTestId("draft-decision")).toContainText("Send back");
   await expect(vikram.getByTestId("back-code")).toHaveValue("Trail doesn't reach this account");
   await vikram.getByTestId("reject").click();
   await expect(vikram.locator("[data-testid=pending-item][data-seed=yes]")).toHaveCount(3, { timeout: 10_000 });
   const meera = await as(browser, "meera");
   await meera.goto("/assure");
-  await expect(meera.getByTestId("caught-line")).toContainText("People caught 1 of 1");
   await expect(meera.getByTestId("sc-flawed")).toHaveText("0");
 });
 
@@ -867,39 +867,6 @@ test("return to victims: Priya records the order the bank received, Vikram appro
   await expect(vikram.getByTestId("flash")).toContainText("returned to", { timeout: 15_000 });
   await priya.reload();
   await expect(priya.getByTestId("returned-chip").first()).toBeVisible();
-});
-
-test("Priya fixes Scalpel's salary carve-out once; the same fix ripples to the boxes with the same carve-out; unopened boxes need a note", async ({ browser }) => {
-  test.setTimeout(90_000);
-  const p = await as(browser, "priya");
-  await startTrace(p);
-  const leans = p.locator("[data-testid=plan-row][data-lean=salary]");
-  expect(await leans.count()).toBeGreaterThanOrEqual(2);
-  const first = p.locator("[data-testid=plan-row][data-lean=salary][data-must=yes]").first();
-  const d = await openBox(p, first);
-  await expect(p.getByTestId("ripple")).toHaveCount(0);
-  await d.getByTestId("change").click();
-  await d.getByTestId("change-HOLD").check();
-  await d.getByTestId("change-amount").fill(String(Math.round(Number(await first.getAttribute("data-fix")) / 100)));
-  await d.getByTestId("change-reason").selectOption("My trail shows victims' money here");
-  await d.getByTestId("change-note").fill("Salary is separate; the trace already keeps it out");
-  await expect(p.getByTestId("ripple")).toBeVisible();
-  await p.getByTestId("ripple-apply").click();
-  await expect(p.getByTestId("ripple")).toHaveCount(0);
-  await expect(p.getByTestId("ripple-chip").first()).toBeVisible();
-  // The rest of the asked-for boxes: agree.
-  const must = p.locator("[data-testid=plan-row][data-must=yes]:not([data-lean=salary])");
-  for (let i = 0; i < await must.count(); i++) await agreeBox(p, must.nth(i));
-  await expect(p.getByTestId("send-plan")).toBeDisabled();
-  await expect(p.getByTestId("presend-warnings")).toContainText("never opened");
-  await p.getByTestId("override").fill("The rest are sure; I read the trail");
-  await p.getByTestId("send-plan").click();
-  await expect(p.getByTestId("flash")).toContainText("Plan sent", { timeout: 30_000 });
-  // Vikram sees what she did before the holds reach him.
-  const vikram = await as(browser, "vikram");
-  await vikram.goto("/approvals");
-  await expect(vikram.getByTestId("officer-work").first()).toContainText("exceptions settled");
-  await expect(vikram.getByTestId("ow-handover").first()).toBeVisible();
 });
 
 test("Priya rules a money move 'not scam money': Scalpel re-runs the trace, holds drop, and she can put it back", async ({ browser }) => {

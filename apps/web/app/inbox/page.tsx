@@ -31,8 +31,8 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1>{count(cases.length, "cases")} from {hl.complaints} complaints</h1>
-          <p className="mt-1 muted">Complaints that paid the same accounts are grouped into one case. {inrShort(total)} of victims' money is still sitting in accounts at this bank.</p>
+          <h1>{count(cases.length, "cases")} from {hl.complaints} tickets</h1>
+          <p className="mt-1 muted" data-testid="inbox-how">Tickets reach the bank on their own from the cybercrime portal (1930 helpline and cybercrime.gov.in). Scalpel groups tickets that paid the same accounts into one case and puts the money about to leave first. {inrShort(total)} of victims' money is still sitting in accounts at this bank.</p>
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor="sort" className="whitespace-nowrap text-[13px] muted">Sort by</label>
@@ -56,7 +56,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
               <span className="mt-3 block text-[12px] muted">Money still here</span>
               <span className="money block text-[26px] leading-tight text-[var(--accent-ink)]" data-testid="case-here">{inr(c.catchable)}</span>
               <span className={`mt-2 inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-medium ${soon ? "bg-[var(--warn-tint)] text-[var(--warn-ink,#8a5a00)]" : "bg-[var(--surface-2,#f7f8fa)]"}`} data-testid="case-leaves">Leaves in about {c.minutesToCashOut} min</span>
-              <span className="mt-3 block text-[13px] muted">{count(c.complaints.length, "victims")} · last complaint {ago(c.lastReportAt, d.now)}</span>
+              <span className="mt-3 block text-[13px] muted">{count(c.complaints.length, "victims")} · last ticket {ago(c.lastReportAt, d.now)}</span>
               <span className="mt-2 flex flex-wrap gap-1.5">
                 {started ? <span className="chip">{h.length} of {withMoney.length} held</span> : <span className="chip chip-grey">Not started</span>}
                 {pending > 0 && <span className="chip chip-warn">{pending} waiting approval</span>}
