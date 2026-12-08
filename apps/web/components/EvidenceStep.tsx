@@ -28,12 +28,12 @@ export function EvidenceStep({ caseId, packet, canDecide, open, asks }: { caseId
   const first = Math.min(...packet.rows.map((r) => r.at)), last = Math.max(...packet.rows.map((r) => r.at));
   const station = packet.requests[0];
   return (
-    <details className="card p-5" id="step-evidence" data-testid="evidence" open={open}>
-      <summary className="cursor-pointer list-none">
-        <p className="label">Step 1 of 5 · Tickets in</p>
-        <h2 className="mt-1 flex items-center gap-2"><InboxIcon size={18} aria-hidden />{packet.rows.length} tickets from the cybercrime portal, with {packet.requests.length} police hold requests</h2>
-        <p className="mt-1 max-w-[900px] text-[14px]">Victims reported on the {channels.join(" and on the ").toLowerCase()}. The portal pushed each ticket to the bank between {when(first)} and {when(last)}, and Scalpel matched it to the bank&apos;s records as it arrived. The police sent a hold request for each account the victims paid.</p>
+    <details className="panel px-4 py-3" id="step-evidence" data-testid="evidence" open={open}>
+      <summary className="flex cursor-pointer items-center gap-2 text-[14px] font-semibold">
+        <InboxIcon size={16} aria-hidden />{packet.rows.length} tickets from the cybercrime portal, {packet.requests.length} police hold requests
+        <span className="ml-auto text-[12.5px] font-normal muted">Show</span>
       </summary>
+      <p className="mt-2 max-w-[900px] text-[13px] muted">Reported on the {channels.join(" and on the ").toLowerCase()}, pushed to the bank between {when(first)} and {when(last)}. Scalpel matched each ticket to the bank&apos;s records as it arrived.</p>
       <div className="mt-3 grid gap-4 lg:grid-cols-[3fr_2fr]">
         <div className="overflow-x-auto">
           <p className="label">Tickets</p>

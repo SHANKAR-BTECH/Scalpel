@@ -11,7 +11,6 @@ import { ActForm } from "@/components/ActForm";
 import { CaseWork, type DoneItem, type PhoneHelp, type LiveStats, type CutView } from "@/components/CaseWork";
 import { IntakeStep } from "@/components/IntakeStep";
 import { EvidenceStep, LookupRef } from "@/components/EvidenceStep";
-import { StepBar, type StepView } from "@/components/StepBar";
 import { How } from "@/components/How";
 import { intakeChecks, endName, ruledOutMoney, evidencePacket } from "@/lib/server/live";
 import { draftPlan, liveOf } from "@/lib/server/coworker";
@@ -89,14 +88,6 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const outPays = (trail?.leftOut ?? intake?.leftOut ?? []).reduce((t, id) => t + (W.txns.find((x) => x.id === id)?.amount ?? 0), 0);
   // The workflow: take in the evidence, check it, follow the money, review Scalpel's draft, send to Vikram.
   const paid = c.complaints.reduce((t, k) => t + (txById.get(k.txnId)?.amount ?? 0), 0);
-  const sent = done.length > 0;
-  const steps: StepView[] = [
-    { id: "step-evidence", title: "Tickets in", state: "done", hint: `${count(evidencePacket(c.id).rows.length, "tickets")} from the portal, matched by Scalpel` },
-    { id: "step-check", title: "Check mismatches", state: intake || trail ? "done" : "now", hint: intake || trail ? "Settled" : "Settle what doesn't match the bank" },
-    { id: "step-trace", title: "Follow the money", state: trail ? "done" : intake ? "now" : "locked", hint: trail ? (trail.source === "scalpel" ? "Traced with Scalpel" : "Traced by hand") : intake ? "With Scalpel, or by hand" : "Opens when the checks are saved" },
-    { id: "step-board", title: "Review the holds", state: sent ? "done" : trail ? "now" : "locked", hint: sent ? "Reviewed" : trail ? "Check Scalpel's draft, agree or change" : "Opens after the trace" },
-    { id: "step-send", title: "Send to Vikram", state: sent ? "done" : "locked", hint: sent ? "With the supervisor" : "Opens when the boxes you must check are done" },
-  ];
   const stats: LiveStats | null = lv ? { ...lv.stats, leftOut: trail?.leftOut.length ?? 0, movedOut: lv.view.movedOut, catchable: lv.view.catchable } : null;
   return (
     <div>
@@ -116,34 +107,18 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
       </div>
 
       {u.role === "officer" && <div className="mt-4"><LearningPanel view={learningView(d)} compact /></div>}
-      <div className="mt-5"><StepBar steps={steps} /></div>
-      <div className="mt-5"><EvidenceStep caseId={c.id} packet={evidencePacket(c.id)} canDecide={u.role === "officer"} open={!intake && !trail}
+      <div className="mt-5"><EvidenceStep caseId={c.id} packet={evidencePacket(c.id)} canDecide={u.role === "officer"} open={false}
         asks={(d.policeAsks.get(c.id) ?? []).map((x) => ({ what: x.what, to: x.to, by: userById(x.by)?.name ?? x.by, ago: ago(x.at, d.now) }))} /></div>
-      <div className="mt-5"><IntakeStep caseId={c.id} summary={summary} checks={checks} canDecide={u.role === "officer"} payments={c.complaints.length} total={paid} open
+      <div className="mt-5"><IntakeStep caseId={c.id} summary={summary} checks={checks} canDecide={u.role === "officer"} payments={c.complaints.length} total={paid}
         saved={intake ? { by: userById(intake.by)?.name ?? intake.by, answers: intake.answers, leftOut } : trail ? { by: "nobody (the trail was started before the check)", answers: {}, leftOut: 0 } : null} /></div>
 
       {trail ? <div className="mt-5" id="step-trace"><CaseWork caseId={c.id} graph={graph} trail={{ version: trail.version, source: trail.source, by: trail.by }} rows={rows} done={done} canDecide={u.role === "officer"} phone={phoneHelp} stats={stats} cuts={cuts} names={names} /></div>
-        : (
-          <section className={`card mt-5 p-5 ${intake ? "" : "opacity-80"}`} id="step-trace" data-testid="follow-step">
-            <p className="label">Step 3 of 5 · Follow the money</p>
-            <h2 className="mt-1">{intake ? "Pick how to follow the money" : "Opens when your checks are saved"}</h2>
-            <p className="mt-1 max-w-[860px] text-[14px]">{intake ? `Scalpel can trace all ${count(c.complaints.length - leftOut, "confirmed payments")} now and draw the network, for you to check and challenge. Or follow each payment yourself on the hand workbench.` : "Settle the exceptions above and save, then trace with Scalpel. You can follow the money by hand at any time."}</p>
-            <div className="mt-4 grid gap-3 md:grid-cols-2">
-              <div className={`rounded-2xl border-2 p-4 ${intake ? "border-[var(--fg,#0d0d0d)]" : "border-[var(--line)]"}`}>
-                <p className="font-semibold">Trace with Scalpel <span className="chip chip-blue ml-1">recommended</span></p>
-                <p className="mt-1 text-[13px] muted">Runs the engine on the payments you confirmed{leftOut ? `; ${leftOut} left out by you` : ""}. You can rule out any arrow that wasn&apos;t scam money, and the holds re-run.</p>
-                {intake && u.role === "officer"
-                  ? <><ActForm action={runTraceAction} hidden={{ case: c.id }} label={`Start the trace from ${count(c.complaints.length - leftOut, "confirmed payments")}`} testid="trace-it" pendingLabel="Tracing…" className="mt-3" />
-                    <p className="sr-only" data-testid="trace-input">Step 3. Using {c.complaints.length - leftOut} confirmed payments{leftOut ? `; ${leftOut} left out by you` : ""}.</p></>
-                  : <button type="button" className="btn mt-3" disabled data-testid="trace-locked">Start the trace</button>}
-              </div>
-              <div className="rounded-2xl border-2 border-[var(--line-strong)] p-4">
-                <p className="font-semibold">Follow it by hand</p>
-                <p className="mt-1 text-[13px] muted">Open each payment and statement yourself, and pin where the money went. Scalpel then drafts holds for the accounts your trail reaches.</p>
-                <Link href={`/case/${c.id}/work`} className="btn mt-3" data-testid="open-trail">Check the trail by hand</Link>
-              </div>
-            </div>
-            <p className="sr-only" data-testid="board-locked">The board opens after the trace.</p>
+        : intake && (
+          <section className="card mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 p-4" id="step-trace" data-testid="follow-step">
+            {u.role === "officer"
+              ? <ActForm action={runTraceAction} hidden={{ case: c.id }} label={`Start the trace (${count(c.complaints.length - leftOut, "payments")})`} testid="trace-it" pendingLabel="Tracing…" />
+              : <p className="text-[14px]">Checks saved. The trace hasn&apos;t started yet.</p>}
+            <Link href={`/case/${c.id}/work`} className="ml-auto text-[13px] underline underline-offset-2" data-testid="open-trail">Follow it by hand instead</Link>
           </section>
         )}
       {trail && (

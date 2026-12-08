@@ -29,45 +29,51 @@ async function startTrace(p: Page, caseId = "CASE-001") {
     const e = ex.nth(i);
     const repeat = (await e.getAttribute("data-check"))!.startsWith("repeat:");
     await e.getByTestId(repeat ? "choose-leave" : "choose-bank").click();
-    await e.getByTestId("exception-note").fill(repeat ? "Same payment reported twice" : "Bank record is the source of truth");
+    await expect(e).toHaveAttribute("data-settled", "yes");
   }
   await p.getByTestId("save-intake").click();
-  await expect(p.getByTestId("trace-it")).toBeVisible({ timeout: 15_000 });
-  await p.getByTestId("trace-it").click();
   await expect(p.getByTestId("plan")).toBeVisible({ timeout: 30_000 });
 }
 
-test("tickets arrive on their own; each mismatch card says what her choice does and settles once she writes why; she can ask the police for more", async ({ browser }) => {
+test("tickets arrive on their own; one click settles a mismatch card with a reason she can edit; she can ask the police for more", async ({ browser }) => {
   const priya = await as(browser, "priya");
   await priya.goto("/inbox");
   await expect(priya.getByTestId("inbox-how")).toContainText("cybercrime portal");
   await priya.goto("/case/CASE-001");
-  await expect(priya.getByTestId("step").first()).toHaveAttribute("data-state", "done");
+  await expect(priya.getByTestId("step-bar")).toHaveCount(0);
   await expect(priya.getByTestId("packet-complaints").locator("tbody tr")).toHaveCount(7);
+  await priya.getByTestId("evidence").locator("summary").click();
   await priya.getByTestId("ask-fir").click();
   await expect(priya.getByTestId("police-asks")).toContainText("FIR copy");
   await expect(priya.getByTestId("case-log")).toContainText("for the FIR copy");
-  const bar = priya.getByTestId("intake-bar");
-  await expect(bar.getByTestId("left-count")).toContainText("2 of 2 left");
+  const bar = priya.getByTestId("intake-go");
+  await expect(bar.getByTestId("left-count")).toContainText("each card");
   await expect(priya.getByTestId("save-intake")).toBeDisabled();
   const mismatch = priya.locator("[data-testid=exception][data-check^='amount:']");
-  // A choice shows its effect at once, and asks for the note.
+  // One click settles the card with a reason she can edit; the effect shows at once.
   await mismatch.getByTestId("choose-leave").click();
+  await expect(mismatch).toHaveAttribute("data-settled", "yes");
   await expect(mismatch.getByTestId("choice-effect")).toContainText("drops out of the trace");
-  await expect(mismatch.getByTestId("needs-note")).toBeVisible();
-  await expect(bar.getByTestId("trace-preview")).toContainText("5 of 6");
+  await expect(priya.getByTestId("save-intake")).toContainText("5 of 6");
   await mismatch.getByTestId("choose-bank").click();
   await expect(mismatch.getByTestId("choice-effect")).toContainText("the bank's figure");
-  await expect(bar.getByTestId("trace-preview")).toContainText("6 of 6");
+  await expect(mismatch.getByTestId("exception-note")).toHaveValue(/Bank record/);
+  await expect(priya.getByTestId("save-intake")).toContainText("6 of 6");
+  // An empty reason unsettles the card.
+  await mismatch.getByTestId("exception-note").fill("");
+  await expect(mismatch).toHaveAttribute("data-settled", "no");
+  await expect(mismatch.getByTestId("needs-note")).toBeVisible();
   await mismatch.getByTestId("exception-note").fill("Victim dropped a digit");
   await expect(mismatch).toHaveAttribute("data-settled", "yes");
-  await expect(mismatch.getByTestId("settled")).toContainText("Use the bank's figure");
-  await expect(bar.getByTestId("left-count")).toContainText("1 of 2 left");
+  await expect(bar.getByTestId("left-count")).toContainText("1 more card");
   const repeat = priya.locator("[data-testid=exception][data-check^='repeat:']");
   await repeat.getByTestId("choose-leave").click();
-  await repeat.getByTestId("exception-note").fill("Same payment reported twice");
-  await expect(bar.getByTestId("left-count")).toContainText("All settled");
+  await expect(bar.getByTestId("trace-preview")).toContainText("6 of 6");
   await expect(priya.getByTestId("save-intake")).toBeEnabled();
+  // What passed is folded away in a short table.
+  await expect(priya.getByTestId("passed")).toBeHidden();
+  await priya.getByTestId("passed-box").locator("summary").click();
+  await expect(priya.getByTestId("passed").locator("tr").first()).toBeVisible();
   // She can look up a payment reference from a new complaint.
   await priya.getByTestId("lookup-input").fill("tp0002794");
   await priya.getByTestId("lookup-ref").click();
@@ -393,12 +399,9 @@ test("Scalpel drafts with the mule-score model shown, the officer overrules one;
   await priya.goto("/case/CASE-001");
   // Step 1: the tickets are already in from the portal; the trace stays locked until the mismatches are settled.
   await expect(priya.getByTestId("packet-complaints").locator("tbody tr")).toHaveCount(7);
-  await expect(priya.getByTestId("trace-locked")).toBeDisabled();
-  await expect(priya.getByTestId("step").nth(1)).toHaveAttribute("data-state", "now");
-  await expect(priya.getByTestId("scalpel-work")).toContainText("1 differ");
+  await expect(priya.getByTestId("scalpel-work")).toContainText("2 need you");
   // Step 2: Scalpel checked the complaints; the wrong amount and the repeat report need her. No trace yet.
   await expect(priya.getByTestId("exception")).toHaveCount(2);
-  await expect(priya.getByTestId("passed").locator("li").first()).toBeVisible();
   await expect(priya.getByTestId("trace-it")).toHaveCount(0);
   await expect(priya.getByTestId("save-intake")).toBeDisabled();
   // Any number says how it was worked out.
@@ -480,9 +483,8 @@ test("Priya can still follow the money by hand; Scalpel then drafts for the acco
   test.setTimeout(90_000);
   const priya = await as(browser, "priya");
   await priya.goto("/case/CASE-001");
-  // The hand workbench is a real choice in step 3, open even before the checks.
-  await expect(priya.getByTestId("follow-step")).toBeVisible();
-  await expect(priya.getByTestId("board-locked")).toBeAttached();
+  // The hand workbench is offered right next to the trace button, even before the checks.
+  await expect(priya.getByTestId("intake-go").getByTestId("open-trail")).toBeVisible();
 
   await priya.getByTestId("open-trail").click();
   await priya.waitForURL("**/case/CASE-001/work");
