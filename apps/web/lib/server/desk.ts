@@ -756,6 +756,14 @@ export async function runTrace(u: User, caseId: string): Promise<ActionResult> {
   return { message: `Traced from ${count(lv.stats.payments, "payments")}: ${lv.stats.reached} accounts still hold victims' money. Scalpel's draft is ready for your review.` };
 }
 
+/** One click: save her answers to the exceptions, then run the trace from the payments she kept. */
+export async function saveAndTrace(u: User, caseId: string, raw: Record<string, { choice?: string; note?: string }>): Promise<ActionResult> {
+  const s = await store();
+  const d = fold(await s.chain(), await demoNow(s));
+  if (!d.intakes.has(caseId)) await saveIntake(u, caseId, raw);
+  return runTrace(u, caseId);
+}
+
 const count = (n: number, w: string) => `${n} ${n === 1 ? w.replace(/s$/, "") : w}`;
 
 /** She rules an arrow on the map "not scam money" (or takes that back). Scalpel re-runs the trace and says what moved. */

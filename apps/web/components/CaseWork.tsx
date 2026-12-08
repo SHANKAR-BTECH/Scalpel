@@ -80,7 +80,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
       <section className="card p-5" data-testid="trace-graph">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <p className="label">Step 3 of 5 · Where the money went</p>
+            <p className="label">Where the money went</p>
             <h2 className="mt-1 flex items-center gap-2">{playing && (info ? <span className="live-dot" /> : <span className="spinner" />)} The trace from the payments you confirmed</h2>
           </div>
           <div className="flex items-center gap-3">
@@ -279,7 +279,7 @@ function Board({ caseId, rows, cuts }: { caseId: string; rows: DraftRow[]; cuts:
     <section className="card p-5" id="step-board" data-testid="plan">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="flex items-center gap-1.5 label"><Bot size={13} aria-hidden />Step 4 of 5 · Scalpel&apos;s draft, for your review</p>
+          <p className="flex items-center gap-1.5 label"><Bot size={13} aria-hidden />Scalpel&apos;s draft, for your review</p>
           <h2 className="mt-0.5">{count(rows.length, "accounts")}: holds of <How v={inr(holds)} how={`The sum of the holds on the board right now, with your changes. A hold is never more than the victims' money still in the account.`} /></h2>
         </div>
         <p className="chip chip-blue" data-testid="reviews-left">{asked.filter((r) => ok(r)).length} of {asked.length} checked</p>

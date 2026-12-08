@@ -212,6 +212,11 @@ export async function saveIntakeAction(_: Result | null, f: FormData) {
   try { answers = JSON.parse(str(f, "answers") || "{}"); } catch { answers = {}; }
   return run(async () => D.saveIntake(await me(), str(f, "case"), answers && typeof answers === "object" ? answers : {}));
 }
+export async function saveAndTraceAction(_: Result | null, f: FormData) {
+  let answers: Record<string, { choice?: string; note?: string }> = {};
+  try { answers = JSON.parse(str(f, "answers") || "{}"); } catch { answers = {}; }
+  return run(async () => D.saveAndTrace(await me(), str(f, "case"), answers && typeof answers === "object" ? answers : {}));
+}
 export async function cutArrowAction(_: Result | null, f: FormData) {
   return run(async () => D.cutArrow(await me(), str(f, "case"), str(f, "from"), str(f, "to"), str(f, "reason"), str(f, "undo") === "yes"));
 }
