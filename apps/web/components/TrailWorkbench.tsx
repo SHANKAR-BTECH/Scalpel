@@ -49,6 +49,9 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
   const [check, setCheck] = useState<TrailCheck | null>(null);
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // What a click found missing (shown in red next to the button); goes once she acts.
+  const [need, setNeed] = useState<{ at: string; text: string } | null>(null);
+  useEffect(() => { setNeed(null); }, [sel.size, pins.length]);
   const [pending, go] = useTransition();
   const key = `scalpel-trail-v1:${caseId}`;
 
@@ -186,11 +189,12 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
                   <p className="text-[13px] muted">Opening <span className="money">{inr(stmt.opening)}</span> · closing <span className="money">{inr(stmt.closing)}</span></p>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <button type="button" className="btn btn-primary btn-sm" disabled={sel.size === 0} onClick={pinSelected} data-testid="pin-selected"><Pin size={13} aria-hidden /> Pin selected ({sel.size})</button>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => sel.size === 0 ? setNeed({ at: "pin", text: "Tick one or more payment rows in the statement below first." }) : pinSelected()} data-testid="pin-selected"><Pin size={13} aria-hidden /> Pin selected ({sel.size})</button>
                   {sel.size > 0 && <button type="button" className="link text-[13px]" onClick={() => setSel(new Set())}>Clear selection</button>}
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => fill("kyc", stmt.id)} data-testid="open-kyc">KYC card</button>
                   <span className="text-[12.5px] muted">A payment out to one of our accounts adds it to your trail. Other payments out are pinned as gone.</span>
                 </div>
+                {need?.at === "pin" && <p role="alert" className="mt-2 text-[13px] font-medium text-[var(--bad)]" data-testid="need-pin">{need.text}</p>}
                 <div className="mt-2 max-h-[460px] overflow-auto">
                   <table className="table w-full min-w-[720px] text-[13px]" data-testid="statement">
                     <thead><tr><th /><th>Time (IST)</th><th>Narration</th><th className="text-right">Debit</th><th className="text-right">Credit</th><th className="text-right">Balance</th><th /></tr></thead>
@@ -303,7 +307,8 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
         <section className="card p-4" data-testid="check-panel">
           <h2>Check my trail</h2>
           <p className="mt-1 text-[13px] muted">The server looks up every pin again against the bank&apos;s records and the rules engine. It tells you what your trail shows and what it misses. It never says hold or don&apos;t hold.</p>
-          <button type="button" className="btn btn-ghost mt-3" onClick={doCheck} disabled={pins.length === 0 || pending} data-testid="ai-check"><ShieldCheck size={14} aria-hidden /> Check my trail</button>
+          <button type="button" className="btn btn-ghost mt-3" onClick={() => pins.length === 0 ? setNeed({ at: "check", text: "Pin at least one payment first: open a statement, tick rows, then Pin selected." }) : doCheck()} disabled={pending} data-testid="ai-check"><ShieldCheck size={14} aria-hidden /> Check my trail</button>
+          {need?.at === "check" && <p role="alert" className="mt-2 text-[13px] font-medium text-[var(--bad)]" data-testid="need-check">{need.text}</p>}
           {check && <CheckResult c={check} pins={pins.length} />}
         </section>
 
@@ -313,9 +318,10 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
             <p className="mt-1 text-[13px] muted">Saving writes your pins and holds to the tamper-evident record. A decision on any account your trail reaches will point to this version.</p>
             <input className="input mt-3" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" className="btn btn-primary" onClick={() => doSave(true)} disabled={pins.length === 0 || pending} data-testid="save-and-back"><Save size={14} aria-hidden /> Use my trail in the case</button>
-              <button type="button" className="btn btn-ghost" onClick={() => doSave(false)} disabled={pins.length === 0 || pending} data-testid="save-trail">Save, stay here</button>
+              <button type="button" className="btn btn-primary" onClick={() => pins.length === 0 ? setNeed({ at: "save", text: "Pin at least one payment first: open a statement, tick rows, then Pin selected." }) : doSave(true)} disabled={pending} data-testid="save-and-back"><Save size={14} aria-hidden /> Use my trail in the case</button>
+              <button type="button" className="btn btn-ghost" onClick={() => pins.length === 0 ? setNeed({ at: "save", text: "Pin at least one payment first: open a statement, tick rows, then Pin selected." }) : doSave(false)} disabled={pending} data-testid="save-trail">Save, stay here</button>
             </div>
+            {need?.at === "save" && <p role="alert" className="mt-2 text-[13px] font-medium text-[var(--bad)]" data-testid="need-save">{need.text}</p>}
             {msg && <p role="status" className={`mt-2 text-[13px] ${msg.ok ? "text-[var(--good)]" : "text-[var(--bad)]"}`} data-testid="save-result">{msg.text}</p>}
             <a href={`/case/${caseId}`} className="btn btn-ghost mt-3" data-testid="back-nosave">Back to {caseId} without saving</a>
           </section>
