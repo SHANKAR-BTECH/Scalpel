@@ -3,7 +3,7 @@ import { Stagger } from "@/components/Stagger";
 import { ChevronRight } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
-import { headline, model } from "@/lib/server/world";
+import { headline, model, holderName } from "@/lib/server/world";
 import { ago, inr, inrShort, count } from "@/lib/format";
 import { SortSelect } from "@/components/SortSelect";
 
@@ -27,6 +27,8 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   const held = (c: S) => c.accounts.filter((a) => d.holdByAccount.has(a));
   const hl = headline();
   const total = hl.catchable;
+  // "Can't tell yet" calls whose review date has come: back at the top of her inbox.
+  const due = d.decisions.filter((x) => x.open && x.holderCall?.role === "unsure" && x.holderCall.review !== null && x.holderCall.review <= d.now);
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -39,6 +41,12 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
           <SortSelect value={key} options={Object.entries(SORTS).map(([k, v]) => ({ value: k, label: v.label }))} />
         </div>
       </div>
+      {due.length > 0 && (
+        <section className="mt-5 rounded-xl border-2 border-[var(--warn)] bg-[var(--warn-tint)] p-3 text-[13.5px]" data-testid="reviews-due">
+          <p className="font-semibold">Reviews due: {count(due.length, "accounts")} you marked &quot;can&apos;t tell yet&quot;</p>
+          <ul className="mt-1 space-y-0.5">{due.map((x) => <li key={x.did}><Link className="link" href={`/case/${x.caseId}`}>{holderName(m.accounts.get(x.account)!.a)}</Link> <span className="muted">({x.caseId}, review was due {ago(x.holderCall!.review!, d.now)})</span></li>)}</ul>
+        </section>
+      )}
       <Stagger className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="case-list">
         {cases.map((c, i) => {
           const h = held(c);

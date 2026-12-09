@@ -891,62 +891,105 @@ describe("mid-demo state at reset", () => {
   });
 });
 
-import { runTrace, sendPlan, reviewBrief, briefFor } from "@/lib/server/desk";
+import { runTrace, sendPlan, reviewBrief, briefFor, callHolder } from "@/lib/server/desk";
+import { signAll } from "./intake";
 import { draftPlan, aiWrong, lessonsOf } from "@/lib/server/coworker";
 describe("Scalpel as co-worker: Priya", () => {
   beforeEach(() => useStore(new MemoryStore()));
   const c1 = () => model().cases[0]!;
   const name = (x: string) => x;
-  it("Trace it saves Scalpel's trail; the draft flags at most four rows plus one random sure row", async () => {
+  it("Trace it saves Scalpel's trail; the draft splits accounts into mules and ordinary holders, with one random check", async () => {
     await expect(runTrace(userById("vikram")!, c1().id)).rejects.toThrow(/fraud officer/);
     await traceIt(priya, c1().id);
     const d = await desk();
     expect(d.trails.get(c1().id)!.source).toBe("scalpel");
     const rows = draftPlan(d, c1().id, name);
     expect(rows.length).toBeGreaterThan(5);
-    expect(rows.filter((r) => r.must && !r.spot).length).toBeLessThanOrEqual(4);
+    // Mules: the model reads a mule and the trace drafts a hold. Everyone else is her call.
+    for (const r of rows) expect(r.group === "mule").toBe(r.model?.reads === "mule" && r.choice === "HOLD" && !r.flag);
     expect(rows.filter((r) => r.spot).length).toBe(1);
-    // Nothing is wrong on purpose: every hold draft is the trace's figure, and no row leans on a planted assumption.
-    for (const r of rows) { expect(r.lean).toBeNull(); if (r.choice === "HOLD") expect(r.amount).toBe(r.fix); }
-    // The mule-score model is on every scored row: its score, whether it is sure, and its top clues by weight.
-    const scored = rows.filter((r) => r.model);
-    expect(scored.length).toBeGreaterThan(0);
-    for (const r of scored) {
-      expect(r.model!.sure).toBe(r.model!.score >= 0.8 || r.model!.score < 0.2);
-      const w = r.model!.top.map((c) => Math.abs(c.push));
-      expect([...w].sort((x, y) => y - x)).toEqual(w);
-    }
-    // Rows Scalpel flags come from the model's real weak spots (unsure, or disagreeing with the trace) or the rules.
-    for (const r of rows.filter((x) => x.must && !x.spot)) expect(r.flag).toBeTruthy();
+    expect(rows.find((r) => r.spot)!.group).toBe("mule");
+    // Before any call, every figure is Scalpel's fair share, and a mule call would never give less.
+    for (const r of rows) { expect(r.lean).toBeNull(); expect(r.amount).toBe(r.draft); expect(r.ifMule).toBeGreaterThanOrEqual(r.amount); }
+    // A one-click mule sign has a statement row to cite.
+    for (const r of rows.filter((x) => x.group === "mule")) expect(r.ledger.some((e) => e.id === r.cite)).toBe(true);
     const bs = rows.find((r) => r.evidence.length > 0)!;
-    expect(bs.evidence.some((e) => e.kind === "victim" || e.kind === "move")).toBe(true);
     expect(new Set(bs.evidence.map((e) => e.id)).size).toBe(bs.evidence.length);
   });
-  it("the plan won't send until every asked-for row is reviewed; changes and the caught mistake are recorded", async () => {
+  it("the plan won't send until every account is signed at its current figure and the random check is opened", async () => {
     await traceIt(priya, c1().id);
     const rows = draftPlan(await desk(), c1().id, name);
-    await expect(sendPlan(priya, c1().id, [])).rejects.toThrow(/Review/);
-    const bs = rows.filter((r) => r.must && r.choice === "HOLD" && r.amount >= 4000_00)[0] ?? rows.filter((r) => r.must)[0]!;
-    const half = Math.floor(bs.fix / 200) * 100;
-    const answers = rows.filter((r) => r.must).map((r) => r === bs
-      ? { account: r.account, verdict: "change" as const, choice: "HOLD", amount: half, reason: "Score unclear: hold now, check more", note: "Holder says half was a real sale; hold the rest" }
-      : { account: r.account, verdict: "agree" as const, reason: "The payments match the draft", typed: r.proof });
-    await expect(sendPlan(priya, c1().id, answers.map((a) => a.account === bs.account ? { ...a, amount: Math.floor(bs.fix / 100) * 100 + 1000_00 } : a))).rejects.toThrow(/more than this account may hold/);
-    const res = await sendPlan(priya, c1().id, answers);
-    expect(res.message).not.toMatch(/mistake/);
-    // One notification for the whole plan, not one per row.
+    await expect(sendPlan(priya, c1().id, [])).rejects.toThrow(/Sign /);
+    const ord = rows.find((r) => r.group === "ordinary" && r.choice === "HOLD")!;
+    await expect(callHolder(priya, c1().id, ord.account, "innocent", [], "Shop with regular trade", null, "")).rejects.toThrow(/Click the statement row/);
+    await expect(callHolder(priya, c1().id, ord.account, "innocent", [ord.facts[0]!.id], "", null, "")).rejects.toThrow(/why/);
+    await expect(callHolder(priya, c1().id, ord.account, "mule", [ord.facts[0]!.id], "x", null, "")).rejects.toThrow(/cite at least one statement row/);
+    await expect(callHolder(priya, c1().id, ord.account, "unsure", [ord.facts[0]!.id], "Need the shop's invoices", null, "")).rejects.toThrow(/review date/);
+    const opened = await signAll(priya, c1().id);
+    const spot = rows.find((r) => r.spot)!;
+    await expect(sendPlan(priya, c1().id, [], { opened: opened.filter((a) => a !== spot.account) })).rejects.toThrow(/random check/);
+    const res = await sendPlan(priya, c1().id, [], { opened });
+    expect(res.message).toMatch(/Plan sent/);
     const { store } = await import("@/lib/server/store");
     const vn = (await (await store()).notes("vikram")).filter((n) => n.text.includes(c1().id));
     expect(vn).toHaveLength(1);
-    expect(vn[0]!.text).toMatch(/sent the plan/);
     const d = await desk();
     expect(draftPlan(d, c1().id, name)).toEqual([]);
-    const dec = d.decisionByAccount.get(bs.account)!;
-    expect(dec.choice).toBe("HOLD");
-    expect(dec.amount).toBe(half);
-    expect(dec.changedAfterAi).toBe(true);
-    expect(dec.draftWrong).toBe(false);
-    expect(d.decisions.filter((x) => x.reviewed === "unopened").length).toBe(rows.filter((r) => !r.must).length);
+    for (const a of opened) expect(d.decisionByAccount.get(a)!.holderCall).toBeTruthy();
+  });
+});
+
+describe("Priya's holder calls move the money (CASE-001)", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  const id = "CASE-001";
+  const fig = async (n: string) => draftPlan(await desk(), id, (x) => x).find((r) => r.name === n)!;
+  it("a mule call counts the holder's own money as spent first: Sarita Khan ₹1,67,356 → ₹1,97,375", async () => {
+    await traceIt(priya, id);
+    const s0 = await fig("Sarita Khan");
+    expect(s0.amount).toBe(167356_00);
+    expect(s0.ifMule).toBe(197375_00);
+    const res = await callHolder(priya, id, s0.account, "mule", [s0.cite!], "", null, "");
+    expect(res.message).toMatch(/₹1,97,375/);
+    const s1 = await fig("Sarita Khan");
+    expect(s1.amount).toBe(197375_00);
+    expect(s1.draft).toBe(167356_00);
+    // Taking the call back returns the fair share.
+    await callHolder(priya, id, s0.account, "", [], "", null, "");
+    expect((await fig("Sarita Khan")).amount).toBe(167356_00);
+  });
+  it("one call can move another account's figure, and a signed figure that moves must be signed again", async () => {
+    await traceIt(priya, id);
+    const t0 = await fig("Tenzin Pandey");
+    await callHolder(priya, id, t0.account, "innocent", [t0.facts[0]!.id], "Salary account, checked statement", null, "");
+    expect((await fig("Tenzin Pandey")).stale).toBe(false);
+    const s = await fig("Sarita Khan");
+    const res = await callHolder(priya, id, s.account, "mule", [s.cite!], "", null, "");
+    expect(res.message).toMatch(/Tenzin Pandey/);
+    const t1 = await fig("Tenzin Pandey");
+    expect(t1.amount).not.toBe(t0.amount);
+    expect(t1.stale).toBe(true);
+    await expect(sendPlan(priya, id, [], {})).rejects.toThrow(/Sign /);
+  });
+  it("whatever the calls, no hold exceeds the victims' money that came in or the balance, and the case total never exceeds what was traced", async () => {
+    await traceIt(priya, id);
+    const lvOf = async () => (await import("@/lib/server/coworker")).liveOf(await desk(), id)!;
+    for (const roleOf of [() => "innocent", (r: { read: string | null }) => r.read ?? "innocent", () => "mule"]) {
+      useStore(new MemoryStore());
+      await traceIt(priya, id);
+      await signAll(priya, id, (r) => (roleOf(r) === "mule" && r.choice === "HOLD" ? "mule" : "innocent"));
+      const rows = draftPlan(await desk(), id, (x) => x);
+      const lv = await lvOf();
+      for (const r of rows) {
+        const v = lv.views.get(r.account)!;
+        // Victims' money traced here can never be more than what came in, nor the lowest balance after it came.
+        expect(r.amount).toBeLessThanOrEqual(v.traced);
+        expect(v.traced).toBeLessThanOrEqual(lv.tr.accounts[r.account]!.receivedTaint + (v.traced - (lv.view.shareOf[r.account] ?? 0)));
+        expect(r.amount).toBeLessThanOrEqual(v.balance);
+      }
+      const held = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.amount : 0), 0);
+      expect(held).toBeLessThanOrEqual(lv.view.catchable + rows.reduce((t, r) => t + (r.traced - (lv.view.shareOf[r.account] ?? 0)), 0));
+      expect(lv.view.catchable + lv.view.movedOut).toBeLessThanOrEqual(model().cases.find((c) => c.id === id)!.complaints.reduce((t, k) => t + W.txns.find((x) => x.id === k.txnId)!.amount, 0));
+    }
   });
 });
 
@@ -1019,8 +1062,9 @@ describe("Vikram approves clean holds together", () => {
     const c = model().cases[0]!;
     await traceIt(priya, c.id);
     const rows = draftPlan(await desk(), c.id, (x) => x);
-    // She opens and agrees with every row; only rows she opened, that Scalpel didn't flag, can be clean.
-    await sendPlan(priya, c.id, rows.map((r) => ({ account: r.account, verdict: "agree" as const, reason: "The payments match the draft", typed: r.proof })));
+    // She signs every account with Scalpel's read; only calls that agree with Scalpel, on unflagged rows, can be clean.
+    void rows;
+    await sendPlan(priya, c.id, [], { opened: await signAll(priya, c.id) });
     let d = await desk();
     const g = cleanGroup(d, vik.id);
     for (const pid of g.pids) {
@@ -1177,13 +1221,11 @@ describe("Priya's intake and live trace", () => {
     await cutArrow(priya, id, arrow.from, arrow.to, "", true);
     expect(await total()).toBe(before);
   });
-  it("agreeing on a box Scalpel asked her to check needs the figure typed from the evidence", async () => {
+  it("Scalpel's pre-send check needs her note, and the handover goes on the record", async () => {
     await traceIt(priya, id);
-    const rows = draftPlan(await desk(), id, (x) => x);
-    const ans = rows.filter((r) => r.must).map((r) => ({ account: r.account, verdict: "agree" as const, typed: r.proof + 500_00 }));
-    await expect(sendPlan(priya, id, ans)).rejects.toThrow(/type the victims' money/);
-    await expect(sendPlan(priya, id, ans.map((a, i) => ({ ...a, typed: rows.filter((r) => r.must)[i]!.proof })), { warnings: ["2 boxes were never opened."] })).rejects.toThrow(/short note/);
-    await sendPlan(priya, id, ans.map((a, i) => ({ ...a, typed: rows.filter((r) => r.must)[i]!.proof })), { warnings: ["2 boxes were never opened."], override: "The rest were sure; I read the trail", handover: "Vikram: three holds, one salary account to check." });
+    const opened = await signAll(priya, id);
+    await expect(sendPlan(priya, id, [], { opened, warnings: ["₹1,00,000 not held."] })).rejects.toThrow(/short note/);
+    await sendPlan(priya, id, [], { opened, warnings: ["₹1,00,000 not held."], override: "Requests go back to the police", handover: "Vikram: three holds, one salary account to check." });
     expect((await desk()).handovers.get(id)!.text).toMatch(/Vikram/);
   });
 });
@@ -1203,14 +1245,17 @@ describe("every screen uses the officer's live trace", () => {
     const lv2 = liveOf(await desk(), id)!;
     expect(ruledOutMoney(lv2)).toBeGreaterThan(0);
     const rows = draftPlan(await desk(), id, (x) => x);
-    await sendPlan(priya, id, rows.filter((r) => r.must).map((r) => ({ account: r.account, verdict: "agree" as const, typed: r.proof })), { warnings: ["x"], override: "Checked the trail myself" });
+    void rows;
+    await sendPlan(priya, id, [], { opened: await signAll(priya, id), warnings: ["x"], override: "Checked the trail myself" });
     const d = await desk();
+    // Her mule calls changed the figures again after the cut: every screen shows the trace as it stands now.
+    const lv3 = liveOf(d, id)!;
     for (const p of d.proposals.filter((x) => x.caseId === id && x.kind === "HOLD")) {
-      const live = lv2.views.get(p.account)!.traced;
+      const live = lv3.views.get(p.account)!.traced;
       expect(briefFor(d, p.pid)!.rec.traced).toBe(live);
       expect(caseProof(d, id)!.rows.find((r) => r.account === p.account)!.traced).toBe(live);
     }
-    expect(caseProof(d, id)!.totals.ruledOut).toBe(ruledOutMoney(lv2));
+    expect(caseProof(d, id)!.totals.ruledOut).toBe(ruledOutMoney(lv3));
     await expect(cutArrow(priya, id, arrow.from, arrow.to, "", true)).rejects.toThrow(/plan for this case is sent/);
   });
 });

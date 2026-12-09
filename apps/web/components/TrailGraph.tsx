@@ -12,7 +12,8 @@ const fill: Record<GNode["kind"], string> = { phone: "var(--phone-tint)", victim
 const stroke: Record<GNode["kind"], string> = { phone: "var(--phone)", victim: "var(--line-strong)", mule: "var(--fg)", innocent: "var(--line-strong)", group: "var(--line-strong)", exit: "var(--line-strong)" };
 
 /** `onEdge`: arrows between two real accounts become clickable (she can rule one out); `picked` is the one selected. */
-export function TrailGraph({ g, reveal, pulse = true, showChain = true, legend = true, onEdge, picked }: { g: Graph; reveal?: number; pulse?: boolean; showChain?: boolean; legend?: boolean; onEdge?: (e: { from: string; to: string; amount: number }) => void; picked?: string | null }) {
+/** `onNode`: account boxes become clickable (opens that account's panel); `focus` is the account open now. */
+export function TrailGraph({ g, reveal, pulse = true, showChain = true, legend = true, onEdge, picked, onNode, focus }: { g: Graph; reveal?: number; pulse?: boolean; showChain?: boolean; legend?: boolean; onEdge?: (e: { from: string; to: string; amount: number }) => void; picked?: string | null; onNode?: (id: string) => void; focus?: string | null }) {
   const [hover, setHover] = useState<string | null>(null);
   // Spread the columns across the full width of the box; on a phone keep the minimum gap and scroll sideways.
   const box = useRef<HTMLDivElement>(null);
@@ -121,9 +122,12 @@ export function TrailGraph({ g, reveal, pulse = true, showChain = true, legend =
           const p = pos.get(n.id)!;
           const held = n.status === "held", pending = n.status === "pending";
           const chained = inChain.has(n.id);
+          const clickable = Boolean(onNode) && (n.kind === "mule" || n.kind === "innocent");
           const node = (
-            <g transform={`translate(${p.x},${p.y})`} className="node-in" style={{ animationDelay: `${n.col * 140}ms`, cursor: n.href ? "pointer" : "default" }}
-              onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)} data-node={n.kind}>
+            <g transform={`translate(${p.x},${p.y})`} className="node-in" style={{ animationDelay: `${n.col * 140}ms`, cursor: n.href || clickable ? "pointer" : "default" }}
+              onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)} data-node={n.kind} data-account={clickable ? n.id : undefined}
+              onClick={clickable ? () => onNode!(n.id) : undefined}>
+              {focus === n.id && <rect x={-4} y={-4} width={W + 8} height={H + 8} rx="4" fill="none" stroke="var(--fg)" strokeWidth="2" />}
               {chained && !still && <rect width={W} height={H} rx="2" fill="none" stroke={n.kind === "phone" ? "var(--phone)" : "var(--accent)"} strokeWidth="2" className="ring-pulse" />}
               <rect width={W} height={H} rx="2" fill={held ? "var(--accent-tint)" : fill[n.kind]} stroke={held ? "var(--accent)" : pending ? "var(--warn)" : chained && n.kind !== "phone" ? "var(--accent)" : stroke[n.kind]}
                 strokeWidth={held || pending || chained || n.kind === "mule" ? 1.6 : 1} strokeDasharray={n.kind === "group" ? "3 3" : undefined} />
@@ -133,7 +137,7 @@ export function TrailGraph({ g, reveal, pulse = true, showChain = true, legend =
               {n.tip && <title>{n.tip}</title>}
             </g>
           );
-          return n.href ? <a key={n.id} href={n.href}>{node}</a> : <g key={n.id}>{node}</g>;
+          return n.href && !clickable ? <a key={n.id} href={n.href}>{node}</a> : <g key={n.id}>{node}</g>;
         })}
       </svg>
       {legend && (

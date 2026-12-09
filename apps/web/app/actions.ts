@@ -217,6 +217,12 @@ export async function saveAndTraceAction(_: Result | null, f: FormData) {
   try { answers = JSON.parse(str(f, "answers") || "{}"); } catch { answers = {}; }
   return run(async () => D.saveAndTrace(await me(), str(f, "case"), answers && typeof answers === "object" ? answers : {}));
 }
+export async function holderCallAction(_: Result | null, f: FormData) {
+  const day = str(f, "review").trim();
+  // The review date comes from a date box (yyyy-mm-dd); it is taken as the end of that day, India time.
+  const review = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T23:59:00+05:30`) : null;
+  return run(async () => D.callHolder(await me(), str(f, "case"), str(f, "account"), str(f, "role"), str(f, "cited").split(",").filter(Boolean), str(f, "reason"), review, str(f, "finding")));
+}
 export async function cutArrowAction(_: Result | null, f: FormData) {
   return run(async () => D.cutArrow(await me(), str(f, "case"), str(f, "from"), str(f, "to"), str(f, "reason"), str(f, "undo") === "yes"));
 }

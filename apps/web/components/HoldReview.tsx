@@ -20,7 +20,9 @@ const CODE_OF: Record<BriefKey, string> = { path: CODES[0]!, amount: CODES[1]!, 
 const VIEW: Record<BriefKey, "path" | "amount" | "police" | "impact"> = { path: "path", amount: "amount", income: "impact", police: "police" };
 
 export interface SavedReview { answers: Record<string, { verdict: string; note: string }>; problem: boolean; findings: Findings; revised: number; passAt?: Record<string, boolean> | null }
-export interface PriyaWork { by: string; draft: string | null; final: string; changed: boolean; reviewed: string | null; reason: string; note: string | null }
+export interface PriyaWork { by: string; draft: string | null; final: string; changed: boolean; reviewed: string | null; reason: string; note: string | null;
+  /** Her call on who holds the money: what she cited, Scalpel's own read, and a review date for "can't tell yet". */
+  call?: { role: string; scalpel: string | null; cited: string[]; why: string | null; review: string | null; overdue: boolean; fair: number } | null }
 
 export function HoldReview({ pid, r, brief, saved, priya, ask }: { pid: string; r: Review; brief: BriefCheck[]; saved: SavedReview | null; priya: PriyaWork | null; ask?: AskAnswer[] | null }) {
   // Flagged checks show their evidence from the start, so he reads before he answers. Nothing is locked.
@@ -51,6 +53,10 @@ export function HoldReview({ pid, r, brief, saved, priya, ask }: { pid: string; 
             <p className="mt-0.5">{priya.changed ? <>Scalpel drafted <b>{priya.draft}</b>; {priya.by} changed it to <b>{priya.final}</b>. Why: {priya.reason}{priya.note ? ` (“${priya.note}”)` : ""}.</>
               : <>Scalpel drafted <b>{priya.draft}</b>; {priya.by} {priya.reviewed === "agree" ? "reviewed it and agreed" : priya.reviewed === "unopened" ? "sent it as drafted without opening it" : "kept it"}.{priya.note ? ` “${priya.note}”` : ""}</>}</p>
           ) : <p className="mt-0.5">{priya.by} proposed <b>{priya.final}</b>. {priya.reason}{priya.note ? ` (“${priya.note}”)` : ""}</p>}
+          {priya.call && (
+            <p className="mt-1" data-testid="priya-call">Her call: <b>{priya.call.role}</b>{priya.call.scalpel && priya.call.scalpel !== priya.call.role ? ` (Scalpel read ${priya.call.scalpel.toLowerCase()})` : ""}. Cited: {priya.call.cited.join(", ")}.{priya.call.why ? ` Why: ${priya.call.why}.` : ""}
+              {priya.call.review && <span className={priya.call.overdue ? " font-semibold text-[var(--bad)]" : ""}> Review by {priya.call.review}{priya.call.overdue ? " (overdue)" : ""}.</span>}</p>
+          )}
         </div>
       )}
 
