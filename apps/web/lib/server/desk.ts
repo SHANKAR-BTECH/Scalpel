@@ -32,7 +32,7 @@ import { norm as tnorm, T } from "./telcodata";
 import { returnSplit, ORDER_KINDS, POLICE_RESTORE_BELOW, type OrderKind, type SplitLine } from "./closing";
 const REVIEW_LABEL: Record<string, string> = { path: "money path", amount: "amount", police: "police request", impact: "holder impact" };
 import type { TrailPin, TrailHolds } from "@/lib/trail";
-import { intakeChecks, leftOutOf, liveCase, txnsOfArrow, endName, type Intake, type Cut, type CheckChoice } from "./live";
+import { intakeChecks, leftOutOf, liveCase, liveAccount, mulesOf, txnsOfArrow, endName, type Intake, type Cut, type CheckChoice } from "./live";
 
 /** Lower-case only the first letter, so acronyms (CEIR, SIMs, DoT) keep their case inside a sentence. */
 const lc = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
@@ -70,7 +70,7 @@ export interface TelcoAction { kind: "IMEI" | "MSISDN" | "ROUTE"; value: string;
 export interface SimCheck { msisdn: string; swappedHoursAgo: number | null; at: number; by: string }
 
 /** One person-vs-AI decision on an account. Overruling a confident AI needs the supervisor's sign-off. */
-export interface Decision { changedAfterAi: boolean; draft: { choice: Choice; amount: number | null } | null; reviewed: string | null; draftWrong: boolean; caught: boolean; flagged: boolean;
+export interface Decision { holderCall: HolderCall | null; changedAfterAi: boolean; draft: { choice: Choice; amount: number | null } | null; reviewed: string | null; draftWrong: boolean; caught: boolean; flagged: boolean;
   did: string; account: string; caseId: string; by: string; at: number;
   ai: { suggest: Choice; confidence: number; clash: string | null };
   choice: Choice; reason: string; note: string; agreed: boolean; needsSignoff: boolean; pid?: string;
@@ -126,7 +126,17 @@ export interface SavedTrace { alert: string; version: number; hash: string; pins
 /** An officer's saved money trail for one case (latest version wins; every version stays in the record). */
 export interface SavedTrail { caseId: string; version: number; hash: string; pins: TrailPin[]; holds: TrailHolds; note: string; by: string; at: number; reached: string[]; source: "scalpel" | "hand";
   /** Scalpel trails only: complaints she left out at intake (their payments) and arrows she ruled "not scam money". */
-  leftOut: string[]; cuts: Cut[] }
+  leftOut: string[]; cuts: Cut[];
+  /** Scalpel trails only: her signed call on who holds the money in each account (see callHolder). */
+  calls: Record<string, HolderCall> }
+
+/** Who the officer says holds the money in one account. Only "mule" changes the counting rule. */
+export type HolderRole = "mule" | "innocent" | "takeover" | "unsure";
+export const HOLDER_ROLES: HolderRole[] = ["mule", "innocent", "takeover", "unsure"];
+export const ROLE_LABEL: Record<HolderRole, string> = { mule: "Acting as a mule (suspected)", innocent: "Innocent receiver", takeover: "Account taken over", unsure: "Can't tell yet" };
+export interface HolderCall { role: HolderRole; cited: string[]; reason: string; review: number | null; finding: string;
+  /** The figure on the account when she signed (paise) and Scalpel's fair-share draft then: a later call that moves it reopens it. */
+  amount: number; draft: number; scalpel: HolderRole | null; by: string; at: number }
 
 export interface Desk {
   now: number; chain: AuditEntry[];
@@ -222,7 +232,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         break;
       }
       case "DECISION":
-        decisions.set(p.did, { did: p.did, account: p.account, caseId: e.caseId, by: e.actor, at: e.at, ai: p.ai, choice: p.choice, reason: p.reason, note: p.note ?? "", agreed: p.agreed, needsSignoff: p.needsSignoff, pid: p.pid ?? undefined, open: true, trail: p.trail ?? null, amount: p.amount ?? null, changedAfterAi: Boolean(p.changedAfterAi), draft: p.draft ?? null, reviewed: p.reviewed ?? null, draftWrong: Boolean(p.draftWrong), caught: Boolean(p.caught), flagged: Boolean(p.flagged) });
+        decisions.set(p.did, { did: p.did, account: p.account, caseId: e.caseId, by: e.actor, at: e.at, ai: p.ai, choice: p.choice, reason: p.reason, note: p.note ?? "", agreed: p.agreed, needsSignoff: p.needsSignoff, pid: p.pid ?? undefined, open: true, trail: p.trail ?? null, amount: p.amount ?? null, changedAfterAi: Boolean(p.changedAfterAi), draft: p.draft ?? null, reviewed: p.reviewed ?? null, draftWrong: Boolean(p.draftWrong), caught: Boolean(p.caught), flagged: Boolean(p.flagged), holderCall: p.holderCall ?? null });
         break;
       case "SIGNOFF": {
         const dd = decisions.get(p.did);
@@ -303,8 +313,17 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         break;
       case "TRAIL_SAVED":
         trails.set(p.caseId, { caseId: p.caseId, version: p.version, hash: p.hash, pins: p.pins, holds: p.holds ?? {}, note: p.note ?? "", by: e.actor, at: e.at, reached: Array.isArray(p.reached) ? p.reached : reachedOf(p.pins), source: p.source === "scalpel" ? "scalpel" : "hand",
-          leftOut: Array.isArray(p.leftOut) ? p.leftOut : [], cuts: Array.isArray(p.cuts) ? p.cuts : [] });
+          leftOut: Array.isArray(p.leftOut) ? p.leftOut : [], cuts: Array.isArray(p.cuts) ? p.cuts : [], calls: p.calls && typeof p.calls === "object" ? p.calls : {} });
         break;
+      case "HOLDER_CALL": {
+        const t = trails.get(p.caseId);
+        if (t) {
+          const calls = { ...t.calls };
+          if (p.call) calls[p.account] = p.call; else delete calls[p.account];
+          trails.set(p.caseId, { ...t, version: p.version, hash: p.hash ?? t.hash, reached: Array.isArray(p.reached) ? p.reached : t.reached, calls, by: e.actor, at: e.at });
+        }
+        break;
+      }
       case "POLICE_ASK":
         policeAsks.set(p.caseId, [...(policeAsks.get(p.caseId) ?? []), { what: String(p.what), to: String(p.to), by: e.actor, at: e.at }]);
         break;
@@ -614,19 +633,22 @@ export async function decideAccount(u: User, account: string, choice: Choice, re
   must(["HOLD", "NO_HOLD", "SEND_BACK"].includes(choice), "Pick what to do.");
   must((REASONS as readonly string[]).includes(reason), "Pick a reason.");
   const m = model();
-  const v = m.accounts.get(account);
-  must(v, "Unknown account.");
-  const caseId = m.caseOfAccount.get(account) ?? "CASE-?";
+  must(m.accounts.get(account), "Unknown account.");
   const s = await store();
   const now = await demoNow(s);
   const d0 = fold(await s.chain(), now);
-  const ai = aiView(v, now, d0.fri.get(v.phone?.msisdn ?? "")?.band);
   const tr = d0.trailOfAccount.get(account);
   must(tr, "Follow the money to this account in the trail workbench and save your trail before deciding.");
+  const caseId = tr.caseId;
+  // The account as her trail sees it: her ruled-out arrows and her holder calls are already in the figures.
+  const v = liveAccount(d0.trails, caseId, account);
+  const ai = aiView(v, now, d0.fri.get(v.phone?.msisdn ?? "")?.band);
   // Holds are whole rupees on every path: a typed amount must be, and a trail or draft figure is floored once here.
   const hold = choice === "HOLD" ? (amount ?? Math.floor((tr.holds[account] ?? ai.amount) / 100) * 100) : 0;
   must(Number.isInteger(hold) && hold >= 0 && hold % 100 === 0, "Type the hold amount in whole rupees.");
   must(!(choice === "HOLD" && hold > ai.amount), `That is more than this account may hold: at most ${inr(ai.amount)} (the victims' money here, within what the police asked).`);
+  // The hard cap, whatever counting rule her call picked: never more than the victims' money that came in, nor the balance.
+  must(!(choice === "HOLD" && (hold > v.traced || hold > v.balance)), `That is more than this account may hold: victims' money here ${inr(v.traced)}, balance ${inr(v.balance)}.`);
   must(!(choice === "HOLD" && hold < 1000_00 && ai.amount >= 1000_00), "A hold must be at least ₹1,000.");
   must(!(choice === "HOLD" && ai.suggest === "SEND_BACK"), `This police request can't be used as it is (${ai.rules[0] ?? "rules"}). Send it back, or wait for a valid one.`);
   must(!(choice === "HOLD" && ai.amount <= 0), "There is no victims' money left here to hold.");
@@ -723,8 +745,8 @@ export async function saveIntake(u: User, caseId: string, raw: Record<string, { 
   return { message: checks.length ? `Intake saved: ${checks.length} exception${checks.length === 1 ? "" : "s"} settled${leftOut.length ? `, ${leftOut.length} payment${leftOut.length === 1 ? "" : "s"} left out` : ""}. You can start the trace.` : "Intake saved. You can start the trace." };
 }
 
-function livePins(caseId: string, leftOut: string[], cuts: Cut[]) {
-  const lv = liveCase(caseId, leftOut, cuts)!;
+function livePins(caseId: string, leftOut: string[], cuts: Cut[], mules: string[] = []) {
+  const lv = liveCase(caseId, leftOut, cuts, mules)!;
   const out = new Set(leftOut);
   const c = model().cases.find((x) => x.id === caseId)!;
   const vs = new Set(c.complaints.filter((k) => !out.has(k.txnId)).map((k) => k.victim));
@@ -751,7 +773,7 @@ export async function runTrace(u: User, caseId: string): Promise<ActionResult> {
   must(!prev, "Scalpel's trace is already your trail for this case.");
   const { lv, pins, reached } = livePins(caseId, intake.leftOut, []);
   const hash = trailHash(pins, {});
-  await s.append([{ at: now, actor: u.id, type: "TRAIL_SAVED", caseId, payload: { caseId, version: 1, hash, pins, holds: {}, note: "Traced by Scalpel from the payments you confirmed.", reached, source: "scalpel", leftOut: intake.leftOut, cuts: [] } }],
+  await s.append([{ at: now, actor: u.id, type: "TRAIL_SAVED", caseId, payload: { caseId, version: 1, hash, pins, holds: {}, note: "Traced by Scalpel from the payments you confirmed.", reached, source: "scalpel", leftOut: intake.leftOut, cuts: [], calls: {} } }],
     (ch) => must(!fold(ch, now).trails.has(caseId), "Someone started this trace at the same time. Reload and try again."));
   return { message: `Traced from ${count(lv.stats.payments, "payments")}: ${lv.stats.reached} accounts still hold victims' money. Scalpel's draft is ready for your review.` };
 }
@@ -784,9 +806,9 @@ export async function cutArrow(u: User, caseId: string, from: string, to: string
   must(!busy, "That account is already decided; this arrow can't change now.");
   const cuts = undo ? tr.cuts.filter((x) => !(x.from === from && x.to === to)) : [...tr.cuts, { from, to, reason: why }];
   const before = draftTotal(d, caseId);
-  const { pins, reached } = livePins(caseId, tr.leftOut, cuts);
+  const { pins, reached } = livePins(caseId, tr.leftOut, cuts, mulesOf(tr));
   const version = tr.version + 1;
-  await s.append([{ at: now, actor: u.id, type: "TRAIL_SAVED", caseId, payload: { caseId, version, hash: trailHash(pins, {}), pins, holds: {}, note: undo ? `Put back ${endName(from)} → ${endName(to)}.` : `Ruled out ${endName(from)} → ${endName(to)}: ${why}`, reached, source: "scalpel", leftOut: tr.leftOut, cuts: cuts as unknown as Json } }],
+  await s.append([{ at: now, actor: u.id, type: "TRAIL_SAVED", caseId, payload: { caseId, version, hash: trailHash(pins, {}), pins, holds: {}, note: undo ? `Put back ${endName(from)} → ${endName(to)}.` : `Ruled out ${endName(from)} → ${endName(to)}: ${why}`, reached, source: "scalpel", leftOut: tr.leftOut, cuts: cuts as unknown as Json, calls: tr.calls as unknown as Json } }],
     (ch) => must((fold(ch, now).trails.get(caseId)?.version ?? 0) === version - 1, "Someone changed this trail at the same time. Reload and try again."));
   const after = draftTotal(fold(await s.chain(), now), caseId);
   const diff = after.total - before.total, gone = before.accounts - after.accounts;
@@ -798,71 +820,109 @@ function draftTotal(d: Desk, caseId: string) {
   return { total: rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.amount : 0), 0), accounts: rows.length };
 }
 
-export interface PlanAnswer { account: string; verdict: "agree" | "change" | ""; choice?: string; amount?: number | null; reason?: string; note?: string;
-  /** On a box Scalpel asked her to check: the figure she read off the evidence (paise). */
-  typed?: number | null;
-  /** Her own points on this account. */
-  notes?: string[] }
-export interface PlanExtra { handover?: string; warnings?: string[]; override?: string }
+/** What she sends with the plan: the handover note, Scalpel's pre-send warnings and her answer to them, and the
+ *  accounts she opened (the random check must be one of them). */
+export interface PlanExtra { handover?: string; warnings?: string[]; override?: string; opened?: string[] }
+export type PlanAnswer = { account: string };
 
-/** She sends the plan. Every row Scalpel asked her to review needs her answer; the rest go as drafted, and the
- *  record keeps the draft, what she changed, why, and which rows she never opened. */
-export async function sendPlan(u: User, caseId: string, raw: PlanAnswer[], extra: PlanExtra = {}): Promise<ActionResult> {
+const ROLE_REASON: Record<HolderRole, string> = { mule: REASONS[0], innocent: REASONS[0], takeover: REASONS[2], unsure: REASONS[4] };
+
+/** Her call on who holds the money in one account, signed with the rows and facts she cites. A "mule" call makes the
+ *  trace count that holder's own money as spent first, so the whole case re-traces; the answer says what moved. */
+export async function callHolder(u: User, caseId: string, account: string, role: string, cited: string[], reason: string, review: number | null, finding: string): Promise<ActionResult> {
+  must(u.role === "officer", "Only the fraud officer works a case.");
+  const { userById } = await import("@/lib/users");
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  const tr = d.trails.get(caseId);
+  must(tr && tr.source === "scalpel", "Start the trace first.");
+  must(!d.decisions.some((x) => x.caseId === caseId) && !d.proposals.some((p) => p.caseId === caseId && !p.seed), "The plan for this case is sent: the calls are fixed now.");
+  const name = (id: string) => userById(id)?.name ?? id;
+  const before = draftPlan(d, caseId, name);
+  const row = before.find((r) => r.account === account);
+  must(row, "That account isn't on this case's draft.");
+  const calls: Record<string, HolderCall> = { ...tr.calls };
+  let message: string;
+  if (role === "") {
+    must(calls[account], "There is no call to take back.");
+    delete calls[account];
+    message = `Took back your call on ${row.name}.`;
+  } else {
+    must((HOLDER_ROLES as string[]).includes(role), "Pick who holds the money.");
+    const r = role as HolderRole;
+    const ids = new Set([...row.ledger.map((e) => e.id), ...row.facts.map((f) => f.id)]);
+    const cites = [...new Set((cited ?? []).map(String))].filter((x) => ids.has(x)).slice(0, 6);
+    must(cites.length > 0, "Click the statement row or fact that convinced you.");
+    must(r !== "mule" || cites.some((x) => row.ledger.some((e) => e.id === x)), "A mule call raises the hold: cite at least one statement row.");
+    const why = reason.trim().slice(0, 300);
+    must(r === "mule" || why.length >= 5, "Say in a few words why (for example: shop with regular trade, paid for goods).");
+    must(!row.read || row.read === r || why.length >= 5, "You are going against Scalpel's read: say why.");
+    if (r === "unsure") must(review !== null && Number.isFinite(review) && review > now && review <= now + 30 * DAY, "Pick a review date within 30 days.");
+    calls[account] = { role: r, cited: cites, reason: why, review: r === "unsure" ? review : null, finding: finding.trim().slice(0, 300), amount: 0, draft: row.draft, scalpel: row.read, by: u.id, at: now };
+    message = "";
+  }
+  // Re-trace with her calls, and sign the figure as it now stands.
+  const mules = Object.entries(calls).filter(([, c]) => c.role === "mule").map(([a]) => a);
+  const after = draftPlan({ ...d, trails: new Map(d.trails).set(caseId, { ...tr, calls }) } as Desk, caseId, name);
+  const now1 = after.find((x) => x.account === account);
+  if (calls[account]) {
+    calls[account]!.amount = now1?.amount ?? 0;
+    if (!calls[account]!.finding) calls[account]!.finding = `${ROLE_LABEL[calls[account]!.role]}: ${now1?.choice === "HOLD" ? `hold ${inr(now1.amount)}` : now1?.choice === "SEND_BACK" ? "send the police request back" : "no hold"}.`;
+    message = `${row.name}: ${ROLE_LABEL[calls[account]!.role].toLowerCase()}. ${now1?.choice === "HOLD" ? `Hold ${inr(now1.amount)}` : now1?.choice === "SEND_BACK" ? "The police request goes back to them" : "No hold"}${now1 && now1.amount !== row.draft ? ` (Scalpel's fair-share draft was ${inr(row.draft)})` : ""}.`;
+  }
+  const moved = after.filter((x) => x.account !== account).map((x) => ({ x, was: before.find((b) => b.account === x.account)?.amount ?? 0 })).filter(({ x, was }) => Math.abs(x.amount - was) >= 100);
+  const reopened = moved.filter(({ x }) => calls[x.account] && calls[x.account]!.amount !== x.amount);
+  if (moved.length) message += ` Your call moved money elsewhere: ${moved.slice(0, 3).map(({ x, was }) => `${x.name} ${inr(was)} → ${inr(x.amount)}`).join(", ")}${moved.length > 3 ? ` and ${moved.length - 3} more` : ""}.`;
+  if (reopened.length) message += ` Sign ${reopened.map(({ x }) => x.name).join(", ")} again: the figure changed.`;
+  // One small entry per call (not the whole trail again): the trail's version moves on and the accounts it reaches
+  // are worked out again, since a mule call can carry victims' money further or keep it back.
+  const { pins, reached } = livePins(caseId, tr.leftOut, tr.cuts, mules);
+  const version = tr.version + 1;
+  await s.append([{ at: now, actor: u.id, type: "HOLDER_CALL", caseId, payload: { caseId, version, account, call: (calls[account] ?? null) as unknown as Json, hash: trailHash(pins, {}), reached } }],
+    (ch) => must((fold(ch, now).trails.get(caseId)?.version ?? 0) === version - 1, "Someone changed this trail at the same time. Reload and try again."));
+  return { message: message.trim() };
+}
+
+/** She sends the plan. Every account needs her signed call, at the figure it has now; the random check must have
+ *  been opened. The record keeps Scalpel's fair-share draft, her call, the rows she cited and the final figure. */
+export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [], extra: PlanExtra = {}): Promise<ActionResult> {
   must(u.role === "officer", "Only the fraud officer decides on accounts.");
   const { userById } = await import("@/lib/users");
   const s = await store();
   const d = fold(await s.chain(), await demoNow(s));
+  const tr = d.trails.get(caseId);
   const rows = draftPlan(d, caseId, (id) => userById(id)?.name ?? id);
   must(rows.length > 0, "Nothing left to decide on this case.");
-  const by = new Map(raw.map((r) => [r.account, r]));
-  const missing = rows.filter((r) => r.must && !["agree", "change"].includes(by.get(r.account)?.verdict ?? ""));
-  must(!missing.length, `Review ${missing.map((r) => r.name).join(", ")} first: Scalpel asked for your eye there.`);
-  const m = model();
+  const calls = tr?.calls ?? {};
+  const unsigned = rows.filter((r) => !calls[r.account]);
+  must(!unsigned.length, `Sign ${unsigned.map((r) => r.name).join(", ")} first.`);
+  const stale = rows.filter((r) => calls[r.account]!.amount !== r.amount);
+  must(!stale.length, `Sign ${stale.map((r) => r.name).join(", ")} again: the figure changed after another call.`);
+  const opened = new Set((extra.opened ?? []).map(String));
+  const spot = rows.find((r) => r.spot);
+  must(!spot || opened.has(spot.account), `Open ${spot?.name} first: Scalpel picked it for a random check.`);
   const warnings = (extra.warnings ?? []).map((w) => String(w).slice(0, 300)).slice(0, 10);
-  must(!warnings.length || (extra.override ?? "").trim().length >= 5, "Scalpel's check before sending found something: read it and write a short note on why you send anyway.");
-  const pointsOf = (a: PlanAnswer | undefined) => (Array.isArray(a?.notes) ? a!.notes : []).map((x) => String(x).trim().slice(0, 300)).filter((x) => x.length > 0).slice(0, 8);
-  const plan = rows.map((r) => {
-    const a = by.get(r.account);
-    const points = pointsOf(a);
-    const verdict = a?.verdict === "agree" || a?.verdict === "change" ? a.verdict : "";
-    if (verdict === "change") {
-      const choice = a!.choice as Choice;
-      must(["HOLD", "NO_HOLD", "SEND_BACK"].includes(choice), `${r.name}: pick what to do.`);
-      must((REASONS as readonly string[]).includes(a!.reason ?? ""), `${r.name}: pick why you changed it.`);
-      const amt = choice === "HOLD" ? a!.amount ?? null : null;
-      must(choice !== "HOLD" || (amt !== null && Number.isSafeInteger(amt) && amt >= 1000_00), `${r.name}: type a hold of at least ₹1,000.`);
-      must(choice !== "HOLD" || amt! % 100 === 0, `${r.name}: type whole rupees (no paise).`);
-      must(choice !== "HOLD" || amt! <= r.cap, `${r.name}: that is more than this account may hold (at most ${inr(r.cap)}, the victims' money here within what the police asked).`);
-      const note = [(a!.note ?? "").trim(), ...points].filter(Boolean).join(" · ");
-      must(note.length >= 5, `${r.name}: add a note on why you changed Scalpel's draft.`);
-      return { r, verdict, choice, amount: amt, reason: a!.reason!, note };
-    }
-    if (verdict === "agree") {
-      must(!a!.reason || (AGREE_REASONS as readonly string[]).includes(a!.reason), `${r.name}: tap why you agree.`);
-      // On a box Scalpel asked her to check, she proves she read it: the victims' money still here, in her own typing.
-      if (r.must) must(a!.typed !== undefined && a!.typed !== null && Math.abs(Number(a!.typed) - r.proof) < 100, `${r.name}: type the victims' money still here, as the evidence shows it, before agreeing.`);
-    }
-    const reason = r.choice === "HOLD" ? REASONS[0] : r.choice === "SEND_BACK" ? REASONS[3] : REASONS[1];
-    const note = verdict === "agree" ? [`Agreed with Scalpel's draft${r.must ? " after checking the evidence" : ""}`, ...points].join(" · ") : "Sent as Scalpel drafted (not opened)";
-    return { r, verdict, choice: r.choice, amount: r.choice === "HOLD" ? r.amount : null, reason, note };
-  });
+  must(!warnings.length || (extra.override ?? "").trim().length >= 5, "Scalpel's check before sending found something: write a short note on why you send anyway.");
   let holds = 0;
-  for (const x of plan) {
-    // Nothing in Scalpel's draft is wrong on purpose, so there is no planted mistake to catch.
-    const wrong = false, fixed = false;
-    await decideAccount(u, x.r.account, x.choice, x.reason, x.note, x.amount, { choice: x.r.choice, amount: x.r.choice === "HOLD" ? x.r.amount : null },
-      { draft: { choice: x.r.choice, amount: x.r.choice === "HOLD" ? x.r.amount : null }, reviewed: x.verdict || "unopened", flagged: x.r.flag !== null, spot: x.r.spot, draftWrong: wrong, caught: fixed }, true);
-    if (x.choice === "HOLD") holds++;
+  for (const r of rows) {
+    const c = calls[r.account]!;
+    // Scalpel's draft as the record keeps it: when she agrees with Scalpel's read, the figure that read gives (so an
+    // agreed mule call is not an overrule); otherwise the fair share. The fair share is kept as draftAmount too.
+    const draft = { choice: r.choice, amount: r.choice === "HOLD" ? (c.scalpel === c.role ? r.amount : r.draft) : null };
+    const note = [c.finding, c.reason].filter(Boolean).join(" · ");
+    await decideAccount(u, r.account, r.choice, ROLE_REASON[c.role], note, r.choice === "HOLD" ? r.amount : null, draft,
+      { draft, reviewed: c.scalpel && c.scalpel !== c.role ? "change" : "agree", flagged: r.flag !== null, spot: r.spot, draftWrong: false, caught: false,
+        holderCall: c as unknown as Json, method: c.role === "mule" ? "own money first" : "fair share", draftAmount: r.draft }, true);
+    if (r.choice === "HOLD") holds++;
   }
   const text = (extra.handover ?? "").trim().slice(0, 1500);
   if (text || warnings.length) await s.append([{ at: await demoNow(s), actor: u.id, type: "PLAN_NOTE", caseId, payload: { caseId, text: text || "(no handover note)", warnings, override: (extra.override ?? "").trim().slice(0, 300) } }]);
-  // One notification per plan, not one per row.
   const after = fold(await s.chain(), await demoNow(s));
-  const signoffs = plan.filter((x) => { const dd = after.decisionByAccount.get(x.r.account); return Boolean(dd?.needsSignoff && !dd.pid); }).length;
+  const signoffs = rows.filter((r) => { const dd = after.decisionByAccount.get(r.account); return Boolean(dd?.needsSignoff && !dd.pid); }).length;
   if (holds || signoffs) await s.notify([{ at: await demoNow(s), to: "vikram", link: "/approvals",
     text: `${u.name} sent the plan for ${caseId}: ${[holds && `${holds} hold${holds === 1 ? "" : "s"} to approve`, signoffs && `${signoffs} call${signoffs === 1 ? "" : "s"} to sign off`].filter(Boolean).join(" and ")}.` }]);
-  // One plan is one catch, however many rows it fixed (the learning panel counts it the same way).
-  return { message: `Plan sent: ${plan.length} account${plan.length === 1 ? "" : "s"} decided, ${holds} hold${holds === 1 ? "" : "s"} with Vikram.` };
+  return { message: `Plan sent: ${rows.length} account${rows.length === 1 ? "" : "s"} decided, ${holds} hold${holds === 1 ? "" : "s"} with Vikram.` };
 }
 
 export async function signoff(u: User, did: string, approved: boolean, note: string): Promise<ActionResult> {

@@ -113,9 +113,10 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
   const holdTotal = Object.values(holdPaise()).reduce((s, x) => s + x, 0);
 
   const doCheck = () => go(async () => { const r = await checkTrailAction(caseId, pins, holdPaise()); setCheck(r); });
-  const doSave = () => go(async () => {
+  const doSave = (back = false) => go(async () => {
     const r = await saveTrailAction(caseId, pins, holdPaise(), note);
     setMsg({ ok: r.ok, text: r.message });
+    if (r.ok && back) { router.push(`/case/${caseId}`); return; }
     if (r.ok) { setNote(""); setCheck(await checkTrailAction(caseId, pins, holdPaise())); router.refresh(); }
   });
 
@@ -311,11 +312,14 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
             <h2>Save to the record</h2>
             <p className="mt-1 text-[13px] muted">Saving writes your pins and holds to the tamper-evident record. A decision on any account your trail reaches will point to this version.</p>
             <input className="input mt-3" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
-            <button type="button" className="btn btn-primary mt-3" onClick={doSave} disabled={pins.length === 0 || pending} data-testid="save-trail"><Save size={14} aria-hidden /> Save trail</button>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className="btn btn-primary" onClick={() => doSave(true)} disabled={pins.length === 0 || pending} data-testid="save-and-back"><Save size={14} aria-hidden /> Use my trail in the case</button>
+              <button type="button" className="btn btn-ghost" onClick={() => doSave(false)} disabled={pins.length === 0 || pending} data-testid="save-trail">Save, stay here</button>
+            </div>
             {msg && <p role="status" className={`mt-2 text-[13px] ${msg.ok ? "text-[var(--good)]" : "text-[var(--bad)]"}`} data-testid="save-result">{msg.text}</p>}
-            <a href={`/case/${caseId}`} className="link mt-3 block text-[13.5px]">Back to {caseId} to decide</a>
+            <a href={`/case/${caseId}`} className="btn btn-ghost mt-3" data-testid="back-nosave">Back to {caseId} without saving</a>
           </section>
-        ) : <p className="text-[13px] muted">Only the fraud officer saves a trail. You can look things up.</p>}
+        ) : <a href={`/case/${caseId}`} className="btn btn-ghost" data-testid="back-nosave">Back to {caseId}</a>}
       </aside>
     </div>
   );

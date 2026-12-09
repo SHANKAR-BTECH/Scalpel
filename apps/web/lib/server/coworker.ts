@@ -18,7 +18,14 @@ import { magistrateState } from "./findings";
 
 export const AGREE_REASONS = ["The payments match the draft", "Score and history fit the draft", "Police request checks out"] as const;
 
-export interface Evidence { id: string; at: number; from: string; amount: number; kind: "victim" | "move" | "salary" | "pension" }
+export interface Evidence { id: string; at: number; from: string; amount: number; kind: "victim" | "move" | "salary" | "pension" | "out";
+  /** The other account's id, when it is one of ours (an arrow she can rule "not scam money"). */
+  other?: string; to?: string;
+  /** Victims' money in this payment (for "move" and "out" rows). */
+  victims?: number }
+/** A fact about the holder she can cite. `dir`: which way it points (towards a mule, or towards an ordinary holder). */
+export interface Fact { id: string; label: string; dir: "up" | "down" | null }
+export type Read = "mule" | "innocent" | "takeover" | "unsure";
 export interface DraftRow {
   account: string; name: string; sub: string; hop: number | null;
   choice: Choice; amount: number; strong: boolean; headline: string;
@@ -52,6 +59,18 @@ export interface DraftRow {
   cap: number;
   /** What the mule-score model says about the holder: its score, how sure it is, and the clues that pushed it. */
   model: ModelView | null;
+  /** Scalpel's fair-share figure (every holder treated as innocent): the draft her call is compared with. */
+  draft: number;
+  /** Scalpel's own read of who holds the money (null = it can't say). */
+  read: Read | null;
+  /** "mule": the model and the trace agree (one-click sign); "ordinary": victims' money reached an ordinary-looking holder. */
+  group: "mule" | "ordinary";
+  /** The statement rows that matter, and the facts she can cite; the row Scalpel cites for a one-click sign. */
+  ledger: Evidence[]; facts: Fact[]; cite: string | null;
+  /** Her signed call (null until she signs), and whether the figure moved since she signed it. */
+  call: import("./desk").HolderCall | null; stale: boolean;
+  /** The figure this account would hold if she called it "acting as a mule" (own money counted as spent first). */
+  ifMule: number;
 }
 
 /** The mule-score model on one account, for the page. `sure`: the score is far from the middle (under 20 or over 80). */
@@ -64,7 +83,7 @@ export function modelOf(v: AccountView, holdDrafted: boolean): ModelView | null 
   const score = s.muleScore;
   const reads = score >= 0.8 ? "mule" : score < 0.2 ? "innocent" : "unsure";
   const top = [...(s.why ?? [])].sort((a, b) => Math.abs(b.push) - Math.abs(a.push)).slice(0, 3);
-  const pct = Math.round(score * 100);
+  const pct = Math.round(score * 100) < 1 ? "<1" : String(Math.round(score * 100));
   const disagree = reads === "innocent" && holdDrafted ? `The model reads the holder as likely innocent (${pct}/100), but the trace puts victims' money here.`
     : reads === "mule" && !holdDrafted && v.traced < 1000_00 ? `The model reads it as a likely mule (${pct}/100), but little of these victims' money is still here.`
     : null;
@@ -137,7 +156,7 @@ function evidenceFor(v: AccountView, caseId: string, flows = model().trace.flows
     .map((t) => ({ id: t!.id, at: t!.at, from: party(t!.from).name, amount: t!.amount, kind: "victim" as const }));
   const moves: Evidence[] = flows.filter((f) => f.to === v.a.id && share(f.taint) >= 100_00).map((f) => {
     const t = txById.get(f.txnId)!;
-    return { id: t.id, at: t.at, from: party(t.from).name, amount: t.amount, kind: "move" as const };
+    return { id: t.id, at: t.at, from: party(t.from).name, amount: t.amount, kind: "move" as const, other: f.from, victims: share(f.taint) };
   });
   const own: Evidence[] = [
     ...salaryIn(v.a.id).map((t) => ({ id: t.id, at: t.at, from: "Employer (salary)", amount: t.amount, kind: "salary" as const })),
@@ -156,6 +175,33 @@ function oneLine(choice: Choice, amount: number, v: AccountView, clues: string[]
   if (choice === "NO_HOLD") return v.traced < 1000_00 ? "Too little victims' money left to hold." : carve ? "Salary comes in; after keeping it out, too little is left." : "Looks like an ordinary account the money passed through.";
   const hop = v.hop === 1 ? "Victims paid in directly" : `Victims' money arrived ${v.hop ?? "several"} steps from the victims`;
   return `${hop}; ${carve ? "latest salary kept out" : clues[0] ? clues[0].charAt(0).toLowerCase() + clues[0].slice(1) : `${inr(amount)} still here`}.`;
+}
+
+/** Where the victims' money went from this account: payments on to other accounts, and money that left the bank. */
+function outsFor(v: AccountView, caseId: string, lv: LiveCase | null): Evidence[] {
+  const share = shareOf(caseId);
+  const tr = lv?.tr ?? model().trace;
+  const xs: Evidence[] = [
+    ...tr.flows.filter((f) => f.from === v.a.id && share(f.taint) >= 100_00).map((f) => ({ id: f.txnId, at: f.at, from: party(f.to).name, amount: f.amount, kind: "out" as const, other: f.to, to: f.to, victims: share(f.taint) })),
+    ...tr.exits.filter((x) => x.from === v.a.id && !x.cleared && share(x.taint) >= 100_00).map((x) => { const t = txById.get(x.txnId)!; return { id: x.txnId, at: x.at, from: party(x.to).name, amount: t?.amount ?? share(x.taint), kind: "out" as const, to: x.to, victims: share(x.taint) }; }),
+  ];
+  return xs.sort((a, b) => (b.victims ?? 0) - (a.victims ?? 0)).slice(0, 4).sort((a, b) => a.at - b.at);
+}
+
+function factsFor(v: AccountView, now: number, band: string | undefined, swap: boolean, cases: number): Fact[] {
+  const age = now - v.a.openedAt;
+  const yrs = age / YEAR;
+  const f: Fact[] = [
+    { id: "fact:age", label: age > YEAR ? `Account ${Math.floor(yrs)} yr old` : `Opened ${Math.max(1, Math.round(age / 86_400_000))} days ago`, dir: age < 90 * 86_400_000 ? "up" : yrs >= 2 ? "down" : null },
+    { id: "fact:type", label: `${TYPE[v.a.type] ?? v.a.type} account${v.a.holder.business ? ` (${v.a.holder.business})` : ""}`, dir: v.a.type === "CURRENT" && v.a.holder.business ? "down" : null },
+    salaryIn(v.a.id).length || pensionIn(v.a.id).length ? { id: "fact:income", label: salaryIn(v.a.id).length ? "Salary comes in every month" : "Pension comes in every month", dir: "down" } : { id: "fact:income", label: "No salary or pension comes in", dir: null },
+  ];
+  if (band) f.push({ id: "fact:phone", label: `Telco-A phone risk: ${band.toLowerCase().replace("_", " ")}`, dir: band === "VERY_HIGH" || band === "HIGH" ? "up" : band === "LOW" ? "down" : null });
+  if (swap) f.push({ id: "fact:swap", label: "SIM swapped just before the money came", dir: "up" });
+  if (cases > 1) f.push({ id: "fact:cases", label: `On ${cases} fraud cases`, dir: "up" });
+  // The model's strongest clues (the account's age is already a fact above).
+  for (const c of [...(v.a.score?.why ?? [])].filter((x) => !/long history|opened only/i.test(x.clue)).sort((a, b) => Math.abs(b.push) - Math.abs(a.push)).slice(0, 3)) f.push({ id: `fact:clue:${c.clue}`, label: c.clue, dir: c.push > 0 ? "up" : "down" });
+  return f;
 }
 
 function sumOf(v: AccountView, lv: LiveCase | null, vs: Set<string>) {
@@ -178,6 +224,10 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
   const lv = liveOf(d, caseId);
   const viewOf = (a: string) => lv?.views.get(a) ?? m.accounts.get(a)!;
   const vs = new Set(c.complaints.map((k) => k.victim));
+  // Scalpel's draft treats every holder as innocent (fair share); her "mule" calls are what change the rule.
+  const calls = tr.calls ?? {};
+  const base = tr.source === "scalpel" ? liveCase(caseId, tr.leftOut ?? [], tr.cuts ?? []) : null;
+  const casesOf = (a: string) => m.cases.filter((x) => x.accounts.includes(a)).length;
   const accts = [...new Set([...c.accounts, ...(lv?.view.accounts ?? [])])].filter((a) => reach.has(a)).map(viewOf)
     .filter((v) => v.traced >= 1000_00 && !d.decisionByAccount.has(v.a.id) && !d.holdByAccount.has(v.a.id) && !d.pendingByAccount.has(v.a.id))
     .sort((a, b) => (a.hop ?? 9) - (b.hop ?? 9) || b.traced - a.traced);
@@ -204,7 +254,19 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
       ...(score !== null && score >= 0.2 && score < 0.8 && !ai.clash ? [`who the holder is: the mule-score model is unsure (${Math.round(score * 100)}/100)`] : []),
       ...(magistrateState(v, d.now).late ? ["whether the magistrate was told within 24 hours"] : []),
     ];
+    const bv = base?.views.get(v.a.id);
+    const draft = bv ? draftOf(bv, d.now, band).amount : dr.amount;
+    const read: Read | null = swap ? "takeover" : score === null ? null : score >= 0.8 ? "mule" : score < 0.2 ? "innocent" : null;
+    const ledger = [...ev, ...outsFor(v, caseId, lv)];
+    const call = calls[v.a.id] ?? null;
+    // What a mule call would give here, worked out now so each button can show its figure before she picks.
+    const mules = Object.entries(calls).filter(([, x]) => x.role === "mule").map(([a]) => a);
+    const mv2 = tr.source === "scalpel" && dr.choice === "HOLD" ? (mules.includes(v.a.id) ? v : liveCase(caseId, tr.leftOut ?? [], tr.cuts ?? [], [...mules, v.a.id])?.views.get(v.a.id)) : null;
+    const ifMule = mv2 ? draftOf(mv2, d.now, band).amount : dr.amount;
     return {
+      draft, read, group: mv?.reads === "mule" && dr.choice === "HOLD" && !flag ? "mule" as const : "ordinary" as const,
+      ledger, facts: factsFor(v, d.now, band, swap, casesOf(v.a.id)), cite: ev.filter((e) => e.kind === "victim" || e.kind === "move").sort((a, b) => b.amount - a.amount)[0]?.id ?? null,
+      call, stale: Boolean(call && call.amount !== dr.amount), ifMule,
       account: v.a.id, name: holderName(v.a), hop: v.hop,
       sub: `${TYPE[v.a.type] ?? v.a.type}, ${v.a.holder.city}, opened ${age > YEAR ? `${Math.floor(age / YEAR)} yr ago` : `${Math.max(1, Math.round(age / 86_400_000))} days ago`}`,
       // "Strong" comes from the same verdict as the sentence: sure, unflagged, and not leaning on the salary carve-out.
@@ -218,14 +280,14 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
       sum: sumOf(v, lv, vs), proof: Math.floor(v.traced / 100) * 100, cap: ai.amount, model: mv,
     };
   });
-  // At most four flagged rows (sent back first, then the most money at stake), plus one sure row at random.
-  const order = (r: DraftRow) => (r.returned ? 0 : 1);
-  rows.filter((r) => r.flag).sort((a, b) => order(a) - order(b) || b.amount - a.amount || b.traced - a.traced).forEach((r, i) => { if (i < 4 || r.returned) r.must = true; else r.flag = null; });
-  const sure = rows.filter((r) => !r.must).sort((a, b) => a.account.localeCompare(b.account));
+  // Every account needs her signed call. The ordinary-looking holders are her real calls; of the accounts where the
+  // model and the trace agree, one is picked at random and must be opened before the plan goes.
+  for (const r of rows) r.must = r.group === "ordinary";
+  const sure = rows.filter((r) => r.group === "mule").sort((a, b) => a.account.localeCompare(b.account));
   if (sure.length) {
     // The random pick stays put when she rules an arrow out (the trail's version changes, the case doesn't).
     const k = parseInt(createHash("sha256").update(`${caseId}:${tr.leftOut?.join(",") ?? ""}`).digest("hex").slice(0, 8), 16) % sure.length;
-    sure[k]!.must = true; sure[k]!.spot = true;
+    sure[k]!.spot = true;
   }
   for (const r of rows) r.lane = r.must ? "you" : r.choice === "HOLD" ? "hold" : "none";
   return rows;

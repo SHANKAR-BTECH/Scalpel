@@ -112,7 +112,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
       <div className="mt-5"><IntakeStep caseId={c.id} summary={summary} checks={checks} canDecide={u.role === "officer"} payments={c.complaints.length} total={paid}
         saved={intake ? { by: userById(intake.by)?.name ?? intake.by, answers: intake.answers, leftOut } : trail ? { by: "nobody (the trail was started before the check)", answers: {}, leftOut: 0 } : null} /></div>
 
-      {trail ? <div className="mt-5" id="step-trace"><CaseWork caseId={c.id} graph={graph} trail={{ version: trail.version, source: trail.source, by: trail.by }} rows={rows} done={done} canDecide={u.role === "officer"} phone={phoneHelp} stats={stats} cuts={cuts} names={names} /></div>
+      {trail ? <div className="mt-5" id="step-trace"><CaseWork caseId={c.id} graph={graph} trail={{ version: trail.version, source: trail.source, by: trail.by }} rows={rows} done={done} canDecide={u.role === "officer"} phone={phoneHelp} stats={stats} cuts={cuts} names={names} now={d.now} /></div>
         : intake && (
           <section className="card mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 p-4" id="step-trace" data-testid="follow-step">
             {u.role === "officer"
@@ -243,6 +243,7 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "LEA_DECISION": return `${who} decided a police request: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;
     case "RETURN_CHECK": return `${who} checked a request to bring numbers back into service`;
     case "RETURN_DECISION": return `${who} decided a request to bring numbers back into service: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;
+    case "HOLDER_CALL": return p.call ? `${who} called ${acct || "an account"}: ${String((p.call as { role: string }).role) === "mule" ? "acting as a mule (suspected)" : String((p.call as { role: string }).role) === "innocent" ? "innocent receiver" : String((p.call as { role: string }).role) === "takeover" ? "account taken over" : "can't tell yet"}` : `${who} took back a call on ${acct || "an account"}`;
     case "POLICE_ASK": return `${who} asked ${p.to} for the ${p.what}`;
     case "EVIDENCE_TAKEN": return `${who} took in the evidence: the complaints and the police requests`;
     case "INTAKE_SAVED": return `${who} checked the complaints: ${count(Object.keys((p.answers as object) ?? {}).length, "exceptions")} settled${(p.leftOut as unknown[])?.length ? `, ${count((p.leftOut as unknown[]).length, "payments")} left out` : ""}`;

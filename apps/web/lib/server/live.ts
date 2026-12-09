@@ -111,11 +111,13 @@ const cutKey = (x: { from: string; to: string }) => `${x.from}>${x.to}`;
 /** The payments behind one arrow on the map (every move from one account to another). */
 export const txnsOfArrow = (from: string, to: string) => W.txns.filter((t) => t.from === from && t.to === to).map((t) => t.id);
 
-export function liveCase(caseId: string, leftOut: string[] = [], cuts: Cut[] = []): LiveCase | null {
+/** `mules`: accounts the officer called "acting as a mule". The trace then counts their own money as spent first
+ *  (the engine's by_role rule), so more victims' money stays with them. Nobody else changes rule; the model never sets it. */
+export function liveCase(caseId: string, leftOut: string[] = [], cuts: Cut[] = [], mules: string[] = []): LiveCase | null {
   const m = model();
   const c = m.cases.find((x) => x.id === caseId);
   if (!c) return null;
-  const key = `${caseId}|${[...leftOut].sort().join(",")}|${cuts.map(cutKey).sort().join(",")}`;
+  const key = `${caseId}|${[...leftOut].sort().join(",")}|${cuts.map(cutKey).sort().join(",")}|${[...mules].sort().join(",")}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const out = new Set(leftOut);
@@ -123,7 +125,8 @@ export function liveCase(caseId: string, leftOut: string[] = [], cuts: Cut[] = [
   const victimTxns = Object.fromEntries(confirmed.map((k) => [k.txnId, k.victim]));
   const cleared = cuts.flatMap((x) => txnsOfArrow(x.from, x.to));
   const t0 = performance.now();
-  const tr = trace({ opening: Object.fromEntries(W.accounts.map((a) => [a.id, a.opening])), txns: W.txns as never, victimTxns, asOf: W.now, cleared });
+  const tr = trace({ opening: Object.fromEntries(W.accounts.map((a) => [a.id, a.opening])), txns: W.txns as never, victimTxns, asOf: W.now, cleared,
+    ...(mules.length ? { method: "by_role" as const, roles: Object.fromEntries(mules.map((a) => [a, "wrongdoer" as const])) } : {}) });
   const ms = Math.round((performance.now() - t0) * 10) / 10;
 
   // This case's edges, built the way the model builds them.
@@ -157,6 +160,7 @@ export function liveCase(caseId: string, leftOut: string[] = [], cuts: Cut[] = [
 
   // Each account's figures: this case's victims' money as the live trace sees it, plus other cases' money unchanged.
   const caseVictims = new Set(c.complaints.map((k) => k.victim));
+  const mset = new Set(mules);
   const views = new Map<string, AccountView>();
   for (const id of new Set([...c.accounts, ...accts])) {
     const v = m.accounts.get(id)!;
@@ -165,7 +169,10 @@ export function liveCase(caseId: string, leftOut: string[] = [], cuts: Cut[] = [
     const now = t ? share(t.taint) : 0;
     const traced = Math.max(0, v.traced - before + now);
     const shares = { ...Object.fromEntries(Object.entries(v.victimShares).filter(([k]) => !caseVictims.has(k))), ...Object.fromEntries(Object.entries(t?.taint ?? {}).filter(([k]) => vset.has(k))) };
-    views.set(id, { ...v, traced, hop: now > 0 ? t!.hop : v.hop, victimShares: shares, suggested: v.suggested > 0 ? Math.floor(Math.min(v.suggested, traced) / 100) * 100 : 0 });
+    // A called mule may hold more than the fair-share figure: up to what the police asked, the trace and the balance.
+    const askedCap = v.asked.kind === "EXACT_HOLD" ? v.asked.amount : Infinity;
+    const cap = mset.has(id) ? Math.min(askedCap, traced, Math.max(0, t?.balance ?? v.balance)) : Math.min(v.suggested, traced);
+    views.set(id, { ...v, traced, hop: now > 0 ? t!.hop : v.hop, victimShares: shares, suggested: v.suggested > 0 ? Math.floor(cap / 100) * 100 : 0 });
   }
   const shareOf = Object.fromEntries(accts.map((a) => [a, share(tr.accounts[a]?.taint ?? {})]));
   const view: CaseView = { ...c, accounts: accts, edges, shareOf, catchable: accts.reduce((s, a) => s + (shareOf[a] ?? 0), 0), movedOut };
@@ -186,11 +193,13 @@ export function liveCase(caseId: string, leftOut: string[] = [], cuts: Cut[] = [
 export const endName = (id: string) => { const v = model().accounts.get(id); return v ? holderName(v.a) : id.startsWith("V:") ? model().victimById.get(id.slice(2))?.name ?? "Victim" : exitLabel(id); };
 
 /** The live trace for a case as its saved trail stands (null when the case was traced by hand or not at all). */
-export interface TrailLike { source: string; leftOut?: string[]; cuts?: Cut[] }
+export interface TrailLike { source: string; leftOut?: string[]; cuts?: Cut[]; calls?: Record<string, { role: string }> }
+/** The accounts the officer called "acting as a mule" on a trail. */
+export const mulesOf = (t: TrailLike) => Object.entries(t.calls ?? {}).filter(([, c]) => c.role === "mule").map(([a]) => a);
 export function liveOfTrails(trails: Map<string, TrailLike>, caseId: string): LiveCase | null {
   const t = trails.get(caseId);
   if (!t || t.source !== "scalpel") return null;
-  return liveCase(caseId, t.leftOut ?? [], t.cuts ?? []);
+  return liveCase(caseId, t.leftOut ?? [], t.cuts ?? [], mulesOf(t));
 }
 /** One account's figures as the officer's live trace sees them, so every screen shows the same "victims' money here". */
 export function liveAccount(trails: Map<string, TrailLike>, caseId: string, account: string): AccountView {

@@ -24,8 +24,10 @@ export default async function TrailWork({ params }: { params: Promise<{ id: stri
   } : null;
   return (
     <div>
-      <Link href={`/case/${c.id}`} className="link inline-flex items-center gap-1 text-[13.5px]"><ChevronLeft size={15} aria-hidden />Back to {c.id}</Link>
-      <h1 className="mt-2">Money trail workbench: {c.id}</h1>
+      <div className="flex flex-wrap items-center gap-3">
+        <Link href={`/case/${c.id}`} className="btn btn-sm" data-testid="back-to-case"><ChevronLeft size={15} aria-hidden />Back to {c.id}</Link>
+        <h1>Money trail workbench: {c.id}</h1>
+      </div>
       <p className="mt-1 max-w-[800px] muted">Start from a victim&apos;s payment, open the account that received it, and read its statement. Pin the payments that carry the victims&apos; money on, and the cash-outs where it left. Write the amount you would hold on each account. When you are ready, check your trail: it tells you how much money your trail still misses and from where.</p>
       <TrailWorkbench caseId={c.id} complaints={complaints} firstDay={c.firstAt} lastDay={d.now} saved={saved} canSave={u.role === "officer"} />
     </div>
