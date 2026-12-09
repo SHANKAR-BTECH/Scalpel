@@ -5,9 +5,13 @@ import type { Result } from "@/app/actions";
 
 type Act = (prev: Result | null, f: FormData) => Promise<Result>;
 
-export function ActForm({ action, children, label, variant = "primary", size, className = "", hidden, testid, pendingLabel, disabled = false, onDone }: {
+export function ActForm({ action, children, label, variant = "primary", size, className = "", hidden, testid, pendingLabel, disabled = false, blocked = null, onBlocked, onDone }: {
   action: Act; children?: React.ReactNode; label: React.ReactNode; variant?: "primary" | "ghost" | "danger" | "phone"; size?: "sm";
   className?: string; hidden?: Record<string, string | number>; testid?: string; pendingLabel?: string; disabled?: boolean;
+  /** When set, the button stays clickable but a click shows this (in red) instead of running the action. */
+  blocked?: string | null;
+  /** Called when the button is clicked while blocked (e.g. to highlight the missing part). */
+  onBlocked?: () => void;
   /** Called after a successful answer (e.g. to close a panel). */
   onDone?: () => void;
 }) {
@@ -22,11 +26,16 @@ export function ActForm({ action, children, label, variant = "primary", size, cl
     return r;
   }, null);
   const [shown, setShown] = useState<Result | null>(null);
+  // What a click found missing; it updates as she fixes things and goes once nothing is missing.
+  const [miss, setMiss] = useState<string | null>(null);
+  useEffect(() => { setMiss((m) => (m && blocked ? blocked : null)); }, [blocked]);
   useEffect(() => { if (state) { setShown(state); const t = setTimeout(() => setShown(null), 7000); return () => clearTimeout(t); } }, [state]);
   return (
     <form ref={form} autoComplete="off" className={className} onSubmit={(e) => {
       // Submit without React's automatic form reset, so typed values stay if the answer is "try again".
       e.preventDefault();
+      if (blocked) { setMiss(blocked); onBlocked?.(); return; }
+      setMiss(null);
       const f = new FormData(e.currentTarget);
       startTransition(() => run(f));
     }}>
@@ -35,7 +44,10 @@ export function ActForm({ action, children, label, variant = "primary", size, cl
       <button type="submit" disabled={pending || disabled} data-testid={testid} className={`btn btn-${variant} ${size === "sm" ? "btn-sm" : ""}`}>
         {pending ? (pendingLabel ?? "Saving…") : label}
       </button>
-      {shown && (
+      {miss && (
+        <p role="alert" data-testid={testid ? `${testid}-missing` : undefined} className="mt-2 text-[13px] font-medium text-[var(--bad)]">{miss}</p>
+      )}
+      {!miss && shown && (
         <p role="status" data-testid={testid ? `${testid}-result` : undefined} className={`mt-2 text-[13px] ${shown.ok ? "text-[var(--good)]" : "text-[var(--bad)]"}`}>
           {shown.message}
         </p>

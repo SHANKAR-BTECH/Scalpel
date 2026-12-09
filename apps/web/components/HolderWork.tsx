@@ -67,6 +67,15 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen }: { caseId:
   ].filter(Boolean) as { text: string; items: DraftRow[] }[];
   const needOverride = warnings.length > 0 && override.trim().length < 5;
   const cur = rows.find((r) => r.account === open) ?? null;
+  const [sendFlag, setSendFlag] = useState(false);
+  const firstBlock = blockers[0]?.items[0] ?? null;
+  const sendMissing = firstBlock ? `${blockers.map((b) => b.text).join(", ")}. Opened ${firstBlock.name} for you.`
+    : needOverride ? "Write your note to Vikram on Scalpel's check (the red box)." : null;
+  const onSendBlocked = () => {
+    setSendFlag(true);
+    if (firstBlock) { setOpen(firstBlock.account); setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }
+    else document.querySelector<HTMLInputElement>("[data-testid=override]")?.focus();
+  };
 
   return (
     <section className="card p-5" id="step-board" data-testid="plan">
@@ -92,7 +101,7 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen }: { caseId:
           <div className="rounded-xl border-2 border-[var(--warn)] bg-[var(--warn-tint)] p-3 text-[13.5px]" data-testid="presend-warnings">
             <p className="flex items-center gap-1.5 font-semibold"><Bot size={14} aria-hidden />Scalpel checked your plan before it goes</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-5">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
-            <input className="input mt-2" placeholder="Your note to Vikram on this (at least 5 letters)" value={override} onChange={(e) => setOverride(e.target.value)} data-testid="override" />
+            <input className={`input mt-2 ${sendFlag && needOverride ? "ring-2 ring-[var(--bad)]" : ""}`} placeholder="Your note to Vikram on this (at least 5 letters)" value={override} onChange={(e) => setOverride(e.target.value)} data-testid="override" />
           </div>
         )}
         <label className="block text-[13.5px]"><span className="font-semibold">Handover note to Vikram</span> <span className="muted">(drafted from your calls; edit freely)</span>
@@ -105,7 +114,7 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen }: { caseId:
           </>}
         </p>
         <ActForm action={sendPlanAction} hidden={{ case: caseId, plan: "[]", extra: JSON.stringify({ handover: handover ?? drafted, warnings, override, opened }) }}
-          label="Send the plan to Vikram" testid="send-plan" disabled={blockers.length > 0 || needOverride} pendingLabel="Sending…"
+          label="Send the plan to Vikram" testid="send-plan" blocked={sendMissing} onBlocked={onSendBlocked} pendingLabel="Sending…"
           onDone={() => { try { localStorage.removeItem(key); } catch { /* storage blocked */ } }} />
       </div>
     </section>
@@ -159,6 +168,8 @@ function rowText(e: Evidence) {
   }
 }
 
+type Part = "roles" | "cite" | "rows" | "reason" | "review";
+
 function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; now: number; close: () => void; next: () => void }) {
   const [d, setD] = useState<Draft>(() => ({ role: (r.call?.role as Role) ?? "", cited: r.call?.cited ?? [], reason: r.call?.reason ?? "", review: r.call?.review ? day(r.call.review) : "", finding: null }));
   const [cutting, setCutting] = useState<string | null>(null);
@@ -168,11 +179,15 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
   const figure = (role: Role | "") => r.choice !== "HOLD" ? (r.choice === "SEND_BACK" ? "Send back" : "No hold") : inr(role === "mule" ? r.ifMule : fair);
   const rowsCited = d.cited.filter((c) => r.ledger.some((e) => e.id === c));
   const against = Boolean(r.read && d.role && r.read !== d.role);
-  const missing = !d.role ? "Pick who holds the money."
-    : d.cited.length === 0 ? "Click the statement row or fact that convinced you."
-    : d.role === "mule" && rowsCited.length === 0 ? "A mule call raises the hold: cite a statement row."
-    : (d.role !== "mule" || against) && d.reason.trim().length < 5 ? (against ? "You are going against Scalpel's read: say why." : "Say why in a few words.")
-    : d.role === "unsure" && !d.review ? "Pick a date to look again." : null;
+  const gap: [Part, string] | null = !d.role ? ["roles", "Pick who holds the money (marked in red)."]
+    : d.cited.length === 0 ? ["cite", "Click the payment or fact on the left that convinced you (marked in red)."]
+    : d.role === "mule" && rowsCited.length === 0 ? ["rows", "A mule call raises the hold: click the payment row on the left that shows it (marked in red)."]
+    : (d.role !== "mule" || against) && d.reason.trim().length < 5 ? ["reason", against ? "You are going against Scalpel's read: say why in the red box." : "Say why in a few words, in the red box."]
+    : d.role === "unsure" && !d.review ? ["review", "Pick a date to look again (marked in red)."] : null;
+  const missing = gap?.[1] ?? null;
+  // The part a click on Sign found missing; it goes red until it is filled in.
+  const [flag, setFlag] = useState(false);
+  const red = (p: Part | Part[]) => flag && gap && ([] as Part[]).concat(p).includes(gap[0]) ? "ring-2 ring-[var(--bad)] rounded-lg" : "";
   const label = (id: string) => r.ledger.find((e) => e.id === id)?.id ?? r.facts.find((f) => f.id === id)?.label ?? id;
   const finding = d.finding ?? (d.role ? `${LABEL[d.role]}: ${r.choice === "HOLD" ? `hold ${figure(d.role)}` : r.choice === "SEND_BACK" ? "send the police request back" : "no hold"}. Cited: ${d.cited.map(label).join(", ") || "nothing yet"}.` : "");
   const minDay = day(now + 86_400_000), maxDay = day(now + 30 * 86_400_000);
@@ -192,7 +207,7 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
       <div className="mt-3 grid gap-4 lg:grid-cols-[1.25fr_1fr]">
         <div>
           <p className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />Scalpel&apos;s working: click what convinces you</p>
-          <table className="mt-1.5 w-full text-[13px]" data-testid="ledger">
+          <table className={`mt-1.5 w-full text-[13px] ${red(["cite", "rows"])}`} data-testid="ledger" data-missing={red(["cite", "rows"]) ? "yes" : "no"}>
             <tbody>
               {r.ledger.map((e) => {
                 const on = d.cited.includes(e.id);
@@ -212,7 +227,7 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
             <ActForm action={cutArrowAction} hidden={{ case: caseId, from: e.other!, to: r.account }} label="Rule it out: not scam money" variant="ghost" size="sm" className="mt-2 space-y-2" testid="ledger-cut-go" onDone={() => setCutting(null)}>
               <input name="reason" className="input" placeholder={`Why is the money from ${e.from} not scam money?`} />
             </ActForm>); })()}
-          <div className="mt-3 flex flex-wrap gap-1.5" data-testid="facts">
+          <div className={`mt-3 flex flex-wrap gap-1.5 ${red("cite")}`} data-testid="facts">
             {r.facts.map((f) => {
               const on = d.cited.includes(f.id);
               return (
@@ -230,7 +245,7 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
 
         <div>
           <p className="label">Your call</p>
-          <div className="mt-1.5 space-y-1.5" role="radiogroup" data-testid="roles">
+          <div className={`mt-1.5 space-y-1.5 ${red("roles")}`} role="radiogroup" data-testid="roles" data-missing={red("roles") ? "yes" : "no"}>
             {ROLES.map((o) => (
               <label key={o.id} className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2 text-[13.5px] ${d.role === o.id ? "border-[var(--fg)] bg-[var(--surface-2,#f7f8fa)]" : "border-[var(--line-strong)]"}`}>
                 <input type="radio" name={`role-${r.account}`} className="mt-1" checked={d.role === o.id} onChange={() => setD((x) => ({ ...x, role: o.id, finding: null }))} data-testid={`role-${o.id}`} />
@@ -239,8 +254,8 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
               </label>
             ))}
           </div>
-          {d.role && (d.role !== "mule" || against) && <input className="input mt-2" placeholder={against ? "Why you differ from Scalpel's read" : "Why, in a few words (e.g. shop with regular trade)"} value={d.reason} onChange={(e) => setD((x) => ({ ...x, reason: e.target.value }))} data-testid="call-reason" />}
-          {d.role === "unsure" && <label className="mt-2 block text-[13px]">Look again by <input type="date" className="input mt-1" min={minDay} max={maxDay} value={d.review} onChange={(e) => setD((x) => ({ ...x, review: e.target.value }))} data-testid="call-review" /></label>}
+          {d.role && (d.role !== "mule" || against) && <input className={`input mt-2 ${red("reason")}`} placeholder={against ? "Why you differ from Scalpel's read" : "Why, in a few words (e.g. shop with regular trade)"} value={d.reason} onChange={(e) => setD((x) => ({ ...x, reason: e.target.value }))} data-testid="call-reason" />}
+          {d.role === "unsure" && <label className="mt-2 block text-[13px]">Look again by <input type="date" className={`input mt-1 ${red("review")}`} min={minDay} max={maxDay} value={d.review} onChange={(e) => setD((x) => ({ ...x, review: e.target.value }))} data-testid="call-review" /></label>}
           {d.role && (
             <div className="mt-3 rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3 text-[13.5px]" data-testid="call-sum">
               <p>Scalpel&apos;s fair share <b className="money">{r.choice === "HOLD" ? inr(r.draft) : figure("")}</b> → your figure <b className="money" data-testid="call-figure">{figure(d.role)}</b></p>
@@ -249,10 +264,9 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
           )}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <ActForm action={holderCallAction} hidden={{ case: caseId, account: r.account, role: d.role, cited: d.cited.join(","), reason: d.reason, review: d.review, finding }}
-              label={r.call ? "Sign again" : "Sign"} testid="sign-call" disabled={Boolean(missing)} pendingLabel="Re-tracing…" onDone={next} />
+              label={r.call ? "Sign again" : "Sign"} testid="sign-call" blocked={missing} onBlocked={() => setFlag(true)} pendingLabel="Re-tracing…" onDone={next} />
             {r.call && <ActForm action={holderCallAction} hidden={{ case: caseId, account: r.account, role: "", cited: "", reason: "", review: "", finding: "" }} label="Take back" variant="ghost" size="sm" testid="take-back" />}
           </div>
-          {missing && <p className="mt-1 text-[12.5px] muted" data-testid="sign-missing">{missing}</p>}
         </div>
       </div>
     </div>

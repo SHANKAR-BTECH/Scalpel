@@ -47,8 +47,10 @@ test("tickets arrive on their own; one click settles a mismatch card with a reas
   await expect(priya.getByTestId("police-asks")).toContainText("FIR copy");
   await expect(priya.getByTestId("case-log")).toContainText("for the FIR copy");
   const bar = priya.getByTestId("intake-go");
-  await expect(bar.getByTestId("left-count")).toContainText("each card");
-  await expect(priya.getByTestId("save-intake")).toBeDisabled();
+  await expect(bar.getByTestId("left-count")).toContainText("2 cards");
+  // Never grey: a click says what is missing and marks the cards in red.
+  await priya.getByTestId("save-intake").click();
+  await expect(priya.getByTestId("save-intake-missing")).toContainText("marked in red");
   const mismatch = priya.locator("[data-testid=exception][data-check^='amount:']");
   // One click settles the card with a reason she can edit; the effect shows at once.
   await mismatch.getByTestId("choose-leave").click();
@@ -65,7 +67,7 @@ test("tickets arrive on their own; one click settles a mismatch card with a reas
   await expect(mismatch.getByTestId("needs-note")).toBeVisible();
   await mismatch.getByTestId("exception-note").fill("Victim dropped a digit");
   await expect(mismatch).toHaveAttribute("data-settled", "yes");
-  await expect(bar.getByTestId("left-count")).toContainText("1 more card");
+  await expect(bar.getByTestId("left-count")).toContainText("1 card");
   const repeat = priya.locator("[data-testid=exception][data-check^='repeat:']");
   await repeat.getByTestId("choose-leave").click();
   await expect(bar.getByTestId("trace-preview")).toContainText("6 of 6");
@@ -401,25 +403,31 @@ test("Priya decides who holds the money, citing the evidence; her call changes t
   // Step 2: Scalpel checked the complaints; the wrong amount and the repeat report need her. No trace yet.
   await expect(priya.getByTestId("exception")).toHaveCount(2);
   await expect(priya.getByTestId("trace-it")).toHaveCount(0);
-  await expect(priya.getByTestId("save-intake")).toBeDisabled();
+  await expect(priya.getByTestId("save-intake")).toBeEnabled();
   // Any number says how it was worked out.
   await priya.getByTestId("case-numbers").getByTestId("how").first().click();
   await expect(priya.getByTestId("how-text")).toContainText("complaints");
   await startTrace(priya);
   await expect(priya.getByTestId("trace-log")).toContainText("payment");
-  // Send stays shut, and the line above it says what is left, by name.
-  await expect(priya.getByTestId("send-plan")).toBeDisabled();
+  // Send is never grey: a click says what is left and opens the first account that needs her.
   await expect(priya.getByTestId("send-blockers")).toContainText("to sign");
+  await priya.getByTestId("send-plan").click();
+  await expect(priya.getByTestId("send-plan-missing")).toContainText("to sign");
+  await expect(priya.getByTestId("box-detail")).toBeVisible();
+  await priya.getByTestId("close-box").click();
   // An ordinary-looking holder: nothing is picked for her; Sign waits for her call, a citation and a reason.
   const row = priya.locator("[data-testid=plan-row][data-group=ordinary][data-draft=HOLD]").first();
   const box = await openBox(priya, row);
-  await expect(box.getByTestId("sign-call")).toBeDisabled();
-  await expect(box.getByTestId("sign-missing")).toContainText("who holds the money");
+  await expect(box.getByTestId("sign-call")).toBeEnabled();
+  await box.getByTestId("sign-call").click();
+  await expect(box.getByTestId("sign-call-missing")).toContainText("who holds the money");
+  await expect(box.getByTestId("roles")).toHaveAttribute("data-missing", "yes");
   await box.getByTestId("role-innocent").check();
-  await expect(box.getByTestId("sign-missing")).toContainText("convinced you");
+  await expect(box.getByTestId("sign-call-missing")).toContainText("convinced you");
+  await expect(box.getByTestId("ledger")).toHaveAttribute("data-missing", "yes");
   await box.getByTestId("fact").first().click();
   await box.getByTestId("call-reason").fill("Old account, regular trade; paid for goods");
-  await expect(box.getByTestId("sign-call")).toBeEnabled();
+  await expect(box.getByTestId("sign-call-missing")).toHaveCount(0);
   await box.getByTestId("sign-call").click();
   await expect(row).toHaveAttribute("data-signed", "yes", { timeout: 30_000 });
   // A mule the model and the trace agree on: her mule call needs a statement row, and the figure is computed, never typed.
@@ -427,7 +435,8 @@ test("Priya decides who holds the money, citing the evidence; her call changes t
   const mb = await openBox(priya, mule);
   await mb.getByTestId("role-mule").check();
   await mb.getByTestId("fact").first().click();
-  await expect(mb.getByTestId("sign-missing")).toContainText("statement row");
+  await mb.getByTestId("sign-call").click();
+  await expect(mb.getByTestId("sign-call-missing")).toContainText("payment row");
   await mb.getByTestId("ledger-row").first().click();
   await expect(mb.getByTestId("call-figure")).toContainText("₹");
   await mb.getByTestId("sign-call").click();

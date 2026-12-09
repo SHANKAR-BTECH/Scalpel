@@ -39,6 +39,7 @@ export function IntakeStep({ caseId, summary, checks, saved, canDecide, payments
   const [ans, setAns] = useState<Record<string, { choice: string; note: string }>>(saved?.answers ?? {});
   const settled = (id: string) => Boolean(ans[id]?.choice) && (ans[id]?.note ?? "").trim().length >= 5;
   const left = ex.filter((k) => !settled(k.id)).length;
+  const [flag, setFlag] = useState(false);
   const json = useMemo(() => JSON.stringify(ans), [ans]);
   const dropped = ex.filter((k) => k.kind === "amount" && ans[k.id]?.choice === "leave");
   const toTrace = payments - dropped.length;
@@ -71,7 +72,7 @@ export function IntakeStep({ caseId, summary, checks, saved, canDecide, payments
             const a = ans[k.id] ?? { choice: "", note: "" };
             const ok = settled(k.id);
             return (
-              <div key={k.id} className={`rounded-xl border px-4 py-3 ${ok ? "border-[var(--good)]" : "border-[var(--warn)]"}`} data-testid="exception" data-check={k.id} data-settled={ok ? "yes" : "no"}>
+              <div key={k.id} className={`rounded-xl border px-4 py-3 ${ok ? "border-[var(--good)]" : flag ? "border-2 border-[var(--bad)]" : "border-[var(--warn)]"}`} data-testid="exception" data-check={k.id} data-settled={ok ? "yes" : "no"}>
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   <p className="flex min-w-[220px] flex-1 items-center gap-2 text-[14px] font-semibold">
                     {ok ? <CheckCircle2 size={15} className="shrink-0 text-[var(--good)]" aria-hidden /> : <AlertTriangle size={15} className="shrink-0 text-[var(--warn)]" aria-hidden />}{k.title}
@@ -111,9 +112,11 @@ export function IntakeStep({ caseId, summary, checks, saved, canDecide, payments
 
       {canDecide && (
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--line)] pt-4" data-testid="intake-go">
-          <ActForm action={saveAndTraceAction} hidden={{ case: caseId, answers: json }} label={`Save and start the trace (${toTrace} of ${payments} payments)`} pendingLabel="Tracing…" testid="save-intake" disabled={left > 0} />
+          <ActForm action={saveAndTraceAction} hidden={{ case: caseId, answers: json }} label={`Save and start the trace (${toTrace} of ${payments} payments)`} pendingLabel="Tracing…" testid="save-intake"
+            blocked={left > 0 ? `Pick an option on ${left === 1 ? "the card" : `the ${left} cards`} marked in red above${ex.some((k) => ans[k.id]?.choice) ? " (each needs a reason of 5+ letters)" : ""}.` : null}
+            onBlocked={() => { setFlag(true); document.querySelector("[data-testid=exception][data-settled=no]")?.scrollIntoView({ behavior: "smooth", block: "center" }); }} />
           <p className="text-[13px]" data-testid="left-count">
-            {left > 0 ? <span className="text-[var(--warn)]">Pick an option on {left === ex.length && left > 1 ? "each card" : left === 1 ? "1 more card" : `${left} more cards`} above to unlock this.</span>
+            {left > 0 ? <span className="text-[var(--warn)]">{left === 1 ? "1 card" : `${left} cards`} above still need{left === 1 ? "s" : ""} your pick.</span>
               : <span className="muted" data-testid="trace-preview">Follows <b className="money">{inr(money)}</b> from {toTrace} of {payments} payments.</span>}
           </p>
           <Link href={`/case/${caseId}/work`} className="ml-auto text-[13px] underline underline-offset-2" data-testid="open-trail">Follow it by hand instead</Link>
