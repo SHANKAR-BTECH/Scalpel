@@ -108,10 +108,12 @@ async function signBox(p: Page, r: ReturnType<Page["locator"]>) {
   if ((await r.getAttribute("data-group")) === "mule") {
     await d.getByTestId("role-mule").check();
     await d.getByTestId("ledger-row").first().click();
+    await d.locator("[data-testid=reason][data-ok=yes]").first().click();
   } else {
     await d.getByTestId("role-innocent").check();
     await d.getByTestId("fact").first().click();
-    await d.getByTestId("call-reason").fill("Old account with ordinary history; checked the statement");
+    await d.getByTestId("reason").first().click();
+    if (await d.getByTestId("call-reason").count()) await d.getByTestId("call-reason").fill("Old account with ordinary history; checked the statement");
   }
   await d.getByTestId("sign-call").click();
   await expect(r).toHaveAttribute("data-signed", "yes", { timeout: 30_000 });
@@ -434,7 +436,13 @@ test("Priya decides who holds the money, citing the evidence; her call changes t
   await expect(box.getByTestId("sign-call-missing")).toContainText("convinced you");
   await expect(box.getByTestId("ledger")).toHaveAttribute("data-missing", "yes");
   await box.getByTestId("fact").first().click();
-  await box.getByTestId("call-reason").fill("Old account, regular trade; paid for goods");
+  // A standard reason, checked against the account's record: one the data doesn't back shows why, and needs her words.
+  await expect(box.getByTestId("sign-call-missing")).toContainText("Pick a reason");
+  await expect(box.getByTestId("reasons")).toHaveAttribute("data-missing", "yes");
+  await box.locator("[data-testid=reason][data-ok=no]").first().click();
+  await expect(box.getByTestId("reason-fact")).toContainText("Doesn't match");
+  await expect(box.getByTestId("sign-call-missing")).toContainText("doesn't match the data");
+  await box.getByTestId("call-reason").fill("Holder sent shop invoices for these payments");
   await expect(box.getByTestId("sign-call-missing")).toHaveCount(0);
   await box.getByTestId("sign-call").click();
   await expect(row).toHaveAttribute("data-signed", "yes", { timeout: 30_000 });
@@ -449,6 +457,9 @@ test("Priya decides who holds the money, citing the evidence; her call changes t
   await mb.getByTestId("sign-call").click();
   await expect(mb.getByTestId("sign-call-missing")).toContainText("payment row");
   await mb.getByTestId("ledger-row").first().click();
+  await mb.locator("[data-testid=reason][data-ok=yes]").first().click();
+  await expect(mb.getByTestId("reason-fact")).not.toContainText("Doesn't match");
+  await expect(mb.getByTestId("call-reason")).toHaveCount(0);
   await expect(mb.getByTestId("call-figure")).toContainText("₹");
   await mb.getByTestId("sign-call").click();
   await expect(mule).toHaveAttribute("data-signed", "yes", { timeout: 30_000 });
@@ -466,6 +477,11 @@ test("Priya decides who holds the money, citing the evidence; her call changes t
   const vikram = await as(browser, "vikram");
   await vikram.goto("/approvals");
   await expect(vikram.getByTestId("priya-call").first()).toBeVisible({ timeout: 12_000 });
+  // The call whose reason the data doesn't back is marked in Vikram's list, and says why when he opens it.
+  const odd = vikram.getByTestId("mismatch-chip").first();
+  await expect(odd).toBeVisible();
+  await odd.click();
+  await expect(vikram.getByTestId("reason-mismatch")).toContainText("doesn't match the data");
 
   const meera = await as(browser, "meera");
   await meera.getByTestId("tamper-test").click();

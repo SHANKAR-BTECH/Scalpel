@@ -70,6 +70,7 @@ export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; 
                     {i.mine && <span className="chip chip-grey">Yours</span>}
                     {i.seed && <span className="chip chip-grey">Demo seed</span>}
                     {i.saved && <span className="chip chip-blue">Reviewed</span>}
+                    {i.priya?.call?.mismatch && <span className="chip chip-warn" data-testid="mismatch-chip">Reason doesn&apos;t match the data</span>}
                     {i.pid && inGroup.has(i.pid) && <span className="chip chip-good" data-testid="clean-chip">{i.pid === clean?.spot ? "Clean · picked for full review" : "Clean"}</span>}
                   </span>
                 </span>

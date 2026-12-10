@@ -7,6 +7,7 @@
  * regression, 17 clues) as they are. Where the model is unsure, or disagrees with the trace or the phone rating, the
  * row goes to her: those are the model's real weak spots.
  */
+import { reasonChecks, type CallRole, type ReasonCheck } from "./reasons";
 import { createHash } from "node:crypto";
 import { model, holderName, W, type AccountView } from "./world";
 import { aiView, type Choice } from "./judge";
@@ -87,6 +88,8 @@ export interface DraftRow {
   opened: boolean;
   /** Her mule calls elsewhere left none of this case's victims' money here: the row stays, with nothing to decide. */
   emptied: boolean;
+  /** Her standard reasons for each call, each checked against this account's record. */
+  reasons: Record<CallRole, ReasonCheck[]>;
 }
 
 /** The mule-score model on one account, for the page. `sure`: the score is far from the middle (under 20 or over 80). */
@@ -304,6 +307,7 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
         // The model reading an innocent holder while the trace finds victims' money is the normal case for a shop paid
         // with scam money: it doesn't keep a small fair share out of the batch. Any other flag does.
         : (!flag || flag === MAG_FLAG || flag.startsWith(mv?.disagree ?? "\u0000")) && read === "innocent" && (dr.choice !== "HOLD" || dr.amount < BATCH_UNDER) ? "batch" as const : "call" as const,
+      reasons: reasonChecks(v, d.now, ev.filter((e) => e.kind === "victim" || e.kind === "move"), swap, casesOf(v.a.id), vs),
       ledger, facts: factsFor(v, d.now, band, swap, casesOf(v.a.id)), cite: ev.filter((e) => e.kind === "victim" || e.kind === "move").sort((a, b) => b.amount - a.amount)[0]?.id ?? null,
       call, stale: Boolean(call && movedPast(call.amount, dr.amount)), ifMule, opened: d.opened?.get(caseId)?.has(v.a.id) ?? false, emptied: !reach.has(v.a.id),
       account: v.a.id, name: holderName(v.a), hop: v.hop,

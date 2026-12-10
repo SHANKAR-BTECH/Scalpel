@@ -135,6 +135,8 @@ export type HolderRole = "mule" | "innocent" | "takeover" | "unsure";
 export const HOLDER_ROLES: HolderRole[] = ["mule", "innocent", "takeover", "unsure"];
 export const ROLE_LABEL: Record<HolderRole, string> = { mule: "Acting as a mule (suspected)", innocent: "Innocent receiver", takeover: "Account taken over", unsure: "Can't tell yet" };
 export interface HolderCall { role: HolderRole; cited: string[]; reason: string; review: number | null; finding: string;
+  /** Her standard reason (an id from reasons.ts, or "other") and its check against the account's record when signed. */
+  pick?: string; check?: { label: string; ok: boolean | null; fact: string } | null;
   /** The figure on the account when she signed (paise) and Scalpel's fair-share draft then: a later call that moves it reopens it. */
   amount: number; draft: number; scalpel: HolderRole | null; by: string; at: number }
 
@@ -837,7 +839,7 @@ const ROLE_REASON: Record<HolderRole, string> = { mule: REASONS[0], innocent: RE
 
 /** Her call on who holds the money in one account, signed with the rows and facts she cites. A "mule" call makes the
  *  trace count that holder's own money as spent first, so the whole case re-traces; the answer says what moved. */
-export async function callHolder(u: User, caseId: string, account: string, role: string, cited: string[], reason: string, review: number | null, finding: string): Promise<ActionResult> {
+export async function callHolder(u: User, caseId: string, account: string, role: string, cited: string[], reason: string, review: number | null, finding: string, pick = ""): Promise<ActionResult> {
   must(u.role === "officer", "Only the fraud officer works a case.");
   const { userById } = await import("@/lib/users");
   const s = await store();
@@ -864,10 +866,14 @@ export async function callHolder(u: User, caseId: string, account: string, role:
     must(cites.length > 0, "Click the statement row or fact that convinced you.");
     must(r !== "mule" || cites.some((x) => row.ledger.some((e) => e.id === x)), "A mule call raises the hold: cite at least one statement row.");
     const why = reason.trim().slice(0, 300);
-    must(r === "mule" || why.length >= 5, "Say in a few words why (for example: shop with regular trade, paid for goods).");
-    must(!row.read || row.read === r || why.length >= 5, "You are going against Scalpel's read: say why.");
+    // Her standard reason is checked again here, on the record: a reason the data doesn't back needs her own words.
+    const std = pick && pick !== "other" ? row.reasons[r].find((x) => x.id === pick) ?? null : null;
+    must(!pick || pick === "other" || std, "Pick one of the reasons shown.");
+    must(!std || std.ok !== false || why.length >= 5, `"${std?.label}" doesn't match the data (${std?.fact}): say why in a few words.`);
+    must(Boolean(std) || r === "mule" || why.length >= 5, pick === "other" ? "Say your reason in a few words." : "Pick a reason, or say in a few words why.");
+    must(!row.read || row.read === r || std?.ok === true || why.length >= 5, "You are going against Scalpel's read: pick a reason the data backs, or say why.");
     if (r === "unsure") must(review !== null && Number.isFinite(review) && review > now && review <= now + 30 * DAY, "Pick a review date within 30 days.");
-    calls[account] = { role: r, cited: cites, reason: why, review: r === "unsure" ? review : null, finding: finding.trim().slice(0, 300), amount: 0, draft: row.draft, scalpel: row.read, by: u.id, at: now };
+    calls[account] = { role: r, cited: cites, reason: std ? `${std.label}${why ? `: ${why}` : ""}` : why, pick: pick || undefined, check: std ? { label: std.label, ok: std.ok, fact: std.fact } : null, review: r === "unsure" ? review : null, finding: finding.trim().slice(0, 300), amount: 0, draft: row.draft, scalpel: row.read, by: u.id, at: now };
     message = "";
   }
   // Re-trace with her calls, and sign the figure as it now stands.
@@ -973,7 +979,7 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
     const draft = { choice: r.choice, amount: r.choice === "HOLD" ? (c.role === "mule" ? r.draft : r.amount) : null };
     const note = [c.role === "mule" && r.amount !== r.draft ? `Mule call: own money counted as spent first (fair share ${inr(r.draft)} + top-up ${inr(r.amount - r.draft)})` : "", c.finding, c.reason].filter(Boolean).join(" · ");
     await decideAccount(u, r.account, r.choice, ROLE_REASON[c.role], note, r.choice === "HOLD" ? r.amount : null, draft,
-      { draft, reviewed: (c.scalpel && c.scalpel !== c.role) || (r.choice === "HOLD" && r.amount !== draft.amount) ? "change" : "agree", flagged: r.flag !== null && !(r.model?.disagree && r.flag.startsWith(r.model.disagree)), spot: r.spot, draftWrong: false, caught: false,
+      { draft, reviewed: (c.scalpel && c.scalpel !== c.role) || (r.choice === "HOLD" && r.amount !== draft.amount) ? "change" : "agree", flagged: (r.flag !== null && !(r.model?.disagree && r.flag.startsWith(r.model.disagree))) || c.check?.ok === false, spot: r.spot, draftWrong: false, caught: false,
         holderCall: c as unknown as Json, method: c.role === "mule" ? "own money first" : "fair share", draftAmount: r.draft }, true);
     if (r.choice === "HOLD") holds++;
   }
