@@ -21,6 +21,7 @@ import { magistrateState } from "./findings";
 export const RESIGN_TOLERANCE = 100_00;
 export const movedPast = (signed: number, now: number) => Math.abs(signed - now) >= RESIGN_TOLERANCE;
 /** Small enough to sign with others: a fair share under Rs 10,000 on an ordinary-looking holder (score under 20). */
+export const MAG_FLAG = "The police haven't shown the magistrate was told within 24 hours. Vikram's brief will flag it; ask the police for proof.";
 export const BATCH_UNDER = 10_000_00;
 
 export const AGREE_REASONS = ["The payments match the draft", "Score and history fit the draft", "Police request checks out"] as const;
@@ -43,6 +44,9 @@ export interface DraftRow {
   sure: number; unsure: string[];
   /** Why Scalpel wants her eye on this row; null if it is sure. */
   flag: string | null;
+  /** The police request lacks proof the magistrate was told in time. A paperwork point for the police and Vikram,
+   *  not a sign about the holder, so it doesn't move the account out of its group. */
+  police: boolean;
   /** The assumption this draft leans on, so one correction can ripple to the other rows that share it. */
   lean: "salary" | null;
   /** What the trace alone says this row may hold (the figure a correction of the lean goes back to). */
@@ -275,7 +279,7 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
     const swap = ai.clash?.includes("SIM was swapped") ?? false;
     const flag = back?.signoff ? `Sent back by ${returnedBy(back.signoff.by)}: "${back.signoff.note}"`
       : mv?.disagree ? `${mv.disagree} Check the payments and the holder's story.`
-      : dr.choice === "HOLD" && magistrateState(v, d.now).late ? "The police haven't shown the magistrate was told within 24 hours. Vikram's brief will flag it; ask the police for proof."
+      : dr.choice === "HOLD" && magistrateState(v, d.now).late ? MAG_FLAG
       : score !== null && score >= 0.2 && score < 0.8 ? `The mule-score model is unsure (${Math.round(score * 100)}/100). Check the payments.`
       : swap ? "The SIM was swapped just before the money arrived. The real owner may have lost control of this account."
       : null;
@@ -296,10 +300,10 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
     const mv2 = tr.source === "scalpel" && dr.choice === "HOLD" ? (mules.includes(v.a.id) ? v : liveCase(caseId, tr.leftOut ?? [], tr.cuts ?? [], [...mules, v.a.id])?.views.get(v.a.id)) : null;
     const ifMule = mv2 ? draftOf(mv2, d.now, band).amount : dr.amount;
     return {
-      draft, read, group: mv?.reads === "mule" && dr.choice === "HOLD" && !flag ? "mule" as const
+      draft, read, police: flag === MAG_FLAG, group: mv?.reads === "mule" && dr.choice === "HOLD" && (!flag || flag === MAG_FLAG) ? "mule" as const
         // The model reading an innocent holder while the trace finds victims' money is the normal case for a shop paid
         // with scam money: it doesn't keep a small fair share out of the batch. Any other flag does.
-        : (!flag || flag.startsWith(mv?.disagree ?? "\u0000")) && read === "innocent" && (dr.choice !== "HOLD" || dr.amount < BATCH_UNDER) ? "batch" as const : "call" as const,
+        : (!flag || flag === MAG_FLAG || flag.startsWith(mv?.disagree ?? "\u0000")) && read === "innocent" && (dr.choice !== "HOLD" || dr.amount < BATCH_UNDER) ? "batch" as const : "call" as const,
       ledger, facts: factsFor(v, d.now, band, swap, casesOf(v.a.id)), cite: ev.filter((e) => e.kind === "victim" || e.kind === "move").sort((a, b) => b.amount - a.amount)[0]?.id ?? null,
       call, stale: Boolean(call && movedPast(call.amount, dr.amount)), ifMule, opened: d.opened?.get(caseId)?.has(v.a.id) ?? false, emptied: !reach.has(v.a.id),
       account: v.a.id, name: holderName(v.a), hop: v.hop,
