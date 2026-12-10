@@ -1,0 +1,107 @@
+// @vitest-environment node
+/** Priya cycle 5: every rupee she signs is shown, adds up and is recorded truthfully. */
+import { beforeEach, describe, expect, it } from "vitest";
+import { MemoryStore, useStore } from "@/lib/server/store";
+import { desk, sendPlan, callHolder, callBatch, openAccount, cleanGroup } from "@/lib/server/desk";
+import { draftPlan, movedPast, clueAgrees, BATCH_UNDER } from "@/lib/server/coworker";
+import { liveCase, intakeChecks } from "@/lib/server/live";
+import { model, W } from "@/lib/server/world";
+import { userById } from "@/lib/users";
+import { traceIt, signAll } from "./intake";
+
+const priya = userById("priya")!;
+const name = (x: string) => x;
+
+describe("the case header adds up to the rupee", () => {
+  it("lost = still at the bank (map + scattered) + already gone, on every case", () => {
+    for (const c of model().cases) {
+      const lv = liveCase(c.id)!;
+      const paid = c.complaints.reduce((t, k) => t + W.txns.find((x) => x.id === k.txnId)!.amount, 0);
+      expect(paid).toBe(c.reported);
+      expect(Math.abs(paid - lv.view.catchable - lv.view.movedOut - lv.scattered)).toBeLessThan(1);
+    }
+  });
+});
+
+describe("the plan groups and the batch signature", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("the batch never holds a mule read, an unsure holder or Rs 10,000+; the server refuses anything else", async () => {
+    for (const c of model().cases.slice(0, 4)) {
+      await traceIt(priya, c.id);
+      const rows = draftPlan(await desk(), c.id, name);
+      for (const r of rows.filter((x) => x.group === "batch")) {
+        expect(r.read).toBe("innocent");
+        expect(r.choice !== "HOLD" || r.amount < BATCH_UNDER).toBe(true);
+      }
+      const notBatch = rows.find((r) => r.group !== "batch");
+      if (notBatch) await expect(callBatch(priya, c.id, [notBatch.account], "Ordinary shops")).rejects.toThrow(/small, ordinary/);
+    }
+  });
+  it("one signature records each small holder's own call; a short reason is refused", async () => {
+    const id = "CASE-001";
+    await traceIt(priya, id);
+    const batch = draftPlan(await desk(), id, name).filter((r) => r.group === "batch");
+    expect(batch.length).toBeGreaterThanOrEqual(4);
+    await expect(callBatch(priya, id, batch.map((r) => r.account), "ok")).rejects.toThrow(/few words/);
+    await callBatch(priya, id, batch.map((r) => r.account), "Shops and old accounts with regular trade");
+    const after = draftPlan(await desk(), id, name);
+    for (const r of batch) {
+      const x = after.find((y) => y.account === r.account)!;
+      expect(x.call?.role).toBe("innocent");
+      expect(x.call?.cited).toEqual(["batch"]);
+    }
+  });
+});
+
+describe("the record tells the truth about a mule call", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("Scalpel's draft stays the fair share, the top-up is Priya's change, and it never rides in Vikram's clean group", async () => {
+    const id = "CASE-001";
+    await traceIt(priya, id);
+    await sendPlan(priya, id, [], { opened: await signAll(priya, id) });
+    const d = await desk();
+    const sarita = d.decisions.find((x) => x.caseId === id && x.amount === 197375_00)!;
+    expect(sarita.draft?.amount).toBe(167356_00);
+    expect(sarita.reviewed).toBe("change");
+    expect(sarita.note).toMatch(/top-up ₹30,019/);
+    const g = cleanGroup(d, "vikram");
+    expect(g.pids).not.toContain(sarita.pid);
+    for (const pid of g.pids) { const x = d.decisions.find((y) => y.pid === pid)!; expect(x.amount).toBe(x.draft!.amount); }
+  });
+  it("the random check is proven from the record, not the browser", async () => {
+    const id = "CASE-001";
+    await traceIt(priya, id);
+    const opened = await signAll(priya, id, undefined, false);
+    await expect(sendPlan(priya, id, [], { opened })).rejects.toThrow(/random check/);
+    const spot = draftPlan(await desk(), id, name).find((r) => r.spot)!;
+    await openAccount(priya, id, spot.account);
+    expect((await desk()).opened.get(id)?.has(spot.account)).toBe(true);
+  });
+  it("a sign stays good when another call moves the figure by under Rs 100", async () => {
+    expect(movedPast(1924_00, 1920_00)).toBe(false);
+    expect(movedPast(1924_00, 1824_00)).toBe(true);
+    const id = "CASE-001";
+    await traceIt(priya, id);
+    const before = draftPlan(await desk(), id, name);
+    const sarita = before.find((r) => r.name === "Sarita Khan")!;
+    await callHolder(priya, id, sarita.account, "mule", [sarita.cite!], "", null, "");
+    const after = draftPlan(await desk(), id, name);
+    // No account she could have looked at disappears after a call.
+    for (const r of before) expect(after.some((x) => x.account === r.account)).toBe(true);
+  });
+});
+
+describe("what the screens say agrees", () => {
+  it("model clues are shown only on the side their words point", () => {
+    expect(clueAgrees("Call forwarding is switched on", -1.141, "SAVINGS")).toBe(false);
+    expect(clueAgrees("Account type is often misused", -2.6, "CURRENT")).toBe(false);
+    expect(clueAgrees("Business current account with regular trade", 0.49, "SAVINGS")).toBe(false);
+    expect(clueAgrees("4 warning signs at once", 5.4, "SAVINGS")).toBe(true);
+    expect(clueAgrees("Money came from 53 different senders", -2.5, "SAVINGS")).toBe(true);
+    expect(clueAgrees("Money came from 2 different senders", 3.8, "SAVINGS")).toBe(true);
+  });
+  it("a police request with a defect that the bank holds on anyway is described the same way at intake", () => {
+    const k = intakeChecks("CASE-001").find((x) => x.kind === "police" && !x.ok);
+    if (k) expect(k.detail).not.toMatch(/draft a send-back/);
+  });
+});

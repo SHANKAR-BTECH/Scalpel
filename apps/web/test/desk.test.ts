@@ -891,7 +891,7 @@ describe("mid-demo state at reset", () => {
   });
 });
 
-import { runTrace, sendPlan, reviewBrief, briefFor, callHolder } from "@/lib/server/desk";
+import { runTrace, sendPlan, reviewBrief, briefFor, callHolder, openAccount } from "@/lib/server/desk";
 import { signAll } from "./intake";
 import { draftPlan, aiWrong, lessonsOf } from "@/lib/server/coworker";
 describe("Scalpel as co-worker: Priya", () => {
@@ -920,14 +920,16 @@ describe("Scalpel as co-worker: Priya", () => {
     await traceIt(priya, c1().id);
     const rows = draftPlan(await desk(), c1().id, name);
     await expect(sendPlan(priya, c1().id, [])).rejects.toThrow(/Sign /);
-    const ord = rows.find((r) => r.group === "ordinary" && r.choice === "HOLD")!;
+    const ord = rows.find((r) => r.group !== "mule" && r.choice === "HOLD")!;
     await expect(callHolder(priya, c1().id, ord.account, "innocent", [], "Shop with regular trade", null, "")).rejects.toThrow(/Click the statement row/);
     await expect(callHolder(priya, c1().id, ord.account, "innocent", [ord.facts[0]!.id], "", null, "")).rejects.toThrow(/why/);
     await expect(callHolder(priya, c1().id, ord.account, "mule", [ord.facts[0]!.id], "x", null, "")).rejects.toThrow(/cite at least one statement row/);
     await expect(callHolder(priya, c1().id, ord.account, "unsure", [ord.facts[0]!.id], "Need the shop's invoices", null, "")).rejects.toThrow(/review date/);
-    const opened = await signAll(priya, c1().id);
+    const opened = await signAll(priya, c1().id, undefined, false);
     const spot = rows.find((r) => r.spot)!;
-    await expect(sendPlan(priya, c1().id, [], { opened: opened.filter((a) => a !== spot.account) })).rejects.toThrow(/random check/);
+    // What the browser claims doesn't count: only an opening on the record does.
+    await expect(sendPlan(priya, c1().id, [], { opened })).rejects.toThrow(/random check/);
+    await openAccount(priya, c1().id, spot.account);
     const res = await sendPlan(priya, c1().id, [], { opened });
     expect(res.message).toMatch(/Plan sent/);
     const { store } = await import("@/lib/server/store");
@@ -935,7 +937,9 @@ describe("Scalpel as co-worker: Priya", () => {
     expect(vn).toHaveLength(1);
     const d = await desk();
     expect(draftPlan(d, c1().id, name)).toEqual([]);
-    for (const a of opened) expect(d.decisionByAccount.get(a)!.holderCall).toBeTruthy();
+    // Every account still reached is decided with her call; one her mule calls emptied has nothing left to decide.
+    for (const a of opened) if (d.trailOfAccount.has(a)) expect(d.decisionByAccount.get(a)!.holderCall).toBeTruthy();
+    expect(opened.filter((a) => d.decisionByAccount.has(a)).length).toBeGreaterThan(opened.length / 2);
   });
 });
 

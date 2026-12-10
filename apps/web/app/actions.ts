@@ -223,6 +223,12 @@ export async function holderCallAction(_: Result | null, f: FormData) {
   const review = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T23:59:00+05:30`) : null;
   return run(async () => D.callHolder(await me(), str(f, "case"), str(f, "account"), str(f, "role"), str(f, "cited").split(",").filter(Boolean), str(f, "reason"), review, str(f, "finding")));
 }
+export async function openAccountAction(_: Result | null, f: FormData) {
+  return run(async () => D.openAccount(await me(), str(f, "case"), str(f, "account")));
+}
+export async function batchCallAction(_: Result | null, f: FormData) {
+  return run(async () => D.callBatch(await me(), str(f, "case"), str(f, "accounts").split(",").filter(Boolean), str(f, "reason")));
+}
 export async function cutArrowAction(_: Result | null, f: FormData) {
   return run(async () => D.cutArrow(await me(), str(f, "case"), str(f, "from"), str(f, "to"), str(f, "reason"), str(f, "undo") === "yes"));
 }

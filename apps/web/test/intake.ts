@@ -14,8 +14,8 @@ export async function traceIt(u: User, caseId: string) {
 
 /** Test helper: sign every account the way the officer would (Scalpel's read where it has one, else "innocent
  *  receiver"), re-signing any figure another call moved. Returns the accounts to pass as "opened" when sending. */
-export async function signAll(u: User, caseId: string, roleOf: (r: import("@/lib/server/coworker").DraftRow) => string = (r) => r.read ?? "innocent") {
-  const { desk, callHolder } = await import("@/lib/server/desk");
+export async function signAll(u: User, caseId: string, roleOf: (r: import("@/lib/server/coworker").DraftRow) => string = (r) => r.read ?? "innocent", openSpot = true) {
+  const { desk, callHolder, openAccount } = await import("@/lib/server/desk");
   const { draftPlan } = await import("@/lib/server/coworker");
   for (let n = 0; n < 60; n++) {
     // Each call can re-trace the case, so read the draft again before every signature.
@@ -27,5 +27,9 @@ export async function signAll(u: User, caseId: string, roleOf: (r: import("@/lib
       await callHolder(u, caseId, r.account, role, cited, role === "mule" && r.read === "mule" ? "" : "Checked the statement and the holder's history", role === "unsure" ? Date.now() + 5 * 86_400_000 : null, "");
     }
   }
-  return draftPlan(await desk(), caseId, (x) => x).map((r) => r.account);
+  const rows = draftPlan(await desk(), caseId, (x) => x);
+  // The random check is proven from the record: open the picked account on the server.
+  const spot = rows.find((r) => r.spot);
+  if (openSpot && spot) await openAccount(u, caseId, spot.account);
+  return rows.map((r) => r.account);
 }

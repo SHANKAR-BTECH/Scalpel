@@ -49,6 +49,8 @@ export function cleanFindings(raw: Record<string, unknown>, steps: string[]): Fi
 export const findsProblem = (f: Findings) => f.path === "broken" || f.amount === "too-much" || f.carveOut || f.police === "not-usable";
 
 export interface RecordView { pathOk: boolean; firstFrom: string; within: boolean; traced: number; hold: number; carve: boolean; income: string | null; usable: boolean; failed: string[]; signed: boolean; magistrate: boolean;
+  /** The request's own defect when the bank holds on its own grounds anyway (null when the request is in order). */
+  defect?: string | null;
   /** When the police had to tell the magistrate by (24 hours after signing), and whether that has passed with no proof. */
   magistrateDue: number; magistrateLate: boolean }
 
@@ -74,6 +76,7 @@ export function recordView(d: Desk, pid: string, path: { from: string; kind: str
     pathOk, firstFrom: first?.from ?? "", within, traced: v.traced, hold: p.amount, carve: Boolean(income) && !within, income,
     usable: v.gate.decision !== "ROUTE" && v.gate.decision !== "DENY" && !magistrateLate, failed,
     signed: v.request.signed, magistrate: Boolean(v.request.magistrateIntimatedAt), magistrateDue, magistrateLate,
+    defect: v.req.status === "VALID" ? null : v.req.findings.find((f) => !f.ok)?.message ?? "a defect",
   };
 }
 

@@ -27,7 +27,7 @@ import { REVIEW_CHECKS, SEND_BACK_CODES, holdReview } from "./review";
 import { cleanFindings, findsProblem, recordView, recordProblem, trapOrder, TRAPS, type Findings, type Trap } from "./findings";
 import { sisters, protectedReason, shopAbuse, shopDocCount, blast } from "./telcogroup";
 import { caseProof, pickAnswer, MATCH } from "./proof";
-import { draftPlan, AGREE_REASONS, vikramBrief, aiWrong, BRIEF_KEYS, lessonsOf, type BriefKey } from "./coworker";
+import { movedPast, draftPlan, AGREE_REASONS, vikramBrief, aiWrong, BRIEF_KEYS, lessonsOf, type BriefKey } from "./coworker";
 import { norm as tnorm, T } from "./telcodata";
 import { returnSplit, ORDER_KINDS, POLICE_RESTORE_BELOW, type OrderKind, type SplitLine } from "./closing";
 const REVIEW_LABEL: Record<string, string> = { path: "money path", amount: "amount", police: "police request", impact: "holder impact" };
@@ -169,7 +169,11 @@ export interface Desk {
   policeAsks: Map<string, { what: string; to: string; by: string; at: number }[]>;
   /** Her handover note to Vikram, per case (latest wins). */
   handovers: Map<string, { text: string; by: string; at: number; warnings: string[] }>;
+  /** Accounts she opened on each case's plan, as the record shows them (the random check is proven from this). */
+  opened: Map<string, Set<string>>;
 }
+
+
 
 export const holdRef = (seq: number) => `H-${((48211 + seq * 7919) % 90000) + 10000}`;
 
@@ -179,6 +183,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const taken = new Map<string, { by: string; at: number }>();
   const policeAsks = new Map<string, { what: string; to: string; by: string; at: number }[]>();
   const handovers = new Map<string, { text: string; by: string; at: number; warnings: string[] }>();
+  const opened = new Map<string, Set<string>>();
   const findings = new Map<string, LockedFindings>();
   let seedRotation: number | null = null;
   const holds = new Map<string, HoldRow>();
@@ -333,6 +338,9 @@ export function fold(chain: AuditEntry[], now: number): Desk {
       case "INTAKE_SAVED":
         intakes.set(p.caseId, { caseId: p.caseId, by: e.actor, at: e.at, answers: p.answers ?? {}, leftOut: Array.isArray(p.leftOut) ? p.leftOut : [] });
         break;
+      case "ACCOUNT_OPENED":
+        opened.set(p.caseId, (opened.get(p.caseId) ?? new Set()).add(String(p.account)));
+        break;
       case "PLAN_NOTE":
         handovers.set(p.caseId, { text: String(p.text ?? ""), by: e.actor, at: e.at, warnings: Array.isArray(p.warnings) ? p.warnings : [] });
         break;
@@ -384,7 +392,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const linkOf = new Map(links.filter((l) => l.ok).map((l) => [l.alert, l] as const));
   const trailOfAccount = new Map<string, SavedTrail>();
   for (const t of trails.values()) for (const a of t.reached) if (!trailOfAccount.has(a)) trailOfAccount.set(a, t);
-  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed, intakes, taken, policeAsks, handovers };
+  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed, intakes, taken, policeAsks, handovers, opened };
 }
 
 /** Read once per page render: the header and the page share it instead of each asking the database. */
@@ -884,6 +892,51 @@ export async function callHolder(u: User, caseId: string, account: string, role:
   return { message: message.trim() };
 }
 
+/** She opened an account on the plan. Recorded once per account, so the random check can be proven later. */
+export async function openAccount(u: User, caseId: string, account: string): Promise<ActionResult> {
+  must(u.role === "officer", "Only the fraud officer works a case.");
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  if (d.opened.get(caseId)?.has(account)) return { message: "" };
+  must(d.trails.get(caseId)?.source === "scalpel", "Start the trace first.");
+  await s.append([{ at: now, actor: u.id, type: "ACCOUNT_OPENED", caseId, payload: { caseId, account } }]);
+  return { message: "" };
+}
+
+/** One signature for the small, ordinary holders (score under 20, under Rs 10,000, or a police request going back):
+ *  each account still gets its own call on the record, with the same reason and the batch marked. Scalpel decides
+ *  which rows may go in the batch; the server re-checks every one. */
+export async function callBatch(u: User, caseId: string, accounts: string[], reason: string): Promise<ActionResult> {
+  must(u.role === "officer", "Only the fraud officer works a case.");
+  const { userById } = await import("@/lib/users");
+  const why = reason.trim().slice(0, 300);
+  must(why.length >= 5, "Say in a few words why these holders look ordinary.");
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  const tr = d.trails.get(caseId);
+  must(tr && tr.source === "scalpel", "Start the trace first.");
+  must(!d.decisions.some((x) => x.caseId === caseId) && !d.proposals.some((p) => p.caseId === caseId && !p.seed), "The plan for this case is sent: the calls are fixed now.");
+  const rows = draftPlan(d, caseId, (id) => userById(id)?.name ?? id);
+  const want = new Set(accounts.map(String));
+  const batch = rows.filter((r) => want.has(r.account));
+  must(batch.length > 0 && batch.length === want.size, "Those accounts aren't on this case's plan.");
+  must(batch.every((r) => r.group === "batch"), "Only the small, ordinary holders can be signed together.");
+  const calls: Record<string, HolderCall> = { ...tr.calls };
+  for (const r of batch) {
+    calls[r.account] = { role: "innocent", cited: ["batch"], reason: why, review: null, finding: `Innocent receiver (signed with ${batch.length - 1} other small holders): ${r.choice === "HOLD" ? `hold ${inr(r.amount)}` : r.choice === "SEND_BACK" ? "send the police request back" : "no hold"}.`,
+      amount: r.amount, draft: r.draft, scalpel: r.read, by: u.id, at: now };
+  }
+  // Innocent calls never change the counting rule, so no figure moves: one entry per account, same trail version.
+  const mules = Object.entries(calls).filter(([, c]) => c.role === "mule").map(([a]) => a);
+  const { pins, reached } = livePins(caseId, tr.leftOut, tr.cuts, mules);
+  let version = tr.version;
+  const entries = batch.map((r) => ({ at: now, actor: u.id, type: "HOLDER_CALL" as const, caseId, payload: { caseId, version: ++version, account: r.account, call: calls[r.account] as unknown as Json, hash: trailHash(pins, {}), reached, batch: true } }));
+  await s.append(entries, (ch) => must((fold(ch, now).trails.get(caseId)?.version ?? 0) === tr.version, "Someone changed this trail at the same time. Reload and try again."));
+  return { message: `Signed ${batch.length} small holders as innocent receivers.` };
+}
+
 /** She sends the plan. Every account needs her signed call, at the figure it has now; the random check must have
  *  been opened. The record keeps Scalpel's fair-share draft, her call, the rows she cited and the final figure. */
 export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [], extra: PlanExtra = {}): Promise<ActionResult> {
@@ -895,11 +948,12 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
   const rows = draftPlan(d, caseId, (id) => userById(id)?.name ?? id);
   must(rows.length > 0, "Nothing left to decide on this case.");
   const calls = tr?.calls ?? {};
-  const unsigned = rows.filter((r) => !calls[r.account]);
+  const unsigned = rows.filter((r) => !calls[r.account] && !r.emptied);
   must(!unsigned.length, `Sign ${unsigned.map((r) => r.name).join(", ")} first.`);
-  const stale = rows.filter((r) => calls[r.account]!.amount !== r.amount);
+  const stale = rows.filter((r) => calls[r.account] && movedPast(calls[r.account]!.amount, r.amount));
   must(!stale.length, `Sign ${stale.map((r) => r.name).join(", ")} again: the figure changed after another call.`);
-  const opened = new Set((extra.opened ?? []).map(String));
+  // The random check is proven from the record (she opened it on the server), never from what the browser says.
+  const opened = d.opened.get(caseId) ?? new Set<string>();
   const spot = rows.find((r) => r.spot);
   must(!spot || opened.has(spot.account), `Open ${spot?.name} first: Scalpel picked it for a random check.`);
   const warnings = (extra.warnings ?? []).map((w) => String(w).slice(0, 300)).slice(0, 10);
@@ -907,12 +961,19 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
   let holds = 0;
   for (const r of rows) {
     const c = calls[r.account]!;
+    if (!c) continue;
+    // A row her mule calls emptied (no victims' money reaches it any more) stays on her screen, but there is nothing to decide.
+    if (r.emptied && r.choice !== "HOLD") continue;
     // Scalpel's draft as the record keeps it: when she agrees with Scalpel's read, the figure that read gives (so an
     // agreed mule call is not an overrule); otherwise the fair share. The fair share is kept as draftAmount too.
-    const draft = { choice: r.choice, amount: r.choice === "HOLD" ? (c.scalpel === c.role ? r.amount : r.draft) : null };
-    const note = [c.finding, c.reason].filter(Boolean).join(" · ");
+    // Scalpel's draft as the record keeps it is always its fair share: a mule call's top-up is her change, so it is
+    // shown to Vikram as a change and never rides in his group of clean holds.
+    // (For any other call the draft is the fair share as the case now stands: a few rupees moved by her calls on other
+    // accounts are not a change she made here.)
+    const draft = { choice: r.choice, amount: r.choice === "HOLD" ? (c.role === "mule" ? r.draft : r.amount) : null };
+    const note = [c.role === "mule" && r.amount !== r.draft ? `Mule call: own money counted as spent first (fair share ${inr(r.draft)} + top-up ${inr(r.amount - r.draft)})` : "", c.finding, c.reason].filter(Boolean).join(" · ");
     await decideAccount(u, r.account, r.choice, ROLE_REASON[c.role], note, r.choice === "HOLD" ? r.amount : null, draft,
-      { draft, reviewed: c.scalpel && c.scalpel !== c.role ? "change" : "agree", flagged: r.flag !== null, spot: r.spot, draftWrong: false, caught: false,
+      { draft, reviewed: (c.scalpel && c.scalpel !== c.role) || (r.choice === "HOLD" && r.amount !== draft.amount) ? "change" : "agree", flagged: r.flag !== null && !(r.model?.disagree && r.flag.startsWith(r.model.disagree)), spot: r.spot, draftWrong: false, caught: false,
         holderCall: c as unknown as Json, method: c.role === "mule" ? "own money first" : "fair share", draftAmount: r.draft }, true);
     if (r.choice === "HOLD") holds++;
   }

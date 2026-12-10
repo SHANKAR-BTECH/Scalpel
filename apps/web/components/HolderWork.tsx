@@ -8,8 +8,8 @@ import { useEffect, useMemo, useState } from "react";
 import type { DraftRow, Evidence, Read } from "@/lib/server/coworker";
 import type { CutView } from "./CaseWork";
 import { ActForm } from "./ActForm";
-import { holderCallAction, cutArrowAction, sendPlanAction } from "@/app/actions";
-import { inr, when } from "@/lib/format";
+import { holderCallAction, cutArrowAction, sendPlanAction, openAccountAction, batchCallAction } from "@/app/actions";
+import { inr, when, count } from "@/lib/format";
 import { ArrowDown, ArrowUp, Bot, Check, Shuffle, X } from "lucide-react";
 
 type Role = "mule" | "innocent" | "takeover" | "unsure";
@@ -25,7 +25,7 @@ const day = (ms: number) => new Date(ms + 5.5 * 3_600_000).toISOString().slice(0
 
 interface Draft { role: Role | ""; cited: string[]; reason: string; review: string; finding: string | null }
 
-export function HolderWork({ caseId, rows, cuts, now, open, setOpen }: { caseId: string; rows: DraftRow[]; cuts: CutView[]; now: number; open: string | null; setOpen: (id: string | null) => void }) {
+export function HolderWork({ caseId, rows, cuts, now, open, setOpen, last }: { caseId: string; rows: DraftRow[]; cuts: CutView[]; now: number; open: string | null; setOpen: (id: string | null) => void; last: Last | null }) {
   // Which accounts she opened (the random check must be one), kept in this browser until the plan goes.
   const key = `scalpel-opened:${caseId}`;
   const [opened, setOpened] = useState<string[]>([]);
@@ -35,31 +35,39 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen }: { caseId:
     const next = [...opened, open];
     setOpened(next);
     try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* storage blocked */ }
-  }, [open, opened, key]);
+    // The random check is proven from the record: opening the picked account is written on the server.
+    if (rows.find((r) => r.account === open)?.spot) { const f = new FormData(); f.set("case", caseId); f.set("account", open); void openAccountAction(null, f); }
+  }, [open, opened, key, rows, caseId]);
   const [override, setOverride] = useState("");
   const [handover, setHandover] = useState<string | null>(null);
 
   const mules = rows.filter((r) => r.group === "mule");
-  const ordinary = rows.filter((r) => r.group === "ordinary");
+  const calls = rows.filter((r) => r.group === "call");
+  const batch = rows.filter((r) => r.group === "batch");
+  const fair = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.draft : 0), 0);
   const signed = rows.filter((r) => r.call && !r.stale);
   const holds = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.amount : 0), 0);
-  const unsigned = rows.filter((r) => !r.call);
+  const unsigned = rows.filter((r) => !r.call && !r.emptied);
   const stale = rows.filter((r) => r.stale);
   const spot = rows.find((r) => r.spot) ?? null;
-  const spotLeft = spot && !opened.includes(spot.account) ? spot : null;
+  const spotLeft = spot && !spot.opened && !opened.includes(spot.account) ? spot : null;
   const warnings = useMemo(() => {
     const w: string[] = [];
     const out = rows.filter((r) => r.choice !== "HOLD" && r.traced >= 10_000_00);
-    if (out.length) w.push(`${inr(out.reduce((t, r) => t + r.traced, 0))} of victims' money in ${out.map((r) => r.name).join(", ")} is not held (the police request goes back, or too little is left).`);
+    if (out.length) w.push(`${inr(out.reduce((t, r) => t + r.traced, 0))} of victims' money in ${out.map((r) => `${r.name} (${r.choice === "SEND_BACK" ? "police request goes back" : "too little left to hold"})`).join(", ")} is not held.`);
     const later = rows.filter((r) => r.call?.role === "unsure");
     if (later.length) w.push(`You left ${later.length === 1 ? later[0]!.name : `${later.length} accounts`} as "can't tell yet": Vikram will see the review date${later.length === 1 ? "" : "s"}.`);
     return w;
   }, [rows]);
-  const drafted = useMemo(() => [
-    `${rows.length} accounts, holds of ${inr(holds)}.`,
-    ...rows.filter((r) => r.call).map((r) => `${r.name}: ${LABEL[r.call!.role as Role].toLowerCase()}, ${r.choice === "HOLD" ? `hold ${inr(r.amount)}` : r.choice === "SEND_BACK" ? "request back to the police" : "no hold"}${r.amount !== r.draft ? ` (Scalpel's fair share ${inr(r.draft)})` : ""}.${r.call!.reason ? ` ${r.call!.reason}` : ""}${r.call!.review ? ` Review by ${when(r.call!.review)}.` : ""}`),
-    ...cuts.map((c) => `Ruled out ${c.fromName} → ${c.toName}: ${c.reason}`),
-  ].join("\n"), [rows, holds, cuts]);
+  const drafted = useMemo(() => {
+    const small = rows.filter((r) => r.group === "batch" && r.call && !r.emptied);
+    return [
+      `${rows.length} accounts, holds of ${inr(holds)}${holds !== fair ? ` (Scalpel's fair share ${inr(fair)}, ${holds >= fair ? "+" : "−"}${inr(Math.abs(holds - fair))} from mule calls)` : ""}.`,
+      ...rows.filter((r) => r.call && !r.emptied && !(r.group === "batch" && r.call.cited[0] === "batch")).map((r) => `${r.name}: ${LABEL[r.call!.role as Role].toLowerCase()}, ${r.choice === "HOLD" ? `hold ${inr(r.amount)}` : r.choice === "SEND_BACK" ? "request back to the police" : "no hold"}${r.call!.role === "mule" && r.amount !== r.draft ? ` (fair share ${inr(r.draft)})` : ""}.${r.call!.reason ? ` ${r.call!.reason}` : ""}${r.call!.review ? ` Review by ${when(r.call!.review)}.` : ""}`),
+      ...(small.filter((r) => r.call!.cited[0] === "batch").length ? [`${small.filter((r) => r.call!.cited[0] === "batch").length} small holders signed together as innocent receivers: ${small.filter((r) => r.call!.cited[0] === "batch").map((r) => r.name).join(", ")}. ${small.find((r) => r.call!.cited[0] === "batch")!.call!.reason}`] : []),
+      ...cuts.map((c) => `Ruled out ${c.fromName} → ${c.toName}: ${c.reason}`),
+    ].join("\n");
+  }, [rows, holds, fair, cuts]);
   const blockers = [
     unsigned.length > 0 && { text: `${unsigned.length} to sign`, items: unsigned },
     stale.length > 0 && { text: `${stale.length} to sign again (figure changed)`, items: stale },
@@ -82,16 +90,18 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen }: { caseId:
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="flex items-center gap-1.5 label"><Bot size={13} aria-hidden />Who holds the money?</p>
-          <h2 className="mt-0.5">{rows.length} accounts: holds of <span className="money" data-testid="plan-total">{inr(holds)}</span></h2>
-          <p className="mt-0.5 text-[13px] muted">Scalpel traced the money and drafted a fair share for each account. You decide who the holder is; a mule call changes how the money is counted.</p>
+          <h2 className="mt-0.5">{count(rows.length, "accounts")} · holds <span className="money" data-testid="plan-total">{inr(holds)}</span></h2>
+          {holds !== fair && <p className="mt-0.5 text-[13px]" data-testid="plan-split">= Scalpel&apos;s fair share <b className="money">{inr(fair)}</b> {holds >= fair ? "+" : "−"} <b className="money">{inr(Math.abs(holds - fair))}</b> from your mule calls</p>}
         </div>
-        <p className="chip chip-blue" data-testid="reviews-left">{signed.length} of {rows.length} signed</p>
+        <p className="chip chip-blue" data-testid="reviews-left">{signed.length} of {rows.filter((r) => !r.emptied || r.call).length} signed</p>
       </div>
+      {last && <LastLine last={last} />}
 
       <div className="mt-4 grid gap-3 lg:grid-cols-2" data-testid="groups">
-        <Group title="Model and trace agree: acting as a mule" help="New accounts that passed the victims' money on fast. Check Scalpel's cited row and sign." rows={mules} kind="mule" open={open} setOpen={setOpen} caseId={caseId} opened={opened} />
-        <Group title="Victim money reached an ordinary-looking holder: your call" help="Shops, salaried people and old accounts the money reached. Decide who each holder is." rows={ordinary} kind="ordinary" open={open} setOpen={setOpen} caseId={caseId} opened={opened} />
+        <Group title="Mule: model and trace agree" rows={mules} kind="mule" open={open} setOpen={setOpen} caseId={caseId} opened={opened} />
+        <Group title="Your call" rows={calls} kind="call" open={open} setOpen={setOpen} caseId={caseId} opened={opened} />
       </div>
+      {batch.length > 0 && <Batch rows={batch} caseId={caseId} open={open} setOpen={setOpen} />}
 
       {cur && <Panel key={`${cur.account}:${cur.call?.at ?? 0}`} r={cur} caseId={caseId} now={now} close={() => setOpen(null)}
         next={() => { const nx = rows.find((x) => x.account !== cur.account && (!x.call || x.stale)); setOpen(nx?.account ?? null); }} />}
@@ -104,7 +114,7 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen }: { caseId:
             <input className={`input mt-2 ${sendFlag && needOverride ? "ring-2 ring-[var(--bad)]" : ""}`} placeholder="Your note to Vikram on this (at least 5 letters)" value={override} onChange={(e) => setOverride(e.target.value)} data-testid="override" />
           </div>
         )}
-        <label className="block text-[13.5px]"><span className="font-semibold">Handover note to Vikram</span> <span className="muted">(drafted from your calls; edit freely)</span>
+        <label className="block text-[13.5px]"><span className="font-semibold">Handover note to Vikram</span>
           <textarea className="input mt-1 min-h-[90px] font-[inherit]" value={handover ?? drafted} onChange={(e) => setHandover(e.target.value)} data-testid="handover" /></label>
         <p className="text-[13.5px]" data-testid="send-blockers">
           {blockers.length === 0 && !needOverride ? <span className="text-[var(--good)]">Ready to send.</span> : <>
@@ -121,39 +131,87 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen }: { caseId:
   );
 }
 
+/** Why a row needs her own call (not the routine "innocent holder, victims' money here" note). */
+const hardFlag = (r: DraftRow) => r.flag && !(r.model?.disagree && r.flag.startsWith(r.model.disagree)) ? r.flag : null;
+
+export type Last = { ok: boolean; message: string };
+/** The answer to her last action, in place (never a floating toast): what it did and what it moved elsewhere. */
+export const LastLine = ({ last }: { last: Last }) => <p className={`mt-2 text-[13px] ${last.ok ? "" : "text-[var(--bad)]"}`} data-testid="last-change">{last.message}</p>;
+export function useLast() {
+  const [last, setLast] = useState<Last | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => { const x = (e as CustomEvent).detail as Last; if (x?.message) setLast(x); };
+    window.addEventListener("scalpel-flash", on);
+    return () => window.removeEventListener("scalpel-flash", on);
+  }, []);
+  return last;
+}
+
 function score(r: DraftRow) {
   if (!r.model) return "no score";
   const s = Math.round(r.model.score * 100);
   return s < 1 ? "<1/100" : `${s}/100`;
 }
 
-function Group({ title, help, rows, kind, open, setOpen, caseId, opened }: { title: string; help: string; rows: DraftRow[]; kind: "mule" | "ordinary"; open: string | null; setOpen: (id: string) => void; caseId: string; opened: string[] }) {
+function Group({ title, rows, kind, open, setOpen, caseId, opened }: { title: string; rows: DraftRow[]; kind: "mule" | "call"; open: string | null; setOpen: (id: string) => void; caseId: string; opened: string[] }) {
   return (
     <div className="rounded-2xl border border-[var(--line-strong)] p-3" data-testid={`group-${kind}`}>
       <p className="text-[14.5px] font-bold">{title} <span className="muted">({rows.length})</span></p>
-      <p className="text-[12px] muted">{help}</p>
-      <ul className="mt-2 divide-y divide-[var(--line)]">
+      <ul className="mt-1 divide-y divide-[var(--line)]">
         {rows.map((r) => {
           const down = r.facts.find((f) => f.dir === "down" && f.id.startsWith("fact:clue"))?.label ?? r.facts.find((f) => f.dir === "down")?.label;
           const up = r.facts.find((f) => f.dir === "up" && f.id.startsWith("fact:clue"))?.label;
+          const signedNow = r.call && !r.stale;
+          // An unsigned mule row shows what a Sign records: the fair share and the top-up her mule call adds.
+          const topUp = kind === "mule" && !signedNow && r.choice === "HOLD" ? r.ifMule - r.amount : 0;
           return (
-            <li key={r.account} className={`flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[13.5px] ${open === r.account ? "bg-[var(--surface-2,#f7f8fa)]" : ""}`} data-testid="plan-row" data-account={r.account} data-group={kind} data-spot={r.spot ? "yes" : "no"} data-signed={r.call && !r.stale ? "yes" : "no"} data-draft={r.choice}>
+            <li key={r.account} className={`flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[13.5px] ${open === r.account ? "bg-[var(--surface-2,#f7f8fa)]" : ""}`} data-testid="plan-row" data-account={r.account} data-group={kind} data-spot={r.spot ? "yes" : "no"} data-signed={signedNow ? "yes" : "no"} data-draft={r.choice}>
               <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen(r.account)} data-testid="open-row">
                 <span className="font-semibold">{r.name}</span>
                 <span className="ml-2 mono text-[12px] muted">{score(r)}</span>
-                <span className="block truncate text-[12.5px] muted">{kind === "mule" ? (up ? `▲ ${up}` : r.why1) : down ? `▼ ${down}` : r.why1}</span>
+                <span className="block truncate text-[12.5px] muted">{kind === "call" && r.read === "takeover" ? "SIM swapped just before the money came: account may be taken over" : kind === "call" && hardFlag(r) ? hardFlag(r) : up && (kind === "mule" || r.read !== "innocent") ? `▲ ${up}` : down ? `▼ ${down}` : r.why1}</span>
               </button>
-              <span className="money" data-testid="draft-chip">{r.choice === "HOLD" ? inr(r.amount) : r.choice === "SEND_BACK" ? "Send back" : "No hold"}</span>
-              {r.call && !r.stale ? <span className="chip chip-good" data-testid="row-status"><Check size={11} aria-hidden />{r.call.role === "mule" ? "Mule" : r.call.role === "innocent" ? "Innocent" : r.call.role === "takeover" ? "Taken over" : "Can't tell"}</span>
+              <span className="money" data-testid="draft-chip">{r.emptied ? <span className="muted">Nothing left</span> : r.choice === "HOLD" ? <>{inr(r.amount)}{topUp >= 100 && <span className="text-[var(--bad)]"> + {inr(topUp).replace("₹", "")}</span>}</> : r.choice === "SEND_BACK" ? "Send back" : "No hold"}</span>
+              {signedNow ? <span className="chip chip-good" data-testid="row-status"><Check size={11} aria-hidden />{r.call!.role === "mule" ? "Mule" : r.call!.role === "innocent" ? "Innocent" : r.call!.role === "takeover" ? "Taken over" : "Can't tell"}</span>
                 : r.stale ? <span className="chip chip-warn" data-testid="row-stale">Sign again</span>
-                : r.spot && !opened.includes(r.account) ? <span className="chip chip-blue inline-flex items-center gap-1" data-testid="spot-chip"><Shuffle size={11} aria-hidden />Random check: open it</span>
-                : kind === "mule" && r.cite ? <ActForm action={holderCallAction} hidden={{ case: caseId, account: r.account, role: "mule", cited: r.cite, reason: "", review: "", finding: "" }} label="Sign" size="sm" variant="ghost" testid="quick-sign" pendingLabel="…" />
-                : <span className="chip chip-grey">Your call</span>}
+                : r.spot && !r.opened && !opened.includes(r.account) ? <span className="chip chip-blue inline-flex items-center gap-1" data-testid="spot-chip"><Shuffle size={11} aria-hidden />Random check: open it</span>
+                : kind === "mule" && r.cite ? <ActForm action={holderCallAction} hidden={{ case: caseId, account: r.account, role: "mule", cited: r.cite, reason: "", review: "", finding: "" }} label={`Sign ${inr(r.ifMule)}`} size="sm" variant="ghost" testid="quick-sign" pendingLabel="…" />
+                : <span className="chip chip-grey">Open</span>}
             </li>
           );
         })}
         {rows.length === 0 && <li className="py-2 text-[13px] muted">None.</li>}
       </ul>
+    </div>
+  );
+}
+
+/** The small, ordinary holders: one reason and one signature for all of them; each still gets its own call on the
+ *  record. Any of them can be opened and called on its own instead. */
+function Batch({ rows, caseId, open, setOpen }: { rows: DraftRow[]; caseId: string; open: string | null; setOpen: (id: string) => void }) {
+  const left = rows.filter((r) => (!r.call || r.stale) && !r.emptied);
+  const held = left.filter((r) => r.choice === "HOLD"), back = left.filter((r) => r.choice === "SEND_BACK");
+  const [reason, setReason] = useState("");
+  return (
+    <div className="mt-3 rounded-2xl border border-[var(--line-strong)] p-3" data-testid="group-batch">
+      <p className="text-[14.5px] font-bold">Small, ordinary holders <span className="muted">({rows.length})</span></p>
+      <p className="text-[12px] muted">Mule score under 20 and under ₹10,000, or the police request goes back.</p>
+      <ul className="mt-1 grid gap-x-6 sm:grid-cols-2">
+        {rows.map((r) => (
+          <li key={r.account} className={`flex items-center gap-2 border-b border-[var(--line)] py-1.5 text-[13px] ${open === r.account ? "bg-[var(--surface-2,#f7f8fa)]" : ""}`} data-testid="plan-row" data-account={r.account} data-group="batch" data-spot="no" data-signed={r.call && !r.stale ? "yes" : "no"} data-draft={r.choice}>
+            <button type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => setOpen(r.account)} data-testid="open-row"><span className="font-semibold">{r.name}</span> <span className="mono text-[11.5px] muted">{score(r)}</span></button>
+            <span className="money">{r.emptied ? <span className="muted">Nothing left</span> : r.choice === "HOLD" ? inr(r.amount) : r.choice === "SEND_BACK" ? "Send back" : "No hold"}</span>
+            {r.call && !r.stale && <span className="chip chip-good"><Check size={11} aria-hidden />{r.call.role === "innocent" ? "Innocent" : r.call.role === "mule" ? "Mule" : r.call.role === "takeover" ? "Taken over" : "Can't tell"}</span>}
+          </li>
+        ))}
+      </ul>
+      {left.length > 0 && (
+        <ActForm action={batchCallAction} hidden={{ case: caseId, accounts: left.map((r) => r.account).join(",") }} className="mt-3 flex flex-wrap items-start gap-2"
+          label={`Sign ${left.length} as innocent receivers`} testid="batch-sign" pendingLabel="Signing…"
+          blocked={reason.trim().length < 5 ? "Say in a few words why these holders look ordinary." : null}>
+          <input name="reason" className="input min-w-[260px] flex-1" placeholder={`Why${held.length ? `: ${count(held.length, "fair-share holds")}` : ""}${back.length ? `${held.length ? ", " : ": "}${back.length} back to the police` : ""}`} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="batch-reason" />
+        </ActForm>
+      )}
     </div>
   );
 }
@@ -206,7 +264,7 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
 
       <div className="mt-3 grid gap-4 lg:grid-cols-[1.25fr_1fr]">
         <div>
-          <p className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />Scalpel&apos;s working: click what convinces you</p>
+          <p className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />Statement · click a row or fact to cite it</p>
           <table className={`mt-1.5 w-full text-[13px] ${red(["cite", "rows"])}`} data-testid="ledger" data-missing={red(["cite", "rows"]) ? "yes" : "no"}>
             <tbody>
               {r.ledger.map((e) => {
@@ -222,6 +280,9 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
                 );
               })}
             </tbody>
+            <tfoot>
+              <tr className="text-[12.5px]" data-testid="ledger-sum"><td className="pt-1.5 muted" colSpan={2}>This case&apos;s victims: in {inr(r.sum.inn)} − passed on or spent {inr(r.sum.moved)}{r.ledger.length >= 4 ? " (largest rows shown)" : ""}</td><td className="pt-1.5 text-right money font-semibold">= {inr(r.sum.here)}</td></tr>
+            </tfoot>
           </table>
           {cutting && (() => { const e = r.ledger.find((x) => x.id === cutting)!; return (
             <ActForm action={cutArrowAction} hidden={{ case: caseId, from: e.other!, to: r.account }} label="Rule it out: not scam money" variant="ghost" size="sm" className="mt-2 space-y-2" testid="ledger-cut-go" onDone={() => setCutting(null)}>
@@ -247,10 +308,10 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
           <p className="label">Your call</p>
           <div className={`mt-1.5 space-y-1.5 ${red("roles")}`} role="radiogroup" data-testid="roles" data-missing={red("roles") ? "yes" : "no"}>
             {ROLES.map((o) => (
-              <label key={o.id} className={`flex cursor-pointer items-start gap-2 rounded-xl border p-2 text-[13.5px] ${d.role === o.id ? "border-[var(--fg)] bg-[var(--surface-2,#f7f8fa)]" : "border-[var(--line-strong)]"}`}>
+              <label key={o.id} className={`flex cursor-pointer items-start gap-2 rounded-xl border px-2 py-1.5 text-[13.5px] ${d.role === o.id ? "border-[var(--fg)] bg-[var(--surface-2,#f7f8fa)]" : "border-[var(--line-strong)]"}`}>
                 <input type="radio" name={`role-${r.account}`} className="mt-1" checked={d.role === o.id} onChange={() => setD((x) => ({ ...x, role: o.id, finding: null }))} data-testid={`role-${o.id}`} />
-                <span className="min-w-0 flex-1"><span className="flex items-baseline justify-between gap-2"><b>{o.label}</b><span className="money" data-testid={`figure-${o.id}`}>{figure(o.id)}</span></span>
-                  <span className="block text-[12px] muted">{o.help}</span></span>
+                <span className="min-w-0 flex-1"><span className="flex items-baseline justify-between gap-2"><b className="font-semibold">{o.label}</b><span className="money" data-testid={`figure-${o.id}`}>{figure(o.id)}</span></span>
+                  {d.role === o.id && <span className="block text-[12px] muted">{o.help}</span>}</span>
               </label>
             ))}
           </div>
@@ -258,13 +319,15 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
           {d.role === "unsure" && <label className="mt-2 block text-[13px]">Look again by <input type="date" className={`input mt-1 ${red("review")}`} min={minDay} max={maxDay} value={d.review} onChange={(e) => setD((x) => ({ ...x, review: e.target.value }))} data-testid="call-review" /></label>}
           {d.role && (
             <div className="mt-3 rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3 text-[13.5px]" data-testid="call-sum">
-              <p>Scalpel&apos;s fair share <b className="money">{r.choice === "HOLD" ? inr(r.draft) : figure("")}</b> → your figure <b className="money" data-testid="call-figure">{figure(d.role)}</b></p>
+              <p>{r.choice !== "HOLD" ? <>Scalpel&apos;s draft: <b data-testid="call-figure">{figure(d.role)}</b></>
+                : d.role === "mule" && r.ifMule !== r.draft ? <>Fair share <b className="money">{inr(r.draft)}</b> + mule top-up <b className="money text-[var(--bad)]">{inr(r.ifMule - r.draft)}</b> = <b className="money" data-testid="call-figure">{inr(r.ifMule)}</b></>
+                : <>Fair share <b className="money" data-testid="call-figure">{figure(d.role)}</b>{fair !== r.draft ? <span className="muted"> (Scalpel&apos;s draft {inr(r.draft)}; other calls moved it)</span> : null}</>}</p>
               <textarea className="input mt-2 min-h-[60px] font-[inherit] text-[13px]" value={finding} onChange={(e) => setD((x) => ({ ...x, finding: e.target.value }))} data-testid="call-finding" />
             </div>
           )}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <ActForm action={holderCallAction} hidden={{ case: caseId, account: r.account, role: d.role, cited: d.cited.join(","), reason: d.reason, review: d.review, finding }}
-              label={r.call ? "Sign again" : "Sign"} testid="sign-call" blocked={missing} onBlocked={() => setFlag(true)} pendingLabel="Re-tracing…" onDone={next} />
+              label={d.role && r.choice === "HOLD" ? `${r.call ? "Sign again" : "Sign"} ${figure(d.role)}` : r.call ? "Sign again" : "Sign"} testid="sign-call" blocked={missing} onBlocked={() => setFlag(true)} pendingLabel="Re-tracing…" onDone={next} />
             {r.call && <ActForm action={holderCallAction} hidden={{ case: caseId, account: r.account, role: "", cited: "", reason: "", review: "", finding: "" }} label="Take back" variant="ghost" size="sm" testid="take-back" />}
           </div>
         </div>
