@@ -16,6 +16,13 @@ import type { Desk } from "./desk";
 import { liveCase, liveOfTrails, type LiveCase } from "./live";
 import { magistrateState } from "./findings";
 
+/** A figure that moves by less than this after another call (rounding, a few rupees of pro-rata) keeps her signature.
+ *  Stated policy: Rs 100. The server's send check and the page use the same rule. */
+export const RESIGN_TOLERANCE = 100_00;
+export const movedPast = (signed: number, now: number) => Math.abs(signed - now) >= RESIGN_TOLERANCE;
+/** Small enough to sign with others: a fair share under Rs 10,000 on an ordinary-looking holder (score under 20). */
+export const BATCH_UNDER = 10_000_00;
+
 export const AGREE_REASONS = ["The payments match the draft", "Score and history fit the draft", "Police request checks out"] as const;
 
 export interface Evidence { id: string; at: number; from: string; amount: number; kind: "victim" | "move" | "salary" | "pension" | "out";
@@ -63,14 +70,19 @@ export interface DraftRow {
   draft: number;
   /** Scalpel's own read of who holds the money (null = it can't say). */
   read: Read | null;
-  /** "mule": the model and the trace agree (one-click sign); "ordinary": victims' money reached an ordinary-looking holder. */
-  group: "mule" | "ordinary";
+  /** "mule": the model and the trace agree (one-click sign at the figure shown); "call": her call, one by one (unsure
+   *  score, a flag, or Rs 10,000+ on an ordinary-looking holder); "batch": small, ordinary holders she signs together. */
+  group: "mule" | "call" | "batch";
   /** The statement rows that matter, and the facts she can cite; the row Scalpel cites for a one-click sign. */
   ledger: Evidence[]; facts: Fact[]; cite: string | null;
   /** Her signed call (null until she signs), and whether the figure moved since she signed it. */
   call: import("./desk").HolderCall | null; stale: boolean;
   /** The figure this account would hold if she called it "acting as a mule" (own money counted as spent first). */
   ifMule: number;
+  /** She opened this account on the plan (from the record, not the browser). */
+  opened: boolean;
+  /** Her mule calls elsewhere left none of this case's victims' money here: the row stays, with nothing to decide. */
+  emptied: boolean;
 }
 
 /** The mule-score model on one account, for the page. `sure`: the score is far from the middle (under 20 or over 80). */
@@ -188,19 +200,34 @@ function outsFor(v: AccountView, caseId: string, lv: LiveCase | null): Evidence[
   return xs.sort((a, b) => (b.victims ?? 0) - (a.victims ?? 0)).slice(0, 4).sort((a, b) => a.at - b.at);
 }
 
+/** Which way a clue's own words point: "up" (towards a mule), "down" (towards an ordinary holder), or null when the
+ *  words alone don't say (those are not shown). */
+export function clueMeaning(clue: string, type: string): "up" | "down" | null {
+  const k = clue.toLowerCase();
+  if (/business current account|regular trade|regular income/.test(k)) return type === "CURRENT" || type === "SALARY" ? "down" : null;
+  if (/^no warning signs|long history|stays a long time|not from reported fraud|few or no fraud|quiet, steady|little money leaves|no call forwarding|no recent sim swap/.test(k)) return "down";
+  if (/warning signs at once|call forwarding is switched on|opened only|contact details changed|% of money in came from reported fraud|left as cash, crypto or gold|left within \d+ minutes|all the money came from one sender|people who reported fraud paid|sim swap/.test(k)) return "up";
+  const senders = k.match(/money came from (\d+) different senders/);
+  if (senders) return Number(senders[1]) <= 5 ? "up" : "down";
+  return null;
+}
+export const clueAgrees = (clue: string, push: number, type: string) => { const m = clueMeaning(clue, type); return m !== null && (m === "up") === (push > 0); };
+
 function factsFor(v: AccountView, now: number, band: string | undefined, swap: boolean, cases: number): Fact[] {
   const age = now - v.a.openedAt;
   const yrs = age / YEAR;
   const f: Fact[] = [
     { id: "fact:age", label: age > YEAR ? `Account ${Math.floor(yrs)} yr old` : `Opened ${Math.max(1, Math.round(age / 86_400_000))} days ago`, dir: age < 90 * 86_400_000 ? "up" : yrs >= 2 ? "down" : null },
     { id: "fact:type", label: `${TYPE[v.a.type] ?? v.a.type} account${v.a.holder.business ? ` (${v.a.holder.business})` : ""}`, dir: v.a.type === "CURRENT" && v.a.holder.business ? "down" : null },
-    salaryIn(v.a.id).length || pensionIn(v.a.id).length ? { id: "fact:income", label: salaryIn(v.a.id).length ? "Salary comes in every month" : "Pension comes in every month", dir: "down" } : { id: "fact:income", label: "No salary or pension comes in", dir: null },
+    salaryIn(v.a.id).length || pensionIn(v.a.id).length ? { id: "fact:income", label: salaryIn(v.a.id).length ? "Salary comes in every month" : "Pension comes in every month", dir: "down" } : { id: "fact:income", label: v.a.type === "SALARY" ? "No salary credited in this period" : "No salary or pension comes in", dir: null },
   ];
   if (band) f.push({ id: "fact:phone", label: `Telco-A phone risk: ${band.toLowerCase().replace("_", " ")}`, dir: band === "VERY_HIGH" || band === "HIGH" ? "up" : band === "LOW" ? "down" : null });
   if (swap) f.push({ id: "fact:swap", label: "SIM swapped just before the money came", dir: "up" });
   if (cases > 1) f.push({ id: "fact:cases", label: `On ${cases} fraud cases`, dir: "up" });
   // The model's strongest clues (the account's age is already a fact above).
-  for (const c of [...(v.a.score?.why ?? [])].filter((x) => !/long history|opened only/i.test(x.clue)).sort((a, b) => Math.abs(b.push) - Math.abs(a.push)).slice(0, 3)) f.push({ id: `fact:clue:${c.clue}`, label: c.clue, dir: c.push > 0 ? "up" : "down" });
+  // Only clues whose words point the same way as their push (a "call forwarding on" clue that lowered the score, or a
+  // "business current account" clue on a savings account, would read as nonsense to a reviewer).
+  for (const c of [...(v.a.score?.why ?? [])].filter((x) => !/long history|opened only/i.test(x.clue) && clueAgrees(x.clue, x.push, v.a.type)).sort((a, b) => Math.abs(b.push) - Math.abs(a.push)).slice(0, 3)) f.push({ id: `fact:clue:${c.clue}`, label: c.clue, dir: c.push > 0 ? "up" : "down" });
   return f;
 }
 
@@ -222,14 +249,19 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
   const reach = new Set(tr.reached);
   const L = lessonsOf(d);
   const lv = liveOf(d, caseId);
-  const viewOf = (a: string) => lv?.views.get(a) ?? m.accounts.get(a)!;
   const vs = new Set(c.complaints.map((k) => k.victim));
   // Scalpel's draft treats every holder as innocent (fair share); her "mule" calls are what change the rule.
   const calls = tr.calls ?? {};
   const base = tr.source === "scalpel" ? liveCase(caseId, tr.leftOut ?? [], tr.cuts ?? []) : null;
   const casesOf = (a: string) => m.cases.filter((x) => x.accounts.includes(a)).length;
-  const accts = [...new Set([...c.accounts, ...(lv?.view.accounts ?? [])])].filter((a) => reach.has(a)).map(viewOf)
-    .filter((v) => v.traced >= 1000_00 && !d.decisionByAccount.has(v.a.id) && !d.holdByAccount.has(v.a.id) && !d.pendingByAccount.has(v.a.id))
+  // An account her calls emptied of this case's money keeps its fair-share view with nothing traced, so it drafts "no hold".
+  const viewOf = (a: string): AccountView => lv?.views.get(a) ?? (lv && base?.views.get(a) ? { ...base.views.get(a)!, traced: 0, suggested: 0 } : m.accounts.get(a)!);
+  // The rows stay put while she works: an account on the fair-share trace keeps its row even if a mule call elsewhere
+  // leaves it under Rs 1,000 (it then shows "no hold"), so nothing she has looked at disappears.
+  const sent = d.decisions.some((x) => x.caseId === caseId);
+  const onBase = (a: string) => !sent && (base?.views.get(a)?.traced ?? 0) >= 1000_00 && (base?.view.accounts.includes(a) ?? false);
+  const accts = [...new Set([...c.accounts, ...(lv?.view.accounts ?? []), ...(base?.view.accounts ?? [])])].filter((a) => reach.has(a) || onBase(a)).map(viewOf)
+    .filter((v) => (v.traced >= 1000_00 || onBase(v.a.id)) && !d.decisionByAccount.has(v.a.id) && !d.holdByAccount.has(v.a.id) && !d.pendingByAccount.has(v.a.id))
     .sort((a, b) => (a.hop ?? 9) - (b.hop ?? 9) || b.traced - a.traced);
   const rows: DraftRow[] = accts.map((v) => {
     const band = d.fri.get(v.phone?.msisdn ?? "")?.band;
@@ -264,9 +296,12 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
     const mv2 = tr.source === "scalpel" && dr.choice === "HOLD" ? (mules.includes(v.a.id) ? v : liveCase(caseId, tr.leftOut ?? [], tr.cuts ?? [], [...mules, v.a.id])?.views.get(v.a.id)) : null;
     const ifMule = mv2 ? draftOf(mv2, d.now, band).amount : dr.amount;
     return {
-      draft, read, group: mv?.reads === "mule" && dr.choice === "HOLD" && !flag ? "mule" as const : "ordinary" as const,
+      draft, read, group: mv?.reads === "mule" && dr.choice === "HOLD" && !flag ? "mule" as const
+        // The model reading an innocent holder while the trace finds victims' money is the normal case for a shop paid
+        // with scam money: it doesn't keep a small fair share out of the batch. Any other flag does.
+        : (!flag || flag.startsWith(mv?.disagree ?? "\u0000")) && read === "innocent" && (dr.choice !== "HOLD" || dr.amount < BATCH_UNDER) ? "batch" as const : "call" as const,
       ledger, facts: factsFor(v, d.now, band, swap, casesOf(v.a.id)), cite: ev.filter((e) => e.kind === "victim" || e.kind === "move").sort((a, b) => b.amount - a.amount)[0]?.id ?? null,
-      call, stale: Boolean(call && call.amount !== dr.amount), ifMule,
+      call, stale: Boolean(call && movedPast(call.amount, dr.amount)), ifMule, opened: d.opened?.get(caseId)?.has(v.a.id) ?? false, emptied: !reach.has(v.a.id),
       account: v.a.id, name: holderName(v.a), hop: v.hop,
       sub: `${TYPE[v.a.type] ?? v.a.type}, ${v.a.holder.city}, opened ${age > YEAR ? `${Math.floor(age / YEAR)} yr ago` : `${Math.max(1, Math.round(age / 86_400_000))} days ago`}`,
       // "Strong" comes from the same verdict as the sentence: sure, unflagged, and not leaning on the salary carve-out.
@@ -282,7 +317,7 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
   });
   // Every account needs her signed call. The ordinary-looking holders are her real calls; of the accounts where the
   // model and the trace agree, one is picked at random and must be opened before the plan goes.
-  for (const r of rows) r.must = r.group === "ordinary";
+  for (const r of rows) r.must = r.group === "call";
   const sure = rows.filter((r) => r.group === "mule").sort((a, b) => a.account.localeCompare(b.account));
   if (sure.length) {
     // The random pick stays put when she rules an arrow out (the trail's version changes, the case doesn't).
@@ -301,7 +336,7 @@ export const BRIEF_TITLE: Record<BriefKey, string> = { path: "Money path", amoun
 export interface BriefCheck { key: BriefKey; title: string; pass: boolean; says: string; fact: string; must: boolean; spot: boolean }
 
 /** The record's view, as recordView() works it out (passed in to keep this file free of desk imports). */
-export interface BriefRecord { pathOk: boolean; firstFrom: string; within: boolean; traced: number; hold: number; carve: boolean; income: string | null; usable: boolean; failed: string[]; signed: boolean; magistrate: boolean; magistrateDue: number; magistrateLate: boolean }
+export interface BriefRecord { pathOk: boolean; firstFrom: string; within: boolean; traced: number; hold: number; carve: boolean; income: string | null; usable: boolean; failed: string[]; signed: boolean; magistrate: boolean; magistrateDue: number; magistrateLate: boolean; defect?: string | null }
 
 /** What Scalpel passes or flags on a hold: the record's own checks, nothing wrong on purpose. Server only. */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -325,6 +360,8 @@ export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; t
     income: ["The hold doesn't catch the holder's own income.", "The hold catches the holder's own income: a carve-out is needed."],
     police: ["The request is signed and usable.", "The request can't be used as it stands."],
   };
+  // A request with a defect that the bank holds on anyway (its own grounds) says so, the same way the intake does.
+  if (r.defect && truth("police", r)) says.police[0] = `The bank may hold on its own grounds; the request itself has a defect (${r.defect}).`;
   const checks = BRIEF_KEYS.map((k) => { const pass = aiPass(k, r, L); return { key: k, title: BRIEF_TITLE[k], pass, says: says[k][pass ? 0 : 1], fact: fact[k], must: !pass || (changed && (k === "path" || k === "amount")), spot: false }; });
   const passed = checks.filter((c) => c.pass);
   if (passed.length) {

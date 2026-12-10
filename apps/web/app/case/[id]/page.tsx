@@ -12,13 +12,11 @@ import { CaseWork, type DoneItem, type PhoneHelp, type LiveStats, type CutView }
 import { IntakeStep } from "@/components/IntakeStep";
 import { EvidenceStep, LookupRef } from "@/components/EvidenceStep";
 import { How } from "@/components/How";
-import { intakeChecks, endName, ruledOutMoney, evidencePacket } from "@/lib/server/live";
+import { intakeChecks, endName, ruledOutMoney, evidencePacket, liveCase } from "@/lib/server/live";
 import { draftPlan, liveOf } from "@/lib/server/coworker";
 import { askTelcoAction, runTraceAction } from "@/app/actions";
 import { ago, inr, when, count, plainRefusal } from "@/lib/format";
 import { userById } from "@/lib/users";
-import { LearningPanel } from "@/components/LearningPanel";
-import { learningView } from "@/lib/server/coworker";
 import { alerts, alertForTarget, ACTION_LABEL } from "@/lib/server/telco";
 
 export default async function CasePage({ params }: { params: Promise<{ id: string }> }) {
@@ -72,8 +70,16 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const checks = intakeChecks(c.id);
   const intake = d.intakes.get(c.id);
   const leftOut = intake?.leftOut.length ?? 0;
-  const view = lv?.view ?? c;
-  const drafted = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.amount : 0), 0) + heldTotal + d.proposals.filter((p) => p.caseId === c.id && p.kind === "HOLD" && p.status === "pending").reduce((t, p) => t + p.amount, 0);
+  // The header is the trace's facts: every holder counted at a fair share, so her labels never move these figures.
+  // Mule calls (own money counted as spent first) show as a second line under them, and in the holds.
+  const base = liveCase(c.id, trail?.leftOut ?? intake?.leftOut ?? [], trail?.cuts ?? []);
+  const view = base?.view ?? c;
+  const stillHere = view.catchable + (base?.scattered ?? 0);
+  const muleCount = Object.values(trail?.calls ?? {}).filter((x) => x.role === "mule").length;
+  const withCalls = lv && muleCount ? { here: lv.view.catchable + lv.scattered, gone: lv.view.movedOut } : null;
+  const placedOrPending = heldTotal + d.proposals.filter((p) => p.caseId === c.id && p.kind === "HOLD" && p.status === "pending").reduce((t, p) => t + p.amount, 0);
+  const drafted = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.amount : 0), 0) + placedOrPending;
+  const fairDrafted = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.draft : 0), 0) + placedOrPending;
   const days = Math.max(1, Math.round((c.lastReportAt - c.firstAt) / 86_400_000));
   const summary = [
     `${count(c.complaints.length, "people")} reported a ${c.scamType.toLowerCase()} scam over ${count(days, "days")}, from ${when(c.firstAt)}. They lost ${inr(c.reported)} in all.`,
@@ -84,7 +90,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const cuts: CutView[] = (trail?.cuts ?? []).map((x) => ({ ...x, fromName: endName(x.from), toName: endName(x.to) }));
   const names = Object.fromEntries(graph.nodes.map((n) => [n.id, n.label]));
   // Money the officer took out of the trace: ruled "not scam money", or a complaint she left out at the check.
-  const ruled = lv ? ruledOutMoney(lv) : 0;
+  const ruled = base && trail ? ruledOutMoney(base) : 0;
   const outPays = (trail?.leftOut ?? intake?.leftOut ?? []).reduce((t, id) => t + (W.txns.find((x) => x.id === id)?.amount ?? 0), 0);
   // The workflow: take in the evidence, check it, follow the money, review Scalpel's draft, send to Vikram.
   const paid = c.complaints.reduce((t, k) => t + (txById.get(k.txnId)?.amount ?? 0), 0);
@@ -98,15 +104,17 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
           <h1 className="mt-1">{c.scamType}: {count(c.complaints.length, "victims")}</h1>
         </div>
         <dl className={`grid grid-cols-2 gap-x-6 gap-y-2 text-right ${ruled + outPays >= 100 ? "sm:grid-cols-5" : "sm:grid-cols-4"}`} data-testid="case-numbers">
-          <div><dt className="text-[12px] muted">Lost by victims</dt><dd className="text-[20px]"><How v={inr(c.reported)} how={`What the ${count(c.complaints.length, "complaints")} on this case say the victims paid, added up.`} /></dd></div>
-          <div><dt className="text-[12px] muted">Still at our bank</dt><dd className="text-[20px] text-[var(--accent)]"><How v={inr(view.catchable)} how={`The trace follows each victim's payment, share by share, through every account it passed. This is their money still sitting in our accounts${lv ? `, from the ${count(lv.stats.payments, "payments")} you confirmed` : ""}.`} /></dd></div>
-          <div><dt className="text-[12px] muted">Scalpel says hold</dt><dd className="text-[20px]" data-testid="held-total"><How v={trail ? inr(drafted) : "—"} how={trail ? `Scalpel's drafted holds still on the board, plus holds waiting for Vikram or placed (${inr(heldTotal)} placed so far). A hold never exceeds the victims' money in that account.` : "Scalpel drafts holds after the trace."} /></dd></div>
-          <div><dt className="text-[12px] muted">Already gone</dt><dd className="text-[20px]"><How v={inr(view.movedOut)} how="Victims' money that left the bank: cash at ATMs, crypto, gold, or other banks. A hold can't reach it; other banks must be asked." /></dd></div>
-          {ruled + outPays >= 100 && <div><dt className="text-[12px] muted">Taken out by you</dt><dd className="text-[20px]" data-testid="ruled-total"><How v={inr(ruled + outPays)} how={[ruled >= 100 && `${inr(ruled)} went along arrows you ruled "not scam money": paid on to someone innocent, so Scalpel stops following it.`, outPays >= 100 && `${inr(outPays)} is the complaint you left out at the check.`, "Still here + already gone + taken out by you = lost by victims (give or take rounding)."].filter(Boolean).join(" ")} /></dd></div>}
+          <div><dt className="text-[12px] muted">Lost by victims</dt><dd className="text-[20px]"><How v={inr(c.reported)} how={`The ${count(c.complaints.length, "complaints")} on this case, at the bank's record of each payment.`} /></dd></div>
+          <div><dt className="text-[12px] muted">Still at our bank</dt><dd className="text-[20px] text-[var(--accent)]" data-testid="still-here"><How v={inr(stillHere)} how={`Victims' money still in our accounts, each holder counted at a fair share.${base && base.scattered >= 100 ? ` ${inr(base.scattered)} of it sits in accounts too small to draw.` : ""}`} />
+            {withCalls && <span className="block text-[12px] muted" data-testid="still-with-calls">{inr(withCalls.here)} with your {count(muleCount, "mule calls")}</span>}</dd></div>
+          <div><dt className="text-[12px] muted">Already gone</dt><dd className="text-[20px]" data-testid="gone"><How v={inr(view.movedOut)} how="Victims' money that left the bank: cash at ATMs, crypto, gold, or other banks." />
+            {withCalls && <span className="block text-[12px] muted">{inr(withCalls.gone)} with your {count(muleCount, "mule calls")}</span>}</dd></div>
+          {ruled + outPays >= 100 && <div><dt className="text-[12px] muted">Taken out by you</dt><dd className="text-[20px]" data-testid="ruled-total"><How v={inr(ruled + outPays)} how={[ruled >= 100 && `${inr(ruled)} went along arrows you ruled "not scam money".`, outPays >= 100 && `${inr(outPays)} is the complaint you left out at the check.`].filter(Boolean).join(" ")} /></dd></div>}
+          <div><dt className="text-[12px] muted">Holds</dt><dd className="text-[20px]" data-testid="held-total"><How v={trail ? inr(drafted) : "—"} how={trail ? `Holds on the plan, waiting for Vikram, or placed (${inr(heldTotal)} placed).` : "Scalpel drafts holds after the trace."} />
+            {trail && drafted !== fairDrafted && <span className="block text-[12px] muted">fair share {inr(fairDrafted)}</span>}</dd></div>
         </dl>
       </div>
 
-      {u.role === "officer" && <div className="mt-4"><LearningPanel view={learningView(d)} compact /></div>}
       <div className="mt-5"><EvidenceStep caseId={c.id} packet={evidencePacket(c.id)} canDecide={u.role === "officer"} open={false}
         asks={(d.policeAsks.get(c.id) ?? []).map((x) => ({ what: x.what, to: x.to, by: userById(x.by)?.name ?? x.by, ago: ago(x.at, d.now) }))} /></div>
       <div className="mt-5"><IntakeStep caseId={c.id} summary={summary} checks={checks} canDecide={u.role === "officer"} payments={c.complaints.length} total={paid}
@@ -129,9 +137,11 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
           </div>
         </section>
       )}
-      {u.role === "officer" && <div className="panel mt-5 p-3" data-testid="lookup"><LookupRef caseId={c.id} /></div>}
+      <details className="mt-5" data-testid="more">
+        <summary className="panel cursor-pointer p-3 text-[13.5px] font-semibold">Phones, payment lookup and activity</summary>
+      {u.role === "officer" && <div className="panel mt-3 p-3" data-testid="lookup"><LookupRef caseId={c.id} /></div>}
 
-      <section className="mt-6">
+      <section className="mt-3">
         <aside className="grid items-start gap-3 lg:grid-cols-2">
           <div className="card p-4" id="phone-panel" data-testid="phone-panel">
             <h2 className="text-[var(--phone)]">The phone behind it</h2>
@@ -192,6 +202,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
           </div>
         </aside>
       </section>
+      </details>
     </div>
   );
 }
@@ -247,6 +258,7 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "POLICE_ASK": return `${who} asked ${p.to} for the ${p.what}`;
     case "EVIDENCE_TAKEN": return `${who} took in the evidence: the complaints and the police requests`;
     case "INTAKE_SAVED": return `${who} checked the complaints: ${count(Object.keys((p.answers as object) ?? {}).length, "exceptions")} settled${(p.leftOut as unknown[])?.length ? `, ${count((p.leftOut as unknown[]).length, "payments")} left out` : ""}`;
+    case "ACCOUNT_OPENED": return `${who} opened ${acct || "an account"} on the plan`;
     case "PLAN_NOTE": return `${who} sent the handover note to Vikram${(p.warnings as unknown[])?.length ? ` (past ${count((p.warnings as unknown[]).length, "warnings")} from Scalpel's check)` : ""}`;
     default: return `${who} made a change to the case`;
   }

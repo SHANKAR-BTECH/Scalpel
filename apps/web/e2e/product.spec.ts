@@ -45,6 +45,7 @@ test("tickets arrive on their own; one click settles a mismatch card with a reas
   await priya.getByTestId("evidence").locator("summary").click();
   await priya.getByTestId("ask-fir").click();
   await expect(priya.getByTestId("police-asks")).toContainText("FIR copy");
+  await more(priya);
   await expect(priya.getByTestId("case-log")).toContainText("for the FIR copy");
   const bar = priya.getByTestId("intake-go");
   await expect(bar.getByTestId("left-count")).toContainText("2 cards");
@@ -77,6 +78,7 @@ test("tickets arrive on their own; one click settles a mismatch card with a reas
   await priya.getByTestId("passed-box").locator("summary").click();
   await expect(priya.getByTestId("passed").locator("tr").first()).toBeVisible();
   // She can look up a payment reference from a new complaint.
+  await more(priya);
   await priya.getByTestId("lookup-input").fill("tp0002794");
   await priya.getByTestId("lookup-ref").click();
   await expect(priya.getByTestId("lookup-ref-result")).toContainText("already on this case");
@@ -84,6 +86,12 @@ test("tickets arrive on their own; one click settles a mismatch card with a reas
   await priya.getByTestId("lookup-ref").click();
   await expect(priya.getByTestId("lookup-ref-result")).toContainText("no such payment");
 });
+
+/** Open the folded "Phones, payment lookup and activity" row on the case page. */
+async function more(p: Page) {
+  const d = p.getByTestId("more");
+  if (!(await d.evaluate((x) => (x as HTMLDetailsElement).open))) await d.locator("summary").click();
+}
 
 /** Open an account's panel (below the two groups). */
 async function openBox(p: Page, r: ReturnType<Page["locator"]>) {
@@ -132,7 +140,7 @@ async function traceAndSendRest(p: Page) {
   if (await spot.count()) await openBox(p, spot.first());
   await confirmUnopened(p);
   await p.getByTestId("send-plan").click();
-  await expect(p.getByTestId("flash")).toContainText("Plan sent", { timeout: 30_000 });
+  await expect(p.getByTestId("last-change")).toContainText("Plan sent", { timeout: 30_000 });
 }
 
 /** The supervisor answers Scalpel's brief: every check it asks for, opened and answered. */
@@ -416,7 +424,7 @@ test("Priya decides who holds the money, citing the evidence; her call changes t
   await expect(priya.getByTestId("box-detail")).toBeVisible();
   await priya.getByTestId("close-box").click();
   // An ordinary-looking holder: nothing is picked for her; Sign waits for her call, a citation and a reason.
-  const row = priya.locator("[data-testid=plan-row][data-group=ordinary][data-draft=HOLD]").first();
+  const row = priya.locator("[data-testid=plan-row][data-group=call][data-draft=HOLD]").first();
   const box = await openBox(priya, row);
   await expect(box.getByTestId("sign-call")).toBeEnabled();
   await box.getByTestId("sign-call").click();
@@ -432,6 +440,9 @@ test("Priya decides who holds the money, citing the evidence; her call changes t
   await expect(row).toHaveAttribute("data-signed", "yes", { timeout: 30_000 });
   // A mule the model and the trace agree on: her mule call needs a statement row, and the figure is computed, never typed.
   const mule = priya.locator("[data-testid=plan-row][data-group=mule][data-spot=no]").first();
+  // What Sign records is on the row before she signs: the fair share plus the mule top-up, and the total on the button.
+  await expect(mule.getByTestId("draft-chip")).toContainText("+");
+  await expect(mule.getByTestId("quick-sign")).toContainText("₹");
   const mb = await openBox(priya, mule);
   await mb.getByTestId("role-mule").check();
   await mb.getByTestId("fact").first().click();
@@ -441,6 +452,15 @@ test("Priya decides who holds the money, citing the evidence; her call changes t
   await expect(mb.getByTestId("call-figure")).toContainText("₹");
   await mb.getByTestId("sign-call").click();
   await expect(mule).toHaveAttribute("data-signed", "yes", { timeout: 30_000 });
+  // The holds split into Scalpel's fair share and her top-ups.
+  await expect(priya.getByTestId("plan-split")).toContainText("from your mule calls");
+  // The small, ordinary holders: one reason, one signature; each is still signed on its own row.
+  const batch = priya.getByTestId("group-batch");
+  await batch.getByTestId("batch-sign").click();
+  await expect(batch.getByTestId("batch-sign-missing")).toContainText("few words");
+  await batch.getByTestId("batch-reason").fill("Shops and old accounts with regular trade");
+  await batch.getByTestId("batch-sign").click();
+  await expect(batch.locator("[data-testid=plan-row][data-signed=no]")).toHaveCount(0, { timeout: 30_000 });
   await traceAndSendRest(priya);
 
   const vikram = await as(browser, "vikram");
@@ -519,6 +539,7 @@ test("Priya can still follow the money by hand; Scalpel then drafts for the acco
   await priya.goto("/case/CASE-001");
   await expect(priya.getByTestId("trail-card")).toContainText("built by hand");
   await expect(priya.getByTestId("trace-graph")).toBeVisible();
+  await more(priya);
   await expect(priya.getByTestId("case-log")).toContainText("saved the money trail, version 1");
 });
 
@@ -783,6 +804,7 @@ test("the landing page presents the product (no scripted tour), CASE-001 shows T
   await expect(p.getByRole("main")).toContainText("How a case moves");
   const priya = await as(browser, "priya");
   await priya.goto("/case/CASE-001");
+  await more(priya);
   await expect(priya.getByTestId("telco-on-case")).toContainText("RIG-1");
   await startTrace(priya);
   await p.goto("/verify");
@@ -888,7 +910,7 @@ test("Priya rules a money move 'not scam money': Scalpel re-runs the trace, hold
   await expect(p.getByTestId("cut-panel")).toBeVisible();
   await p.getByTestId("cut-reason").fill("Holder showed an invoice for goods sold");
   await p.getByTestId("cut-arrow").click();
-  await expect(p.getByTestId("flash")).toContainText("re-ran the trace", { timeout: 15_000 });
+  await expect(p.getByTestId("last-change")).toContainText("re-ran the trace", { timeout: 15_000 });
   await expect(p.getByTestId("cuts")).toContainText("invoice");
   await expect(p.getByTestId("held-total")).not.toHaveText(before);
   await p.getByTestId("uncut").first().click();

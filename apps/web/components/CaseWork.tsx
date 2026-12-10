@@ -7,7 +7,7 @@ import type { Graph } from "@/lib/server/graph";
 import type { Choice } from "@/lib/server/judge";
 import type { DraftRow } from "@/lib/server/coworker";
 import { TrailGraph } from "./TrailGraph";
-import { HolderWork } from "./HolderWork";
+import { HolderWork, LastLine, useLast } from "./HolderWork";
 import { ActForm } from "./ActForm";
 import { cutArrowAction } from "@/app/actions";
 import { inr, inrShort, count } from "@/lib/format";
@@ -25,6 +25,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
   now: number; caseId: string; graph: Graph; trail: { version: number; source: string; by: string } | null; rows: DraftRow[]; done: DoneItem[]; canDecide: boolean;
   phone: PhoneHelp | null; stats: LiveStats | null; cuts: CutView[]; names: Record<string, string>;
 }) {
+  const last = useLast();
   const [info, setInfo] = useState<TraceInfo | null>(null);
   const [reveal, setReveal] = useState<number | undefined>(undefined);
   const [playing, setPlaying] = useState(false);
@@ -46,7 +47,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
   useEffect(() => {
     if (!trail || trail.source !== "scalpel") return;
     let seen = false;
-    try { seen = sessionStorage.getItem(key) === "1"; sessionStorage.setItem(key, "1"); } catch { /* private mode: just play */ }
+    try { seen = localStorage.getItem(key) === "1"; localStorage.setItem(key, "1"); } catch { /* private mode: just play */ }
     if (!seen) void play();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
@@ -78,7 +79,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
           <div className="min-w-0">
             <TrailGraph g={graph} reveal={shown} onEdge={canCut ? (e) => setPick(e) : undefined} picked={pick ? `${pick.from}>${pick.to}` : null}
               focus={focus} onNode={canDecide && rows.length ? (id) => { if (rows.some((r) => r.account === id)) { setFocus(id); setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60); } } : undefined} />
-            {canCut && <p className="mt-2 text-[12.5px] muted">Click an account to open it below. Click an arrow between two accounts to check that payment: if it wasn&apos;t scam money (a real sale, a family transfer), rule it out and Scalpel re-runs the trace.</p>}
+            {canCut && <p className="mt-2 text-[12.5px] muted">Click an account to open it. Click an arrow to rule a payment out as not scam money.</p>}
           </div>
           <div className="space-y-3">
             {pick && canCut && (
@@ -122,11 +123,12 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
         </div>
       </section>
 
-      {rows.length > 0 && canDecide && <HolderWork caseId={caseId} rows={rows} cuts={cuts} now={now} open={focus} setOpen={(id) => { setFocus(id); if (id) setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60); }} />}
+      {rows.length > 0 && canDecide && <HolderWork last={last} caseId={caseId} rows={rows} cuts={cuts} now={now} open={focus} setOpen={(id) => { setFocus(id); if (id) setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60); }} />}
       {rows.length > 0 && !canDecide && <p className="panel p-4 text-[14px] muted">The fraud officer is reviewing Scalpel&apos;s draft for {count(rows.length, "accounts")}.</p>}
       {rows.length === 0 && done.length > 0 && (
         <div className="panel p-4" data-testid="case-done">
           <p className="font-semibold">Every account on this trail is decided.</p>
+          {last && <LastLine last={last} />}
           <p className="mt-1 text-[13.5px] muted">Holds are with the supervisor. Compliance sees Scalpel&apos;s draft next to every final call.</p>
         </div>
       )}

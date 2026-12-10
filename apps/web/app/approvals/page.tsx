@@ -34,7 +34,7 @@ export default async function Approvals() {
     const x = decOf(pid);
     if (!x) return null;
     const say = (c: string, a: number | null) => c === "HOLD" ? `hold ${a === null ? "" : inr(a)}`.trim() : CHOICE_LABEL[c as "HOLD"].toLowerCase();
-    return { by: userById(x.by)?.name ?? x.by, draft: x.draft ? say(x.draft.choice, x.draft.amount) : null, final: say(x.choice, x.amount), changed: x.changedAfterAi,
+    return { by: userById(x.by)?.name ?? x.by, draft: x.draft ? say(x.draft.choice, x.draft.amount) : null, final: say(x.choice, x.amount), changed: x.changedAfterAi || Boolean(x.draft && (x.draft.choice !== x.choice || x.draft.amount !== x.amount)),
       reviewed: x.reviewed, reason: x.reason, note: x.note || null,
       call: x.holderCall ? { role: ROLE_LABEL[x.holderCall.role], scalpel: x.holderCall.scalpel ? ROLE_LABEL[x.holderCall.scalpel as "mule"] : null, cited: x.holderCall.cited.map((c) => c.startsWith("fact:clue:") ? c.slice(10) : c.startsWith("fact:") ? c.slice(5) : c),
         why: x.holderCall.reason || null, review: x.holderCall.review ? when(x.holderCall.review) : null, overdue: Boolean(x.holderCall.review && x.holderCall.review < d.now), fair: x.holderCall.draft } : null };

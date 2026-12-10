@@ -83,9 +83,14 @@ export function intakeChecks(caseId: string): IntakeCheck[] {
   for (const a of c.accounts) {
     const v = m.accounts.get(a)!;
     if (!c.complaints.some((k) => W.txns.find((t) => t.id === k.txnId)?.to === a)) continue;
+    // One verdict on the request, the same one the draft and Vikram's brief use: the gate's.
+    const gateOk = v.gate.decision !== "ROUTE" && v.gate.decision !== "DENY";
+    const defect = v.req.findings.find((f) => !f.ok)?.message ?? null;
     out.push({ id: `police:${a}`, kind: "police", ok: v.req.status === "VALID", title: `Police request for ${holderName(v.a)}`,
       bank: `${v.request.issuer.rank} ${v.request.issuer.name}, ${v.request.issuer.station}`,
-      detail: v.req.status === "VALID" ? `In order. Asks for ${"amount" in v.asked ? inr(v.asked.amount) : "the whole account"}.` : "Not usable as it stands: Scalpel will draft a send-back for this account, and Vikram's brief checks it in full.",
+      detail: v.req.status === "VALID" ? `In order. Asks for ${"amount" in v.asked ? inr(v.asked.amount) : "the whole account"}.`
+        : gateOk ? `Has a defect${defect ? ` (${defect})` : ""}. The account's own signs let the bank hold on its own grounds; the police are told what to fix.`
+        : `Not usable as it stands${defect ? ` (${defect})` : ""}. Scalpel drafts a send-back with what to fix.`,
       choices: [] });
   }
   return out;
@@ -103,6 +108,9 @@ export function leftOutOf(caseId: string, answers: Intake["answers"]): string[] 
 export interface Cut { from: string; to: string; reason: string }
 export interface LiveCase {
   view: CaseView; views: Map<string, AccountView>; tr: TraceResult;
+  /** Victims' money still at the bank in accounts too small to draw (under Rs 500 along any arrow): not on the graph,
+   *  but counted so the header adds up to the rupee. */
+  scattered: number;
   stats: { ms: number; txnsRead: number; payments: number; moves: number; hops: number; exits: number; reached: number; cleared: number };
 }
 
@@ -171,13 +179,16 @@ export function liveCase(caseId: string, leftOut: string[] = [], cuts: Cut[] = [
     const shares = { ...Object.fromEntries(Object.entries(v.victimShares).filter(([k]) => !caseVictims.has(k))), ...Object.fromEntries(Object.entries(t?.taint ?? {}).filter(([k]) => vset.has(k))) };
     // A called mule may hold more than the fair-share figure: up to what the police asked, the trace and the balance.
     const askedCap = v.asked.kind === "EXACT_HOLD" ? v.asked.amount : Infinity;
-    const cap = mset.has(id) ? Math.min(askedCap, traced, Math.max(0, t?.balance ?? v.balance)) : Math.min(v.suggested, traced);
+    // Every holder: the victims' money here as this trace counts it, within what the police asked and the balance.
+    // (The rule checks still decide whether a hold is allowed at all: v.suggested 0 stays 0.)
+    const cap = Math.min(askedCap, traced, Math.max(0, t?.balance ?? v.balance));
     views.set(id, { ...v, traced, hop: now > 0 ? t!.hop : v.hop, victimShares: shares, suggested: v.suggested > 0 ? Math.floor(cap / 100) * 100 : 0 });
   }
   const shareOf = Object.fromEntries(accts.map((a) => [a, share(tr.accounts[a]?.taint ?? {})]));
   const view: CaseView = { ...c, accounts: accts, edges, shareOf, catchable: accts.reduce((s, a) => s + (shareOf[a] ?? 0), 0), movedOut };
+  const everywhere = Object.values(tr.accounts).reduce((t, a) => t + share(a?.taint ?? {}), 0);
   const live: LiveCase = {
-    view, views, tr,
+    view, views, tr, scattered: Math.max(0, everywhere - view.catchable),
     stats: {
       ms, txnsRead: W.txns.length, payments: confirmed.length, moves: edges.filter((e) => !e.exit && !e.from.startsWith("V:")).length,
       hops: Math.max(1, ...accts.map((a) => Math.min(4, views.get(a)?.hop ?? 1))), exits, reached: accts.filter((a) => (shareOf[a] ?? 0) > 0).length,

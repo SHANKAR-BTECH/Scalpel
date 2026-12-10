@@ -8,7 +8,7 @@ import { ago, inr, inrShort, count } from "@/lib/format";
 import { SortSelect } from "@/components/SortSelect";
 
 const SORTS = {
-  leaving: { label: "Money about to leave first", fn: (a: S, b: S) => b.catchable / Math.max(1, b.minutesToCashOut) - a.catchable / Math.max(1, a.minutesToCashOut) },
+  leaving: { label: "Most money at risk per minute", fn: (a: S, b: S) => b.catchable / Math.max(1, b.minutesToCashOut) - a.catchable / Math.max(1, a.minutesToCashOut) },
   money: { label: "Most victims' money here", fn: (a: S, b: S) => b.catchable - a.catchable },
   urgent: { label: "Most urgent (money × victims ÷ minutes)", fn: (a: S, b: S) => b.priority - a.priority },
   newest: { label: "Newest complaint", fn: (a: S, b: S) => b.lastReportAt - a.lastReportAt },
@@ -34,7 +34,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1>{count(cases.length, "cases")} from {hl.complaints} tickets</h1>
-          <p className="mt-1 muted" data-testid="inbox-how">Tickets reach the bank on their own from the cybercrime portal (1930 helpline and cybercrime.gov.in). Scalpel groups tickets that paid the same accounts into one case and puts the money about to leave first. {inrShort(total)} of victims' money is still sitting in accounts at this bank.</p>
+          <p className="mt-1 muted" data-testid="inbox-how">Tickets reach the bank on their own from the cybercrime portal (1930 helpline and cybercrime.gov.in). Scalpel groups tickets that paid the same accounts into one case and puts the most money at risk first. {inrShort(total)} of victims' money is still sitting in accounts at this bank.</p>
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor="sort" className="whitespace-nowrap text-[13px] muted">Sort by</label>
@@ -63,7 +63,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
               </span>
               <span className="mt-3 block text-[12px] muted">Money still here</span>
               <span className="money block text-[26px] leading-tight text-[var(--accent-ink)]" data-testid="case-here">{inr(c.catchable)}</span>
-              <span className={`mt-2 inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-medium ${soon ? "bg-[var(--warn-tint)] text-[var(--warn-ink,#8a5a00)]" : "bg-[var(--surface-2,#f7f8fa)]"}`} data-testid="case-leaves">Leaves in about {c.minutesToCashOut} min</span>
+              <span className={`mt-2 inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-medium ${soon ? "bg-[var(--warn-tint)] text-[var(--warn-ink,#8a5a00)]" : "bg-[var(--surface-2,#f7f8fa)]"}`} data-testid="case-leaves">Accounts pass money on in ~{c.minutesToCashOut} min</span>
               <span className="mt-3 block text-[13px] muted">{count(c.complaints.length, "victims")} · last ticket {ago(c.lastReportAt, d.now)}</span>
               <span className="mt-2 flex flex-wrap gap-1.5">
                 {started ? <span className="chip">{h.length} of {withMoney.length} held</span> : <span className="chip chip-grey">Not started</span>}
@@ -74,7 +74,6 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
           );
         })}
       </Stagger>
-      <p className="mt-3 text-[12.5px] muted">&ldquo;Leaves in about&rdquo; is how long the first accounts on a case usually keep money before passing it on (the middle of what they did before).</p>
     </div>
   );
 }
