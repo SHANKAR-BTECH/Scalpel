@@ -105,3 +105,22 @@ describe("what the screens say agrees", () => {
     if (k) expect(k.detail).not.toMatch(/draft a send-back/);
   });
 });
+
+describe("the police paperwork point doesn't move a holder out of its group", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("after the 24-hour mark a sure mule still sits with the mules, marked once as a police point", async () => {
+    const { moveClock } = await import("@/lib/server/desk");
+    const { MAG_FLAG } = await import("@/lib/server/coworker");
+    await traceIt(priya, "CASE-001");
+    const before = draftPlan(await desk(), "CASE-001", name);
+    await moveClock(userById("asha")!, 1); await moveClock(userById("asha")!, 1);
+    const after = draftPlan(await desk(), "CASE-001", name);
+    const late = after.filter((r) => r.police);
+    expect(late.length).toBeGreaterThan(0);
+    for (const r of late) {
+      expect(r.flag).toBe(MAG_FLAG);
+      expect(r.group).toBe(before.find((b) => b.account === r.account)!.group);
+    }
+    expect(after.filter((r) => r.group === "mule").length).toBe(before.filter((r) => r.group === "mule").length);
+  });
+});

@@ -44,6 +44,7 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen, last }: { c
   const mules = rows.filter((r) => r.group === "mule");
   const calls = rows.filter((r) => r.group === "call");
   const batch = rows.filter((r) => r.group === "batch");
+  const police = rows.filter((r) => r.police && !r.emptied);
   const fair = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.draft : 0), 0);
   const signed = rows.filter((r) => r.call && !r.stale);
   const holds = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.amount : 0), 0);
@@ -97,9 +98,10 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen, last }: { c
       </div>
       {last && <LastLine last={last} />}
 
-      <div className="mt-4 grid gap-3 lg:grid-cols-2" data-testid="groups">
-        <Group title="Mule: model and trace agree" rows={mules} kind="mule" open={open} setOpen={setOpen} caseId={caseId} opened={opened} />
-        <Group title="Your call" rows={calls} kind="call" open={open} setOpen={setOpen} caseId={caseId} opened={opened} />
+      {police.length > 0 && <p className="mt-3 text-[13px] text-[var(--warn)]" data-testid="police-note">No proof yet that the magistrate was told within 24 hours, on the police requests for {police.length === 1 ? police[0]!.name : `${police.length} of these accounts`}. Vikram&apos;s brief flags it; ask the police for the proof.</p>}
+      <div className={`mt-4 grid gap-3 ${mules.length && calls.length ? "lg:grid-cols-2" : ""}`} data-testid="groups">
+        {mules.length > 0 && <Group title="Mule: model and trace agree" rows={mules} kind="mule" open={open} setOpen={setOpen} caseId={caseId} opened={opened} />}
+        {calls.length > 0 && <Group title="Your call" rows={calls} kind="call" open={open} setOpen={setOpen} caseId={caseId} opened={opened} />}
       </div>
       {batch.length > 0 && <Batch rows={batch} caseId={caseId} open={open} setOpen={setOpen} />}
 
@@ -132,7 +134,7 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen, last }: { c
 }
 
 /** Why a row needs her own call (not the routine "innocent holder, victims' money here" note). */
-const hardFlag = (r: DraftRow) => r.flag && !(r.model?.disagree && r.flag.startsWith(r.model.disagree)) ? r.flag : null;
+const hardFlag = (r: DraftRow) => r.flag && !r.police && !(r.model?.disagree && r.flag.startsWith(r.model.disagree)) ? r.flag : null;
 
 export type Last = { ok: boolean; message: string };
 /** The answer to her last action, in place (never a floating toast): what it did and what it moved elsewhere. */
@@ -169,14 +171,14 @@ function Group({ title, rows, kind, open, setOpen, caseId, opened }: { title: st
               <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen(r.account)} data-testid="open-row">
                 <span className="font-semibold">{r.name}</span>
                 <span className="ml-2 mono text-[12px] muted">{score(r)}</span>
-                <span className="block truncate text-[12.5px] muted">{kind === "call" && r.read === "takeover" ? "SIM swapped just before the money came: account may be taken over" : kind === "call" && hardFlag(r) ? hardFlag(r) : up && (kind === "mule" || r.read !== "innocent") ? `▲ ${up}` : down ? `▼ ${down}` : r.why1}</span>
+                <span className="block truncate text-[12.5px] muted">{kind === "call" && r.read === "takeover" ? "SIM swapped just before the money came: account may be taken over" : kind === "call" && hardFlag(r) ? hardFlag(r) : kind === "call" && r.read === null && r.score !== null ? `The mule-score model is unsure (${Math.round(r.score * 100)}/100). Check the payments.` : up && (kind === "mule" || r.read !== "innocent") ? `▲ ${up}` : down ? `▼ ${down}` : r.why1}</span>
               </button>
               <span className="money" data-testid="draft-chip">{r.emptied ? <span className="muted">Nothing left</span> : r.choice === "HOLD" ? <>{inr(r.amount)}{topUp >= 100 && <span className="text-[var(--bad)]"> + {inr(topUp).replace("₹", "")}</span>}</> : r.choice === "SEND_BACK" ? "Send back" : "No hold"}</span>
               {signedNow ? <span className="chip chip-good" data-testid="row-status"><Check size={11} aria-hidden />{r.call!.role === "mule" ? "Mule" : r.call!.role === "innocent" ? "Innocent" : r.call!.role === "takeover" ? "Taken over" : "Can't tell"}</span>
                 : r.stale ? <span className="chip chip-warn" data-testid="row-stale">Sign again</span>
-                : r.spot && !r.opened && !opened.includes(r.account) ? <span className="chip chip-blue inline-flex items-center gap-1" data-testid="spot-chip"><Shuffle size={11} aria-hidden />Random check: open it</span>
+                : r.spot && !r.opened && !opened.includes(r.account) ? <button type="button" className="btn btn-sm inline-flex items-center gap-1" onClick={() => setOpen(r.account)} data-testid="spot-chip"><Shuffle size={11} aria-hidden />Random check: open it</button>
                 : kind === "mule" && r.cite ? <ActForm action={holderCallAction} hidden={{ case: caseId, account: r.account, role: "mule", cited: r.cite, reason: "", review: "", finding: "" }} label={`Sign ${inr(r.ifMule)}`} size="sm" variant="ghost" testid="quick-sign" pendingLabel="…" />
-                : <span className="chip chip-grey">Open</span>}
+                : <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(r.account)} data-testid="review-row">{open === r.account ? "Open below" : "Review"}</button>}
             </li>
           );
         })}
