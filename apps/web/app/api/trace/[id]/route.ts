@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/server/auth";
 import { caseById } from "@/lib/server/world";
 import { desk } from "@/lib/server/desk";
-import { liveCase } from "@/lib/server/live";
+import { caseMoney, fairTrace } from "@/lib/server/money";
 
 export const dynamic = "force-dynamic";
 
@@ -14,10 +14,9 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const c = caseById((await params).id);
   if (!c) return NextResponse.json({ error: "No such case." }, { status: 404 });
   const d = await desk();
-  const t = d.trails.get(c.id);
-  const intake = d.intakes.get(c.id);
-  const lv = liveCase(c.id, t?.leftOut ?? intake?.leftOut ?? [], t?.cuts ?? []);
-  if (!lv) return NextResponse.json({ error: "No such case." }, { status: 404 });
+  const lv = fairTrace(d, c.id);
+  const mo = caseMoney(d, c.id);
+  if (!lv || !mo) return NextResponse.json({ error: "No such case." }, { status: 404 });
   const hops = new Map<number, { accounts: number; money: number }>();
   for (const id of lv.view.accounts) {
     const money = lv.view.shareOf[id] ?? 0;
@@ -30,6 +29,6 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   return NextResponse.json({
     ms: lv.stats.ms, txnsRead: lv.stats.txnsRead, flows: lv.stats.moves, payments: lv.stats.payments, cleared: lv.stats.cleared,
     hops: [...hops.entries()].sort((a, b) => a[0] - b[0]).map(([h, x]) => ({ hop: h, ...x })),
-    movedOut: lv.view.movedOut, catchable: lv.view.catchable,
+    movedOut: mo.gone, catchable: mo.here,
   });
 }

@@ -3,6 +3,7 @@ import type { User } from "@/lib/users";
 import type { Desk } from "./desk";
 import { model, W } from "./world";
 import { lossOf, returnSplit } from "./closing";
+import { victimHere } from "./money";
 
 /** The demo victim is a real complaint in CASE-001's world. */
 export const VICTIM_COMPLAINT = "C00012";
@@ -25,7 +26,8 @@ export function victimStatus(user: User, d: Desk) {
   const c = m.cases.find((x) => x.complaints.some((y) => y.id === cp.id));
   if (!c) return null;
   const mine = (account: string, amount: number) => returnSplit(account, c.id, amount).find((l) => l.victim === cp.victim)?.amount ?? 0;
-  const traced = c.accounts.reduce((t, a) => t + (m.accounts.get(a)?.victimShares[cp.victim] ?? 0), 0);
+  // Her own money still at the bank on the same trace the officer works from (lib/server/money.ts).
+  const traced = victimHere(d, c.id, cp.victim);
   const rows = d.holds.filter((h) => h.caseId === c.id);
   const held = rows.filter((h) => h.hold.state === "ACTIVE").reduce((t, h) => t + mine(h.hold.account, h.hold.amount), 0);
   const returned = rows.filter((h) => h.returned).reduce((t, h) => t + (h.returned!.split.find((l) => l.victim === cp.victim)?.amount ?? 0), 0);

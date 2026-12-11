@@ -15,7 +15,9 @@ import { Scissors, X } from "lucide-react";
 
 export interface DoneItem { id: string; name: string; choice: Choice; agreed: boolean; status: string; changed: boolean }
 export interface PhoneHelp { device: string; victims: number; calls: number; band: string }
-export interface LiveStats { ms: number; txnsRead: number; payments: number; moves: number; hops: number; exits: number; reached: number; cleared: number; leftOut: number; movedOut: number; catchable: number }
+export interface LiveStats { ms: number; txnsRead: number; payments: number; moves: number; hops: number; exits: number; reached: number; cleared: number; leftOut: number; movedOut: number; catchable: number;
+  /** Accounts holding under Rs 1,000 of it (too small to hold), and the figures with her mule calls. */
+  small?: number; withCalls?: { here: number; gone: number } | null }
 export interface CutView { from: string; to: string; fromName: string; toName: string; reason: string }
 interface TraceInfo { ms: number; txnsRead: number; flows: number; hops: { hop: number; accounts: number; money: number }[]; movedOut: number; catchable: number }
 
@@ -100,8 +102,9 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
               {stats && <>
                 <li>Started from <b>{count(stats.payments, "confirmed payments")}</b>{stats.leftOut ? <> ({stats.leftOut} left out by you)</> : null}.</li>
                 <li>Read {stats.txnsRead.toLocaleString("en-IN")} bank payments in <b>{stats.ms} ms</b> and followed the money across {count(stats.hops, "layers")}.</li>
-                <li>{count(stats.exits, "times")} money left the bank: <b className="money">{inrShort(stats.movedOut)}</b> gone.</li>
-                <li><b>{count(stats.reached, "accounts")}</b> still hold victims&apos; money: <b className="money">{inrShort(stats.catchable)}</b> can be held.</li>
+                <li>{count(stats.exits, "times")} money left the bank: <b className="money" data-testid="trace-gone">{inr(stats.movedOut)}</b> gone.</li>
+                <li><b className="money" data-testid="trace-here">{inr(stats.catchable)}</b> still here: <b data-testid="trace-accounts">{count(stats.reached, "accounts")}</b> hold {inr(1000_00)} or more{stats.small ? `, ${count(stats.small, "more")} hold less` : ""}.</li>
+                {stats.withCalls && <li data-testid="trace-with-calls">With your mule calls: <b className="money">{inr(stats.withCalls.here)}</b> still here, <b className="money">{inr(stats.withCalls.gone)}</b> gone.</li>}
                 {stats.cleared > 0 && <li>{count(cuts.length, "arrows")} ruled out by you ({count(stats.cleared, "payments")}).</li>}
               </>}
               {playing && !info && <li className="muted">Running the engine…</li>}

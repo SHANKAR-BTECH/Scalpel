@@ -12,7 +12,8 @@ import { CaseWork, type DoneItem, type PhoneHelp, type LiveStats, type CutView }
 import { IntakeStep } from "@/components/IntakeStep";
 import { EvidenceStep, LookupRef } from "@/components/EvidenceStep";
 import { How } from "@/components/How";
-import { intakeChecks, endName, ruledOutMoney, evidencePacket, liveCase } from "@/lib/server/live";
+import { intakeChecks, endName, ruledOutMoney, evidencePacket } from "@/lib/server/live";
+import { caseMoney, fairTrace, HOLDABLE } from "@/lib/server/money";
 import { draftPlan, liveOf } from "@/lib/server/coworker";
 import { askTelcoAction, runTraceAction } from "@/app/actions";
 import { ago, inr, when, count, plainRefusal } from "@/lib/format";
@@ -72,11 +73,11 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const leftOut = intake?.leftOut.length ?? 0;
   // The header is the trace's facts: every holder counted at a fair share, so her labels never move these figures.
   // Mule calls (own money counted as spent first) show as a second line under them, and in the holds.
-  const base = liveCase(c.id, trail?.leftOut ?? intake?.leftOut ?? [], trail?.cuts ?? []);
-  const view = base?.view ?? c;
-  const stillHere = view.catchable + (base?.scattered ?? 0);
-  const muleCount = Object.values(trail?.calls ?? {}).filter((x) => x.role === "mule").length;
-  const withCalls = lv && muleCount ? { here: lv.view.catchable + lv.scattered, gone: lv.view.movedOut } : null;
+  // One calculation for every screen (lib/server/money.ts): the inbox, this header, the trace box and the Mules page agree.
+  const money = caseMoney(d, c.id)!;
+  const stillHere = money.here;
+  const muleCount = money.withCalls?.calls ?? 0;
+  const withCalls = money.withCalls;
   const placedOrPending = heldTotal + d.proposals.filter((p) => p.caseId === c.id && p.kind === "HOLD" && p.status === "pending").reduce((t, p) => t + p.amount, 0);
   const drafted = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.amount : 0), 0) + placedOrPending;
   const fairDrafted = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.draft : 0), 0) + placedOrPending;
@@ -90,11 +91,14 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const cuts: CutView[] = (trail?.cuts ?? []).map((x) => ({ ...x, fromName: endName(x.from), toName: endName(x.to) }));
   const names = Object.fromEntries(graph.nodes.map((n) => [n.id, n.label]));
   // Money the officer took out of the trace: ruled "not scam money", or a complaint she left out at the check.
+  const base = fairTrace(d, c.id);
   const ruled = base && trail ? ruledOutMoney(base) : 0;
-  const outPays = (trail?.leftOut ?? intake?.leftOut ?? []).reduce((t, id) => t + (W.txns.find((x) => x.id === id)?.amount ?? 0), 0);
+  const outPays = money.takenOut - ruled;
   // The workflow: take in the evidence, check it, follow the money, review Scalpel's draft, send to Vikram.
   const paid = c.complaints.reduce((t, k) => t + (txById.get(k.txnId)?.amount ?? 0), 0);
-  const stats: LiveStats | null = lv ? { ...lv.stats, leftOut: trail?.leftOut.length ?? 0, movedOut: lv.view.movedOut, catchable: lv.view.catchable } : null;
+  // The trace box states the same figures as the header: fair share first, her mule calls second.
+  const stats: LiveStats | null = lv ? { ...lv.stats, leftOut: trail?.leftOut.length ?? 0, movedOut: money.gone, catchable: money.here, reached: money.holding.length, small: money.small,
+    withCalls: money.withCalls ? { here: money.withCalls.here, gone: money.withCalls.gone } : null } : null;
   return (
     <div>
       <Link href="/inbox" className="inline-flex items-center gap-1 text-[13px] muted hover:text-[var(--fg)]"><ChevronLeft size={15} aria-hidden />Inbox</Link>
@@ -105,9 +109,9 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
         </div>
         <dl className={`grid grid-cols-2 gap-x-6 gap-y-2 text-right ${ruled + outPays >= 100 ? "sm:grid-cols-5" : "sm:grid-cols-4"}`} data-testid="case-numbers">
           <div><dt className="text-[12px] muted">Lost by victims</dt><dd className="text-[20px]"><How v={inr(c.reported)} how={`The ${count(c.complaints.length, "complaints")} on this case, at the bank's record of each payment.`} /></dd></div>
-          <div><dt className="text-[12px] muted">Still at our bank</dt><dd className="text-[20px] text-[var(--accent)]" data-testid="still-here"><How v={inr(stillHere)} how={`Victims' money still in our accounts, each holder counted at a fair share.${base && base.scattered >= 100 ? ` ${inr(base.scattered)} of it sits in accounts too small to draw.` : ""}`} />
+          <div><dt className="text-[12px] muted">Still at our bank</dt><dd className="text-[20px] text-[var(--accent)]" data-testid="still-here"><How v={inr(stillHere)} how={`Victims' money still in our accounts, each holder counted at a fair share.${money.scattered >= 100 ? ` ${inr(money.scattered)} of it sits in accounts too small to draw.` : ""} Lost ${inr(money.lost)} = still here ${inr(money.here)} + gone ${inr(money.gone)}${money.takenOut >= 100 ? ` + taken out by you ${inr(money.takenOut)}` : ""}.`} />
             {withCalls && <span className="block text-[12px] muted" data-testid="still-with-calls">{inr(withCalls.here)} with your {count(muleCount, "mule calls")}</span>}</dd></div>
-          <div><dt className="text-[12px] muted">Already gone</dt><dd className="text-[20px]" data-testid="gone"><How v={inr(view.movedOut)} how="Victims' money that left the bank: cash at ATMs, crypto, gold, or other banks." />
+          <div><dt className="text-[12px] muted">Already gone</dt><dd className="text-[20px]" data-testid="gone"><How v={inr(money.gone)} how="Victims' money that left the bank: cash at ATMs, crypto, gold, or other banks." />
             {withCalls && <span className="block text-[12px] muted">{inr(withCalls.gone)} with your {count(muleCount, "mule calls")}</span>}</dd></div>
           {ruled + outPays >= 100 && <div><dt className="text-[12px] muted">Taken out by you</dt><dd className="text-[20px]" data-testid="ruled-total"><How v={inr(ruled + outPays)} how={[ruled >= 100 && `${inr(ruled)} went along arrows you ruled "not scam money".`, outPays >= 100 && `${inr(outPays)} is the complaint you left out at the check.`].filter(Boolean).join(" ")} /></dd></div>}
           <div><dt className="text-[12px] muted">Holds</dt><dd className="text-[20px]" data-testid="held-total"><How v={trail ? inr(drafted) : "—"} how={trail ? `Holds on the plan, waiting for Vikram, or placed (${inr(heldTotal)} placed).` : "Scalpel drafts holds after the trace."} />
@@ -132,7 +136,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
       {trail && (
         <section className="panel mt-5 p-3" data-testid="trail-card">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="min-w-0 flex-1 text-[13px] muted">Trail version {trail.version}, {trail.source === "scalpel" ? "traced by Scalpel" : "built by hand"} for {userById(trail.by)?.name ?? trail.by} {ago(trail.at, d.now)}: {reach.size} of this case&apos;s accounts still hold victims&apos; money.</p>
+            <p className="min-w-0 flex-1 text-[13px] muted">Trail version {trail.version}, {trail.source === "scalpel" ? "traced by Scalpel" : "built by hand"} for {userById(trail.by)?.name ?? trail.by} {ago(trail.at, d.now)}: {count(money.holding.length, "accounts")} hold {inr(HOLDABLE)} or more of victims&apos; money{money.small ? `, ${count(money.small, "more")} hold less` : ""}.</p>
             <Link href={`/case/${c.id}/work`} className="btn btn-sm" data-testid="open-trail">Check the trail by hand</Link>
           </div>
         </section>

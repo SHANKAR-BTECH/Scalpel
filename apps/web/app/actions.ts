@@ -221,7 +221,7 @@ export async function holderCallAction(_: Result | null, f: FormData) {
   const day = str(f, "review").trim();
   // The review date comes from a date box (yyyy-mm-dd); it is taken as the end of that day, India time.
   const review = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T23:59:00+05:30`) : null;
-  return run(async () => D.callHolder(await me(), str(f, "case"), str(f, "account"), str(f, "role"), str(f, "cited").split(",").filter(Boolean), str(f, "reason"), review, str(f, "finding")));
+  return run(async () => D.callHolder(await me(), str(f, "case"), str(f, "account"), str(f, "role"), str(f, "cited").split(",").filter(Boolean), str(f, "reason"), review, str(f, "finding"), str(f, "pick")));
 }
 export async function openAccountAction(_: Result | null, f: FormData) {
   return run(async () => D.openAccount(await me(), str(f, "case"), str(f, "account")));
