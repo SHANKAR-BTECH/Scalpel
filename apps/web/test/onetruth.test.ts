@@ -72,6 +72,8 @@ describe("one money calculation", () => {
     // The Mules page's fair figure is the draft Scalpel recorded; the call's hold is the top-up on it.
     expect(Math.floor(fairAccount(d, id, sarita.account).traced / 100) * 100).toBe(167356_00);
     expect(d.trails.get(id)!.calls[sarita.account]!.amount).toBe(197375_00);
+    // The trace box's count still matches the holder list after the call.
+    expect(new Set(draftPlan(d, id, name).map((r) => r.account))).toEqual(new Set(after.holding));
   });
 
   it("knows when the case's money last moved", async () => {

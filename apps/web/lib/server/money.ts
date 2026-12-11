@@ -65,18 +65,22 @@ export function caseMoney(d: DeskLike, caseId: string): CaseMoney | null {
   const h = holders(base);
   // The holder list's own rule (coworker draftPlan): an account on the trace whose victims' money (this case's and any
   // other case's) is at least HOLDABLE. Everything else still holding some of this case's money counts as "small".
-  const tracedOf = (a: string) => base.views.get(a)?.traced ?? 0;
-  const holding = [...new Set([...c.accounts, ...base.view.accounts, ...h.keys()])].filter((a) => base.views.has(a) && tracedOf(a) >= HOLDABLE)
+  // With mule calls, an account can cross HOLDABLE on her calls' trace; the holder list keeps it, so this does too.
+  const calls = Object.values(tr?.calls ?? {}).filter((x) => x.role === "mule").length;
+  const lv = calls ? liveOfTrails(d.trails, caseId) : null;
+  const tracedOf = (a: string) => Math.max(base.views.get(a)?.traced ?? 0, lv?.views.get(a)?.traced ?? 0);
+  const holding = [...new Set([...c.accounts, ...base.view.accounts, ...(lv?.view.accounts ?? []), ...h.keys()])]
+    .filter((a) => (base.views.has(a) || lv?.views.has(a)) && tracedOf(a) >= HOLDABLE)
     .sort((a, b) => tracedOf(b) - tracedOf(a));
   const inList = new Set(holding);
   const leftOutPays = (tr?.leftOut ?? d.intakes.get(caseId)?.leftOut ?? []).reduce((t, id) => t + (W.txns.find((x) => x.id === id)?.amount ?? 0), 0);
   const takenOut = (tr ? ruledOutMoney(base) : 0) + leftOutPays;
-  const calls = Object.values(tr?.calls ?? {}).filter((x) => x.role === "mule").length;
-  const lv = calls ? liveOfTrails(d.trails, caseId) : null;
   const share = shareIn(base);
   let lastMoveAt: number | null = null;
-  for (const f of base.tr.flows) if (share(f.taint) > 0) lastMoveAt = Math.max(lastMoveAt ?? 0, f.at);
-  for (const x of base.tr.exits) if (share(x.taint) > 0) lastMoveAt = Math.max(lastMoveAt ?? 0, x.at);
+  // A real move: at least Rs 500 of this case's money in one payment (the map's own threshold), not a few rupees of it
+  // riding along in an account's everyday spending.
+  for (const f of base.tr.flows) if (share(f.taint) >= 500_00) lastMoveAt = Math.max(lastMoveAt ?? 0, f.at);
+  for (const x of base.tr.exits) if (share(x.taint) >= 500_00) lastMoveAt = Math.max(lastMoveAt ?? 0, x.at);
   return {
     lost: c.reported, here, scattered: base.scattered, gone: base.view.movedOut, takenOut,
     holding, small: [...h.keys()].filter((a) => !inList.has(a)).length,
