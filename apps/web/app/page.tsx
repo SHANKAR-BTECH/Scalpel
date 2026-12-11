@@ -3,15 +3,16 @@ import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/server/auth";
 import { headline, model, W } from "@/lib/server/world";
 import { desk } from "@/lib/server/desk";
+import { allHere } from "@/lib/server/money";
 import { inr } from "@/lib/format";
 import { CountUp } from "@/components/CountUp";
 
 export default async function Home() {
   // The victim stays on her own page; the staff landing is not for her.
   if ((await currentUser())?.role === "victim") redirect("/victim");
-  const h = headline();
   const m = model();
   const d = await desk();
+  const h = headline(new Map(), allHere(d));
   // Live from the record: every hold placed, and what freezing exactly as the police asked would have frozen there.
   const placed = d.holds.map((r) => ({ held: r.hold.amount, v: m.accounts.get(r.hold.account)! }));
   const held = placed.reduce((t, x) => t + x.held, 0);

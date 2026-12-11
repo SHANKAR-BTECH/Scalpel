@@ -3,6 +3,7 @@ import { fairnessReport, verifyChain } from "@scalpel/engine";
 import { requireUser } from "@/lib/server/auth";
 import { desk, closeBlockers } from "@/lib/server/desk";
 import { headline, model, policyNow } from "@/lib/server/world";
+import { allHere, caseMoney } from "@/lib/server/money";
 import { inr, pct, ago, count, day } from "@/lib/format";
 import { ActForm } from "@/components/ActForm";
 import { tamperAction, closeCaseAction } from "@/app/actions";
@@ -12,7 +13,7 @@ import { userById } from "@/lib/users";
 import { LearningPanel } from "@/components/LearningPanel";
 import { learningView, catchesOf } from "@/lib/server/coworker";
 import { alertById, ACTION_LABEL } from "@/lib/server/telco";
-import { GROUP_LABEL, type Decision } from "@/lib/server/desk";
+import { GROUP_LABEL, ROLE_LABEL, type Decision } from "@/lib/server/desk";
 import { returnById, outcomeLabel, RETURN_EXPECTED } from "@/lib/server/returns";
 
 const GROUP: Record<string, string> = { small_shop: "Small shops", salaried: "Salaried", gig_worker: "Gig workers", student: "Students", pensioner: "Pensioners", homemaker: "Homemakers", other: "Others" };
@@ -30,7 +31,7 @@ export default async function Assure() {
   // Every account with victim money in it: held amount (0 if none) against the traced amount.
   const rows = [...m.accounts.values()].filter((v) => v.traced > 0).map((v) => ({ account: v.a.id, held: d.holdByAccount.get(v.a.id)?.hold.amount ?? 0, traced: v.traced, group: v.a.holder.group }));
   const heldRows = rows.filter((r) => r.held > 0);
-  const hl = headline(new Map(heldRows.map((r) => [r.account, r.held])));
+  const hl = headline(new Map(heldRows.map((r) => [r.account, r.held])), allHere(d));
   const f = fairnessReport(heldRows);
   const overdue = active.filter((r) => r.clocks.some((c) => c.state === "EXPIRED")).length;
   const verified = policy.sources.filter((s) => s.verified).length;
@@ -53,16 +54,19 @@ export default async function Assure() {
           {m.cases.map((c) => {
             // Counted the same way as the proof page: an account decided under another case counts there, not here.
             const on = (x: string) => d.holdByAccount.get(x)?.caseId ?? d.pendingByAccount.get(x)?.caseId ?? d.decisionByAccount.get(x)?.caseId;
-            // Same accounts as Priya's inbox: those holding victims' money. Waiting holds are "waiting", not decided.
-            const mine = c.accounts.filter((x) => (m.accounts.get(x)?.traced ?? 0) > 0);
-            const n = mine.filter((x) => on(x) === c.id).length;
+            // Same accounts as Priya's inbox and case page (lib/server/money.ts). Waiting holds are "waiting", not decided;
+            // her signed calls not yet sent to Vikram are "signed".
+            const mine = caseMoney(d, c.id)?.holding ?? [];
+            const calls = d.trails.get(c.id)?.calls ?? {};
+            const signedN = mine.filter((x) => calls[x] && on(x) !== c.id).length;
+            const n = mine.filter((x) => on(x) === c.id).length + signedN;
             const heldN = mine.filter((x) => d.holdByAccount.get(x)?.caseId === c.id).length;
             const waitN = mine.filter((x) => !d.holdByAccount.has(x) && d.pendingByAccount.get(x)?.caseId === c.id).length;
             const sg = d.proofSigned.get(c.id);
             return (
               <li key={c.id}><Link href={`/assure/proof/${c.id}`} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] px-3 py-2 text-[13.5px] hover:bg-white/70" data-testid="proof-link">
                 <span><span className="mono">{c.id}</span> <span className="muted">· {c.title}</span></span>
-                <span className={`chip shrink-0 ${sg ? "chip-good" : n ? "chip-warn" : "chip-grey"}`}>{sg ? "Signed" : n ? [heldN ? `${heldN} held` : "", waitN ? `${waitN} waiting` : "", n - heldN - waitN ? `${n - heldN - waitN} decided` : ""].filter(Boolean).join(" · ") + ` of ${mine.length}` : "Not started"}</span>
+                <span className={`chip shrink-0 ${sg ? "chip-good" : n ? "chip-warn" : "chip-grey"}`}>{sg ? "Signed" : n ? [heldN ? `${heldN} held` : "", waitN ? `${waitN} waiting` : "", n - heldN - waitN - signedN ? `${n - heldN - waitN - signedN} decided` : "", signedN ? `${signedN} signed by the officer` : ""].filter(Boolean).join(" · ") + ` of ${mine.length}` : "Not started"}</span>
               </Link></li>
             );
           })}
@@ -130,7 +134,32 @@ export default async function Assure() {
           {people.length > 0 && <p className="text-[13px] muted">{count(people.length, "decisions")} · <span data-testid="agreed-opened">{people.filter((x) => withAi(x) && x.reviewed !== "unopened").length} agreed after looking</span> · <span data-testid="as-drafted">{people.filter((x) => withAi(x) && x.reviewed === "unopened").length} sent as drafted without opening</span> · <span data-testid="overruled">{people.filter((x) => !withAi(x)).length} changed the draft</span> · <span data-testid="changed-after-ai">{people.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>}
         </div>
         {setup > 0 && <p className="mt-1 text-[12.5px] muted" data-testid="setup-note">{count(setup, "decisions")} made by the demo setup at reset {setup === 1 ? "is" : "are"} left out.</p>}
-        {people.length === 0 ? <p className="mt-2 text-[13.5px] muted">No decisions yet. They appear here as the fraud officer works cases.</p> : (
+        {(() => {
+          // Her signed calls on who holds the money, written to the record as she signs, before anything goes to Vikram.
+          const signed = m.cases.flatMap((c) => Object.entries(d.trails.get(c.id)?.calls ?? {}).filter(([a]) => !d.decisionByAccount.has(a)).map(([a, k]) => ({ a, k, caseId: c.id })))
+            .sort((x, y) => y.k.at - x.k.at);
+          if (!signed.length) return null;
+          return (
+            <div className="mt-3" data-testid="signed-calls">
+              <p className="text-[13.5px] font-semibold">Signed by the officer, not sent to the supervisor yet ({signed.length})</p>
+              <div className="mt-2 overflow-x-auto">
+                <table className="table">
+                  <thead><tr><th>When</th><th>Account</th><th>Scalpel drafted</th><th>Officer&apos;s call</th><th>Reason</th></tr></thead>
+                  <tbody>{signed.slice(0, 30).map(({ a, k, caseId }) => (
+                    <tr key={`${caseId}|${a}`} data-testid="signed-call-row">
+                      <td className="whitespace-nowrap muted">{ago(k.at, d.now)}</td>
+                      <td>{holderName(m.accounts.get(a)!.a)} <span className="mono muted">{caseId}</span></td>
+                      <td>{inr(k.draft)}{k.scalpel ? <span className="muted"> ({ROLE_LABEL[k.scalpel]})</span> : null}</td>
+                      <td><span className={`chip ${k.amount === k.draft ? "chip-good" : "chip-warn"}`}>{ROLE_LABEL[k.role]}</span> <span className="money">{inr(k.amount)}</span>{k.amount !== k.draft ? <span className="muted"> ({k.amount > k.draft ? "+" : "−"}{inr(Math.abs(k.amount - k.draft))} on the draft)</span> : null} <span className="muted">by {userById(k.by)?.name ?? k.by}</span></td>
+                      <td>{k.check ? <span className={k.check.ok === false ? "text-[var(--bad)]" : ""}>{k.check.label}{k.check.ok === false ? " (doesn't match the data)" : ""}</span> : null}{k.reason ? <span className="muted">{k.check ? ": " : ""}{k.reason}</span> : null}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
+        {people.length === 0 ? <p className="mt-2 text-[13.5px] muted">Nothing sent to the supervisor yet. Decisions appear here when the officer sends a case plan.</p> : (
           <>
             <ul className="mt-3 flex flex-wrap gap-2">
               {REASONS.map((r) => ({ r, n: people.filter((x) => x.reason === r && x.reviewed !== "unopened" && x.reviewed !== "agree").length })).filter((x) => x.n).map((x) => <li key={x.r} className="chip chip-grey">{x.r}: {x.n}</li>)}

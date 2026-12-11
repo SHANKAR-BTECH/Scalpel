@@ -6,6 +6,10 @@ import { model, holderName, exitLabel, W, GATEWAY } from "@/lib/server/world";
 import { muleClues } from "@/lib/server/judge";
 import { MuleBoard, type MuleRow, type Link as Flow } from "@/components/MuleBoard";
 import { CountUp } from "@/components/CountUp";
+import { How } from "@/components/How";
+import { allHere, fairAccount } from "@/lib/server/money";
+import { ROLE_LABEL } from "@/lib/server/desk";
+import { inr } from "@/lib/format";
 
 const SIGN: Record<string, string> = {
   ACCOUNT_AGE_LT_30D: "new account", DWELL_LT_15M: "money leaves within 15 min", CALL_FORWARDING_ACTIVE: "call forwarding on", FRI_VERY_HIGH: "DoT fraud-risk very high",
@@ -28,9 +32,12 @@ export default async function Mules() {
       const rig = W.rigs.find((x) => x.id === r);
       return rig ? `${rig.kind === "simbox" ? "SIM box" : "Handset"} ${rig.imei.slice(-4)}` : r === GATEWAY.id ? "Internet calling line (GW-1)" : `SIM ${r.slice(-5)}`;
     });
+    const calls = d.trails.get(c.id)?.calls ?? {};
     for (const id of c.accounts) {
-      const v = m.accounts.get(id)!;
-      if (v.role !== "mule" || !v.a.score) continue;
+      // The same fair-share figure as the case page (lib/server/money.ts), on her confirmed payments and ruled-out arrows.
+      const v = fairAccount(d, c.id, id);
+      if (m.accounts.get(id)!.role !== "mule" || !v.a.score) continue;
+      const call = calls[id];
       const ins = c.edges.filter((e) => e.to === id).sort((a, b) => b.amount - a.amount).slice(0, 5).map((e) => ({ ...name(e.from, false), amount: e.amount }));
       const outs = c.edges.filter((e) => e.from === id).sort((a, b) => b.amount - a.amount).slice(0, 5).map((e) => ({ ...name(e.to, e.exit), amount: e.amount }));
       rows.push({
@@ -38,6 +45,7 @@ export default async function Mules() {
         traced: v.traced, received: v.received, balance: v.balance, type: v.a.type, city: v.a.holder.city,
         phone: v.phone?.msisdn ?? null, signs: v.a.signals.map((s) => SIGN[s]).filter(Boolean) as string[], devices,
         status: d.holdByAccount.has(id) ? "held" : d.pendingByAccount.has(id) ? "pending" : null, ins, outs,
+        call: call ? { label: ROLE_LABEL[call.role], hold: call.amount } : null,
       });
     }
   }
@@ -45,14 +53,15 @@ export default async function Mules() {
   const still = rows.reduce((s, r) => s + r.traced, 0);
   const through = rows.reduce((s, r) => s + r.received, 0);
   const cases = new Set(rows.map((r) => r.caseId)).size;
-  const all = m.cases.reduce((s, c) => s + c.catchable, 0);
+  const all = allHere(d);
+  const lost = m.cases.reduce((s, c) => s + c.reported, 0);
   return (
     <div>
       <h1>{count(rows.length, "accounts")} that look rented out to pass scam money</h1>
       <p className="mt-1 max-w-[860px] muted">Accounts that score above 50/100 on the mule-score model, across every case. Victims&apos; money still at this bank in all accounts is {inrShort(all)}; the other {inrShort(Math.max(0, all - still))} sits in accounts that don&apos;t look rented out.</p>
       <div className="card stats mt-4">
         <div className="stat"><p className="label">Likely mule accounts</p><p className="money text-[24px]"><CountUp value={rows.length} /></p></div>
-        <div className="stat"><p className="label">Victims&apos; money that passed through them</p><p className="money text-[24px]"><CountUp value={through} format="inrShort" /></p></div>
+        <div className="stat"><p className="label">Victims&apos; money received, every hop</p><p className="money text-[24px]"><CountUp value={through} format="inrShort" /></p><p className="text-[12px] muted" data-testid="through-note"><How v="Counted at each account" how={`Money that passed through 3 of these accounts is counted 3 times. Victims lost ${inrShort(lost)} in all.`} /></p></div>
         <div className="stat"><p className="label">Still sitting in these {rows.length}</p><p className="money text-[24px] text-[var(--accent)]"><CountUp value={still} format="inrShort" /></p></div>
         <div className="stat"><p className="label">Cases they appear in</p><p className="money text-[24px]"><CountUp value={cases} /></p></div>
       </div>

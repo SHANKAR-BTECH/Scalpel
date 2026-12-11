@@ -1,0 +1,103 @@
+/**
+ * The one place a case's money is worked out. Every screen that shows "still here", "gone", "accounts holding it"
+ * or a victim's own figure reads these functions, so two screens can never disagree.
+ *
+ * The rule: the headline is the trace's facts with every holder counted at a fair share (her labels never move it),
+ * on the payments she confirmed and minus arrows she ruled "not scam money". Her mule calls show as a second figure.
+ */
+import { liveCase, liveOfTrails, ruledOutMoney, type LiveCase } from "./live";
+import { model, W, type AccountView } from "./world";
+import type { Desk } from "./desk";
+
+/** Under this, victims' money in an account is too small to hold (Scalpel drafts no hold). */
+export const HOLDABLE = 1000_00;
+
+type DeskLike = Pick<Desk, "trails" | "intakes">;
+
+export interface CaseMoney {
+  /** What the victims paid, at the bank's record of each payment. */
+  lost: number;
+  /** Victims' money still in accounts at this bank (fair share), including small amounts too small to draw. */
+  here: number;
+  /** Of `here`, the part in accounts too small to draw on the map. */
+  scattered: number;
+  /** Victims' money that left the bank (cash, crypto, gold, other banks). */
+  gone: number;
+  /** Money she took out of the trace: arrows ruled "not scam money" and complaints left out at the check. */
+  takenOut: number;
+  /** Accounts holding at least HOLDABLE of this case's money, and how many more hold something smaller. */
+  holding: string[]; small: number;
+  /** The same figures with her mule calls (own money counted as spent first). Null when she made none. */
+  withCalls: { here: number; gone: number; calls: number } | null;
+  /** When this case's victims' money last moved (any payment or exit carrying it). */
+  lastMoveAt: number | null;
+}
+
+/** The fair-share live trace for a case as it stands on the desk (her intake and trail, no mule calls). */
+export function fairTrace(d: DeskLike, caseId: string): LiveCase | null {
+  const tr = d.trails.get(caseId);
+  const leftOut = tr?.leftOut ?? d.intakes.get(caseId)?.leftOut ?? [];
+  return liveCase(caseId, leftOut, tr?.source === "scalpel" ? tr.cuts ?? [] : []);
+}
+
+const shareIn = (lv: LiveCase) => {
+  const vs = new Set(lv.view.complaints.map((k) => k.victim));
+  return (taint: Record<string, number> | undefined) => Object.entries(taint ?? {}).reduce((s, [v, p]) => s + (vs.has(v) ? p : 0), 0);
+};
+
+/** Every account (on the map or not) that still holds some of this case's victims' money, with the amount. */
+function holders(lv: LiveCase): Map<string, number> {
+  const share = shareIn(lv);
+  const out = new Map<string, number>();
+  for (const [a, t] of Object.entries(lv.tr.accounts)) {
+    const amt = share(t?.taint);
+    if (amt >= 100 && model().accounts.has(a)) out.set(a, amt);
+  }
+  return out;
+}
+
+export function caseMoney(d: DeskLike, caseId: string): CaseMoney | null {
+  const c = model().cases.find((x) => x.id === caseId);
+  const base = fairTrace(d, caseId);
+  if (!c || !base) return null;
+  const tr = d.trails.get(caseId);
+  const here = base.view.catchable + base.scattered;
+  const h = holders(base);
+  // The holder list's own rule (coworker draftPlan): an account on the trace whose victims' money (this case's and any
+  // other case's) is at least HOLDABLE. Everything else still holding some of this case's money counts as "small".
+  const tracedOf = (a: string) => base.views.get(a)?.traced ?? 0;
+  const holding = [...new Set([...c.accounts, ...base.view.accounts, ...h.keys()])].filter((a) => base.views.has(a) && tracedOf(a) >= HOLDABLE)
+    .sort((a, b) => tracedOf(b) - tracedOf(a));
+  const inList = new Set(holding);
+  const leftOutPays = (tr?.leftOut ?? d.intakes.get(caseId)?.leftOut ?? []).reduce((t, id) => t + (W.txns.find((x) => x.id === id)?.amount ?? 0), 0);
+  const takenOut = (tr ? ruledOutMoney(base) : 0) + leftOutPays;
+  const calls = Object.values(tr?.calls ?? {}).filter((x) => x.role === "mule").length;
+  const lv = calls ? liveOfTrails(d.trails, caseId) : null;
+  const share = shareIn(base);
+  let lastMoveAt: number | null = null;
+  for (const f of base.tr.flows) if (share(f.taint) > 0) lastMoveAt = Math.max(lastMoveAt ?? 0, f.at);
+  for (const x of base.tr.exits) if (share(x.taint) > 0) lastMoveAt = Math.max(lastMoveAt ?? 0, x.at);
+  return {
+    lost: c.reported, here, scattered: base.scattered, gone: base.view.movedOut, takenOut,
+    holding, small: [...h.keys()].filter((a) => !inList.has(a)).length,
+    withCalls: lv ? { here: lv.view.catchable + lv.scattered, gone: lv.view.movedOut, calls } : null,
+    lastMoveAt,
+  };
+}
+
+/** All cases together: the figure on the landing page, the inbox line, the Mules page and Meera's page. */
+export function allHere(d: DeskLike): number {
+  return model().cases.reduce((s, c) => s + (caseMoney(d, c.id)?.here ?? 0), 0);
+}
+
+/** One account's fair-share figures on its case's trace as the desk stands (what "victims' money here" means). */
+export function fairAccount(d: DeskLike, caseId: string, account: string): AccountView {
+  return fairTrace(d, caseId)?.views.get(account) ?? model().accounts.get(account)!;
+}
+
+/** One victim's own money still at the bank on her case's trace (every account, however small). */
+export function victimHere(d: DeskLike, caseId: string, victim: string): number {
+  const lv = fairTrace(d, caseId);
+  if (!lv) return 0;
+  return Object.values(lv.tr.accounts).reduce((s, t) => s + (t?.taint?.[victim] ?? 0), 0);
+}

@@ -4,18 +4,21 @@ import { ChevronRight } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { headline, model, holderName } from "@/lib/server/world";
+import { caseMoney, allHere } from "@/lib/server/money";
 import { ago, inr, inrShort, count } from "@/lib/format";
 import { SortSelect } from "@/components/SortSelect";
 
 const SORTS = {
-  leaving: { label: "Most money at risk per minute", fn: (a: S, b: S) => b.catchable / Math.max(1, b.minutesToCashOut) - a.catchable / Math.max(1, a.minutesToCashOut) },
-  money: { label: "Most victims' money here", fn: (a: S, b: S) => b.catchable - a.catchable },
+  leaving: { label: "Most money at risk per minute", fn: (a: S, b: S) => b.here / Math.max(1, b.minutesToCashOut) - a.here / Math.max(1, a.minutesToCashOut) },
+  money: { label: "Most victims' money here", fn: (a: S, b: S) => b.here - a.here },
   urgent: { label: "Most urgent (money × victims ÷ minutes)", fn: (a: S, b: S) => b.priority - a.priority },
   newest: { label: "Newest complaint", fn: (a: S, b: S) => b.lastReportAt - a.lastReportAt },
   victims: { label: "Most victims", fn: (a: S, b: S) => b.complaints.length - a.complaints.length },
   fastest: { label: "Money moves fastest", fn: (a: S, b: S) => a.minutesToCashOut - b.minutesToCashOut },
 } as const;
-type S = ReturnType<typeof model>["cases"][number];
+type S = ReturnType<typeof model>["cases"][number] & { here: number; lastMoveAt: number | null; holding: string[] };
+/** A case is "live" while its last ticket is under a day old: only then is "passes money on in ~N min" a real clock. */
+const LIVE_MS = 86_400_000;
 
 export default async function Inbox({ searchParams }: { searchParams: Promise<{ sort?: string }> }) {
   await requireUser("officer", "supervisor");
@@ -23,10 +26,11 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   const key = (sort in SORTS ? sort : "leaving") as keyof typeof SORTS;
   const m = model();
   const d = await desk();
-  const cases = [...m.cases].sort(SORTS[key].fn);
-  const held = (c: S) => c.accounts.filter((a) => d.holdByAccount.has(a));
+  // Every figure here comes from the same calculation as the case page (lib/server/money.ts).
+  const cases: S[] = m.cases.map((c) => { const mo = caseMoney(d, c.id); return { ...c, here: mo?.here ?? c.catchable, lastMoveAt: mo?.lastMoveAt ?? null, holding: mo?.holding ?? [] }; }).sort(SORTS[key].fn);
+  const held = (c: S) => c.holding.filter((a) => d.holdByAccount.has(a));
   const hl = headline();
-  const total = hl.catchable;
+  const total = allHere(d);
   // "Can't tell yet" calls whose review date has come: back at the top of her inbox.
   const due = d.decisions.filter((x) => x.open && x.holderCall?.role === "unsure" && x.holderCall.review !== null && x.holderCall.review <= d.now);
   return (
@@ -50,11 +54,12 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
       <Stagger className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="case-list">
         {cases.map((c, i) => {
           const h = held(c);
-          const withMoney = c.accounts.filter((a) => (m.accounts.get(a)?.traced ?? 0) > 0);
+          const withMoney = c.holding;
           const pending = c.accounts.filter((a) => d.pendingByAccount.has(a)).length;
           const started = d.trails.has(c.id);
           const linked = [...new Set(c.rigs.flatMap((r) => (m.casesOfRig.get(r) ?? []).filter((x) => x !== c.id)))];
-          const soon = c.minutesToCashOut <= 60;
+          const live = d.now - c.lastReportAt < LIVE_MS;
+          const soon = live && c.minutesToCashOut <= 60;
           return (
             <Link key={c.id} href={`/case/${c.id}`} className={`card group block p-4 transition-shadow hover:shadow-md ${i === 0 && key === "leaving" ? "ring-2 ring-[var(--warn)]" : ""}`} data-testid="case-row" data-case={c.id}>
               <span className="flex items-center justify-between gap-2">
@@ -62,8 +67,8 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
                 <ChevronRight size={16} className="shrink-0 text-[var(--muted)] transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden />
               </span>
               <span className="mt-3 block text-[12px] muted">Money still here</span>
-              <span className="money block text-[26px] leading-tight text-[var(--accent-ink)]" data-testid="case-here">{inr(c.catchable)}</span>
-              <span className={`mt-2 inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-medium ${soon ? "bg-[var(--warn-tint)] text-[var(--warn-ink,#8a5a00)]" : "bg-[var(--surface-2,#f7f8fa)]"}`} data-testid="case-leaves">Accounts pass money on in ~{c.minutesToCashOut} min</span>
+              <span className="money block text-[26px] leading-tight text-[var(--accent-ink)]" data-testid="case-here">{inr(c.here)}</span>
+              <span className={`mt-2 inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-medium ${soon ? "bg-[var(--warn-tint)] text-[var(--warn-ink,#8a5a00)]" : "bg-[var(--surface-2,#f7f8fa)]"}`} data-testid="case-leaves">{live ? `Accounts pass money on in ~${c.minutesToCashOut} min` : c.lastMoveAt ? `Money last moved ${ago(c.lastMoveAt, d.now)}` : `Accounts usually pass money on in ~${c.minutesToCashOut} min`}</span>
               <span className="mt-3 block text-[13px] muted">{count(c.complaints.length, "victims")} · last ticket {ago(c.lastReportAt, d.now)}</span>
               <span className="mt-2 flex flex-wrap gap-1.5">
                 {started ? <span className="chip">{h.length} of {withMoney.length} held</span> : <span className="chip chip-grey">Not started</span>}

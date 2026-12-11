@@ -1079,3 +1079,14 @@ test("hold look-up locks after 5 wrong tries", async ({ browser }) => {
   await holder.getByTestId("lookup").click();
   await expect(holder.getByTestId("lookup-result")).toContainText("Too many wrong tries");
 });
+
+test("one truth: the inbox, the case header and the trace box show the same money for a case", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const p = await as(browser, "priya");
+  const id = "CASE-005";
+  await startTrace(p, id);
+  const header = (await p.getByTestId("still-here").getByTestId("how").innerText()).trim();
+  await expect(p.getByTestId("trace-here")).toHaveText(header);
+  await p.goto("/inbox");
+  await expect(p.locator(`[data-testid=case-row][data-case=${id}] [data-testid=case-here]`)).toHaveText(header);
+});

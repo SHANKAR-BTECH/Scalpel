@@ -9,6 +9,8 @@ export interface MuleRow {
   id: string; name: string; caseId: string; scamType: string; layer: number; score: number; reasons: string[];
   traced: number; received: number; balance: number; type: string; city: string; phone: string | null; signs: string[]; devices: string[];
   status: "held" | "pending" | null; ins: Link[]; outs: Link[];
+  /** The officer's signed call on this account, if any, and the hold it puts on the case page. */
+  call?: { label: string; hold: number } | null;
 }
 
 const SORTS = { money: "Most victims' money here", score: "Highest score", passed: "Most money passed through", layer: "Closest to the victims" } as const;
@@ -52,6 +54,7 @@ export function MuleBoard({ rows }: { rows: MuleRow[] }) {
                     <div className="text-right">
                       <p className="money text-[16px] text-[var(--accent)]">{inr(r.traced)}</p>
                       <p className="text-[11.5px] muted">victims&apos; money here</p>
+                      {r.call && <p className="text-[11.5px]" data-testid="mule-call">Priya&apos;s call: hold {inr(r.call.hold)}</p>}
                     </div>
                   </div>
                   <div className="mt-2 flex items-center gap-2">
@@ -89,6 +92,7 @@ export function MuleBoard({ rows }: { rows: MuleRow[] }) {
               <div className="panel p-3"><dt className="text-[12px] muted">Victims&apos; money here</dt><dd className="money text-[18px] text-[var(--accent)]"><CountUp value={cur.traced} format="inrShort" ms={800} /></dd></div>
               <div className="panel p-3"><dt className="text-[12px] muted">Balance today</dt><dd className="money text-[18px]"><CountUp value={cur.balance} format="inrShort" ms={800} /></dd></div>
             </dl>
+            {cur.call && <p className="mt-2 text-[13px]" data-testid="mule-call-detail">Signed on the case: <b>{cur.call.label}</b>, hold <b className="money">{inr(cur.call.hold)}</b>{cur.call.hold !== cur.traced ? <span className="muted"> ({inr(cur.traced)} fair share{cur.call.hold > cur.traced ? ` + ${inr(cur.call.hold - cur.traced)} because her own money is counted as spent first` : ""})</span> : null}.</p>}
             <p className="mt-4 text-[13px] font-semibold">Where the money came from and where it went next</p>
             <MiniNet r={cur} />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
