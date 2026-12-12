@@ -232,42 +232,14 @@ a.board-row { color: inherit; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 
 /* Landing composition and network stages */
-.landing { max-width: 1512px; margin: auto; }
-.hero { display: grid; gap: 2vw; align-items: center; grid-template-columns: 47fr 53fr; padding: clamp(22px, 3.5vw, 64px) 0; }
-.hero .display { font-size: clamp(36px, 4.25vw, 68px); letter-spacing: -.052em; line-height: 1.03; }
-.hero .display span { color: #787b80; }
-.hero .label { display: flex; align-items: center; gap: 10px; color: #383b42; }
-.hero .label::before { content: ""; width: 28px; height: 4px; background: var(--hi); }
-.hero-actions { display: grid; grid-template-columns: repeat(2, max-content); gap: 10px; margin-top: 26px; max-width: 560px; }
-.hero-actions .btn { min-height: 43px; padding-inline: 18px; border-radius: 6px; }
 .btn { transition: translate .24s var(--ease), transform .14s var(--ease), background .2s, color .2s, box-shadow .2s; }
 .btn-primary, .btn-phone { box-shadow: inset 0 -2px 0 #0001, 0 4px 10px -6px #7b650058; }
 .orbit, .network-space {
   position: relative; isolation: isolate;
   background: radial-gradient(circle, #d6d9de 0.8px, transparent 1px) center / 19px 19px;
 }
-.orbit { min-width: 0; padding-bottom: 32px; border-radius: 20px; }
-.orbit::before { position: absolute; content: ""; inset: 0; background: radial-gradient(ellipse, transparent 45%, white 75%); }
-.hero-stage { position: relative; aspect-ratio: 730 / 390; }
-.hero-stage canvas { filter: drop-shadow(3px 13px 7px #18222d24); }
-.hero-still, .scene-layer { position: absolute; inset: 0; }
-.hero-still { background: url(/network-still.png) center / contain no-repeat; }
-.orbit-labels, .network-labels {
-  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; text-align: center;
-  text-transform: uppercase; font: 500 11px var(--font-mono); letter-spacing: .1em; color: #555961;
-}
-.orbit-labels { position: relative; }
-.bank-summary { border-radius: 14px; padding: clamp(18px, 2vw, 32px); box-shadow: 0 3px 5px #20283905, 0 20px 52px -26px #20283932; }
-.bank-summary > div { display: grid; grid-template-columns: 2fr 1fr; column-gap: 22px; }
-.bank-summary h2, .bank-summary > div > p { grid-column: 1 / -1; }
-.summary-grid, .held-grid { display: grid; gap: 14px; margin-top: 24px; }
-.summary-grid { grid-template-columns: repeat(4, 1fr); }
-.held-grid { grid-template-columns: 1fr 1fr; }
-.held-grid > p { margin-top: -6px; }
-.bank-summary .money { font-size: clamp(20px, 2vw, 32px); }
-.bank-summary .label { display: block; min-height: 34px; }
-@media (min-width: 1051px) and (max-width: 1200px) { .hero-actions .btn { padding-inline: 10px; font-size: 11px; } }
-.summary-grid > div:not(:first-child), .held-grid > div { border-left: 1px solid var(--line); padding-left: 16px; }
+.scene-layer { position:absolute; inset:0 }
+.network-labels { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; text-align:center; font:500 11px var(--font-mono) }
 .trace-stage { position: relative; overflow: auto; margin-top: 12px; }
 .trace-stage > .scene-layer { position: relative; }
 .trace-stage .network { isolation: isolate; }
@@ -287,21 +259,6 @@ a.board-row { color: inherit; }
 .network-node[data-cut="true"] { color: #737373; text-decoration: line-through; }
 .network-node[aria-pressed="true"] { border-color: var(--hi); box-shadow: 0 0 0 2px var(--hi), 0 12px 20px #11182725; }
 .network-evidence { display: flex; align-items: center; justify-content: space-between; min-height: 46px; font-size: 14px; padding: 6px 0; }
-@media (max-width: 1050px) {
-  .hero, .bank-summary > div { grid-template-columns: 1fr; }
-  .hero .display { font-size: clamp(31px, 7.65vw, 62px); }
-  .orbit { width: min(100%, 680px); margin: auto; }
-  .held-grid { border-top: 1px solid var(--line); padding-top: 16px; }
-  .held-grid > div:first-child { border-left: 0; padding-left: 0; }
-}
-@media (max-width: 680px) {
-  .summary-grid { grid-template-columns: repeat(2, 1fr); }
-  .summary-grid > div:nth-child(odd) { border-left: 0; padding-left: 0; }
-  .hero-actions { display: grid; grid-template-columns: 1fr 1fr; }
-  .hero-actions .btn { font-size: 11px; padding: 8px; text-align: center; }
-  .orbit-labels { font-size: 9px; }
-  .hero-stage canvas { filter: drop-shadow(1px 5px 3px #18222d24); }
-}
 @keyframes attention { 50% { box-shadow: 0 0 0 4px rgb(238 171 25 / 14%); } }
 @keyframes scroll-depth { from { opacity: .45; transform: perspective(1300px) translateY(18px) rotateX(-4deg); } to { opacity: 1; transform: none; } }
 @keyframes parallax { to { translate: 0 36px; } }

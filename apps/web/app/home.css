@@ -1,0 +1,75 @@
+.landing { max-width:1560px; margin:auto }
+.hero { display:grid; grid-template-columns:1.19fr 1fr; gap:3vw; align-items:center }
+.hero-data { min-width:0 }
+.hero .display { font-size:clamp(44px,4.65vw,80px); letter-spacing:-.04em; line-height:1.04; text-wrap:initial }
+.display > span { display:block }
+.display > span:nth-child(even) { color:#696d73 }
+.display span span { animation:sharpen .48s var(--ease) backwards }
+@keyframes sharpen { from { opacity:0; filter:blur(6px) } }
+.display + p { animation:appear .6s .6s var(--ease) backwards }
+.hero-actions { display:grid; grid-template-columns:repeat(2,max-content); gap:12px; margin-top:var(--space-4) }
+.hero-actions .btn { min-height:46px; transition:border-color .32s,box-shadow .32s,translate .24s var(--ease),transform .14s }
+.hero-actions .btn-primary { box-shadow:0 6px 22px #ffd61561 }
+.hero-actions .btn-ghost:hover { color:var(--ink); background:white; border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink) }
+.hero-stage { position:relative; aspect-ratio:640/360; background:radial-gradient(ellipse,#ffe14d4a,transparent 70%) }
+.hero-stage canvas { filter:drop-shadow(0 10px 7px #392f1024) }
+.hero-still { position:absolute; inset:0 }
+.hero-still::before,.hero-still::after { content:""; position:absolute; inset:14.4% 15.3%; border-radius:50%; border:2px solid #abb1be }
+.hero-still::after { inset:29% 38%; background:radial-gradient(circle at 32% 22%,#fffdf0,#ffe14d 27%,#ffc600 66%,#d49b02); box-shadow:0 14px 26px #835f0029; border:none }
+.waypoint { display:block; border-radius:99px; padding:6px 12px; background:white; box-shadow:var(--e2); white-space:nowrap; font-size:clamp(10px,.9vw,14px); font-weight:560; transition:translate .3s var(--spring),box-shadow .22s }
+.hero-still .waypoint { position:absolute; translate:-50% -50% }
+button.waypoint:is(:hover,:focus-visible) { translate:0 -5px; box-shadow:0 0 0 2px var(--hi),0 4px 20px #ffdf5080 }
+.waypoint span { position:absolute; visibility:hidden; top:115%; left:50%; translate:-50%; color:white; background:var(--ink); padding:6px 10px; font-size:11px; border-radius:8px }
+.waypoint[data-bottom=true] span { top:auto; bottom:115% }
+.waypoint:is(:hover,:focus-visible) span { visibility:visible }
+.bank-summary.card { position:relative; isolation:isolate; overflow:hidden; padding:var(--space-3); border:1px solid transparent; background:linear-gradient(120deg,#ffffffec,#ffffffcc) padding-box,linear-gradient(130deg,#ffe14d,#fff,#c8ccd4) border-box; box-shadow:var(--e4) }
+.bank-summary::before { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(115deg,transparent 35%,#ffea881f,transparent 65%); animation:sweep 8s infinite }
+@keyframes sweep { 0%,70% { translate:-100% } 100% { translate:100% } }
+.summary-grid,.held-grid { display:grid; gap:12px; margin-top:16px }
+.summary-grid { grid-template-columns:repeat(4,1fr) }
+.held-grid { grid-template-columns:1fr 1.15fr; padding-top:16px; border-top:1px solid var(--line) }
+.ratio { float:left; width:44px; aspect-ratio:1; mask:radial-gradient(circle,transparent 47%,black 49%); border-radius:100%; margin:6px 12px 0 0 }
+.bank-summary .money { font-size:clamp(19px,1.65vw,28px) }
+.bank-summary .label { display:block; font-size:11px; min-height:34px }
+.timeline { padding-block:var(--space-4) }
+.timeline h2 { font-size:30px; margin-bottom:32px }
+.steps::before { background:linear-gradient(90deg,#e5ba09,#ffde34); height:2px; transform-origin:left }
+.steps::after { content:""; position:absolute; top:2px; width:8px; height:8px; background:var(--ink); border-radius:50%; animation:travel 9s infinite linear }
+@keyframes travel { to { left:99% } from { left:0 } }
+.step { padding:24px; background:white; box-shadow:var(--e2); border-radius:var(--r3) }
+.step::before { border-radius:50%; box-shadow:0 0 0 5px #ffed9290 }
+.step h3 { font-size:21px }
+.art { display:grid; place-items:center; width:66px; height:52px; margin-bottom:22px; background:linear-gradient(140deg,#fff6be,var(--hi)); box-shadow:0 4px #d5ad16,var(--e3); border-radius:12px; transform:perspective(170px) rotateX(23deg) rotateZ(-9deg) }
+@keyframes draw { from { transform:scaleX(0) } }
+@keyframes pop { from { scale:.1 } 75% { scale:1.4 } }
+@keyframes appear { from { opacity:0; translate:0 12px } }
+@supports (animation-timeline:view()) {
+ .steps { view-timeline:--steps }
+ .steps::before,.step,.step::before { animation:draw linear both; animation-timeline:--steps; animation-range:entry 0% entry 64% }
+ .step { animation-name:appear; animation-range:entry 0% entry 30% }
+ .step:nth-child(2) { animation-range:entry 16% entry 44% }
+ .step:nth-child(3) { animation-range:entry 32% entry 60% }
+ .step::before { animation-name:pop; animation-range:entry 0% entry 18% }
+ .step:nth-child(2)::before { animation-range:entry 18% entry 34% }
+ .step:nth-child(3)::before { animation-range:entry 36% entry 54% }
+}
+@media(max-width:1160px) {
+ .hero { grid-template-columns:1fr 1fr }
+ .hero-actions .btn { padding-inline:10px; font-size:13px }
+ .summary-grid { grid-template-columns:repeat(2,1fr) }
+ .summary-grid .label { min-height:0 }
+ .ratio { width:30px; margin-right:6px }
+}
+@media(max-width:930px) {
+ .hero { grid-template-columns:1fr; max-width:680px; margin:auto }
+ .hero .display { font-size:clamp(30px,8.35vw,56px) }
+ .hero-actions { grid-template-columns:1fr 1fr }
+ .bank-summary.card { padding:16px }
+}
+@media(max-width:767px) {
+ .steps { grid-template-columns:1fr; border-left:2px solid var(--hi); padding:0 0 0 18px }
+ .steps::before,.steps::after { display:none }
+ .step::before { left:-24px; top:24px }
+ .waypoint { font-size:clamp(8px,2.6vw,12px); padding:4px 6px }
+ .ratio { float:right; width:22px; margin:0 }
+}
