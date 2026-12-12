@@ -43,7 +43,7 @@ export function Depth() {
         });
       }
       const el = target?.closest<HTMLElement>(".card:not([data-flat]), .lift");
-      const stationary = el?.closest("[data-flat], form, .card:has(button, input, select, textarea), .lift:has(button, input, select, textarea)");
+      const stationary = el?.closest("[data-flat], form, .card:has(button, form, input, select, textarea, a, summary), .lift:has(button, form, input, select, textarea)");
       if (on && (on !== el || stationary)) { settle(on); on = null; }
       if (!el || stationary || button) return;
       on = el;

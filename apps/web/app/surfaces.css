@@ -6,6 +6,14 @@
  content:""; display:block; margin-bottom:12px; width:42px; height:36px;
  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 42 36'%3E%3Ccircle cx='25' cy='15' r='15' fill='%23fff3aa'/%3E%3Cpath d='M3 26V7h13l5 5h15v14H3Zm0 0 5-10h32l-4 10' stroke='%2315171c' fill='white' stroke-linejoin='round' stroke-width='1.6'/%3E%3C/svg%3E") center/contain no-repeat;
 }
+@media(max-width:767px) {
+ [data-testid=bell-list].glass { position:fixed; right:16px; top:48px }
+ body::before { display:none }
+}
+::view-transition-old(page),::view-transition-new(page) { animation-duration:200ms }
+@media(prefers-reduced-motion:reduce),(max-width:767px) {
+ ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*) { animation:none!important }
+}
 .timer { display:inline-block; font-variant-numeric:tabular-nums }
 @keyframes slide-in { from { translate:0 12px; opacity:0 } }
 @keyframes shake { 30% { translate:-3px } 70% { translate:3px } }
@@ -38,6 +46,6 @@ footer a:hover { color:var(--ink); text-decoration-color:#be9300 }
 @keyframes mark { 15%,100% { transform:skew(-18deg) rotateY(360deg) } }
 @media (prefers-reduced-motion:no-preference) and (min-width:768px) {
  html { scroll-behavior:smooth }
- a.board-row:hover,.queue-item:hover:not(:has(button,input,form,a,select,textarea)) { translate:0 -2px; box-shadow:var(--e3); position:relative; z-index:1 }
- .board-row,.queue-item { transition:translate .28s var(--spring),box-shadow .3s,background .2s }
+ [data-testid=case-row].card:hover,a.board-row:hover,.queue-item:hover:not(:has(button,input,form,a,select,textarea)) { translate:0 -2px; box-shadow:var(--e3); position:relative; z-index:1 }
+ [data-testid=case-row].card,.board-row,.queue-item { transition:transform .3s var(--ease),translate .28s var(--spring),box-shadow .3s,background .2s }
 }

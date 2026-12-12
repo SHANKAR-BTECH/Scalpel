@@ -176,7 +176,7 @@ export default function TraceScene(props: TraceProps & CanvasProps) {
     </motion.div>}</AnimatePresence>
     <div className="network-evidence">
       <span>{active ? <><strong>{active.label}</strong> · {active.sub}{active.cut && " · Ruled out"}</> : "Hover for evidence or select a node to focus."}</span>
-      {target && <button className="btn btn-sm" onClick={() => setTarget(null)}>Reset view</button>}
+      {bank && target && <button className="btn btn-sm" onClick={() => setTarget(null)}>Reset view</button>}
     </div>
   </div>;
 }

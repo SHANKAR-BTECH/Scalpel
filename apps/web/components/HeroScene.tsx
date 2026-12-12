@@ -1,7 +1,7 @@
 import { Html } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRef, useState } from "react";
-import { CatmullRomCurve3, MathUtils, Vector3, type Group, type Mesh } from "three";
+import { CatmullRomCurve3, MathUtils, Vector3, type Group, type MeshBasicMaterial } from "three";
 import { SceneCanvas, type CanvasProps } from "./SceneCanvas";
 import { steps, position } from "./orbitSteps";
 
@@ -10,7 +10,8 @@ const track = new CatmullRomCurve3(steps.map((_, i) => new Vector3(...position(i
 function Diagram() {
   const rig = useRef<Group>(null);
   const core = useRef<Group>(null);
-  const money = useRef<Mesh>(null);
+  const money = useRef<Group>(null);
+  const tint = useRef<MeshBasicMaterial>(null);
   const [over, setOver] = useState<number>();
   const scale = useThree(s => s.size.width / 640);
   useFrame(({ camera, clock, pointer }, dt) => {
@@ -22,15 +23,12 @@ function Diagram() {
     core.current!.rotation.y = t * .36;
     const progress = t % 12 / 12;
     track.getPoint(progress, money.current!.position);
-    const material = money.current!.material;
-    if ("color" in material) (material.color as import("three").Color).set(progress < .75 ? "#ca312a" : "#148050");
-    const zoom = 1 - .12 * Math.exp(-4 * t);
-    if (t < 3) { camera.zoom = zoom; camera.updateProjectionMatrix(); }
+    tint.current!.color.set(progress < .75 ? "#ca312a" : "#148050");
   });
 
   return <group ref={rig} scale={scale}>
     <mesh><tubeGeometry args={[track, 128, 1.7, 6, true]} /><meshStandardMaterial color="#a1a8af" /></mesh>
-    <mesh ref={money}><sphereGeometry args={[6, 16, 12]} /><meshBasicMaterial /></mesh>
+    <group ref={money}><mesh><sphereGeometry args={[6, 16, 12]} /><meshBasicMaterial ref={tint} /></mesh></group>
     <group ref={core} rotation={[.36, 0, -.5]}>
       <mesh><sphereGeometry args={[76, 64, 40]} /><meshPhysicalMaterial color="#ffd000" roughness={.29} metalness={.18} clearcoat={1} /></mesh>
       {[-.19, 0, .19].map(angle => <mesh key={angle} rotation={[Math.PI / 2 + angle, 0, 0]}>
@@ -40,7 +38,7 @@ function Diagram() {
     {steps.map(([name, detail], i) => <group key={name} position={position(i)}>
       <mesh><sphereGeometry args={[12, 16, 12]} /><meshStandardMaterial color="#ffe14d" /></mesh>
       <Html center zIndexRange={over === i ? [6, 5] : [3, 1]}>
-        <button type="button" className="waypoint" data-bottom={i > 2 && i < 6}
+        <button type="button" className="waypoint" data-bottom={i > 2 && i < 6} data-side={i > 4 ? "left" : i > 0 && i < 4 ? "right" : undefined}
           onPointerEnter={() => setOver(i)} onPointerLeave={() => setOver(undefined)}
           onFocus={() => setOver(i)} onBlur={() => setOver(undefined)}>
           {name}<span>{detail}</span>

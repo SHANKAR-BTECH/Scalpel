@@ -37,25 +37,25 @@ export default async function Home() {
           </div>
         </div>
         <div className="hero-data">
-        <Orbit />
-      <section className="bank-summary card">
-        <div>
-          <h2>Right now at Bharat Demo Bank</h2>
-          <dl className="summary-grid">
-            <div><dt className="label">Fraud complaints</dt><dd className="money text-[30px]"><CountUp delay={0} value={h.complaints} /></dd></div>
-            <div><dt className="label">Linked into cases</dt><dd className="money text-[30px]"><CountUp delay={80} value={h.cases} /></dd></div>
-            <div><dt className="label">Victims reported</dt><dd className="money text-[30px]"><CountUp delay={160} value={reported} format="inrShort" /></dd></div>
-            <div><dt className="label">Victims&apos; money here</dt><dd className="money text-[30px]"><CountUp delay={240} value={catchable} format="inrShort" /></dd></div>
-          </dl>
-          <div className="held-grid" data-testid="live-headline">
-            <div><span className="ratio" aria-hidden style={{background: held + spared ? `conic-gradient(var(--ink) ${100 * held / (held + spared)}%,var(--good) 0)` : "var(--line)"}} /><p className="label">Victims&apos; money held</p><p className="money text-[22px]" data-testid="live-held"><CountUp delay={320} value={held} format="inr" /></p></div>
-            <div><p className="label" title="Money the police asked to freeze that the trace does not link to a victim">Not frozen: no victim link traced</p><p className="money text-[22px] text-[var(--good)]" data-testid="live-spared"><CountUp delay={400} value={spared} format="inr" /><ArrowUpRight size={16} aria-hidden className="inline" /></p></div>
-            <p className="col-span-2 text-[12.5px] muted">{placed.length === 0 ? "No hold placed yet." : `On the ${placed.length} ${placed.length === 1 ? "hold" : "holds"} placed so far, compared with freezing exactly what the police asked.`}</p>
-          </div>
-          <p className="mt-3 border-t border-[var(--line)] pt-3 text-[13.5px]">One SIM box with {rig.sims.length} SIMs made the calls behind {m.casesOfRig.get(rig.id)?.length ?? 0} separate cases.</p>
+          <Orbit />
+          <section className="bank-summary card">
+            <div>
+              <h2>Right now at Bharat Demo Bank</h2>
+              <dl className="summary-grid">
+                <div><dt className="label">Fraud complaints</dt><dd className="money text-[30px]"><CountUp delay={0} value={h.complaints} /></dd></div>
+                <div><dt className="label">Linked into cases</dt><dd className="money text-[30px]"><CountUp delay={80} value={h.cases} /></dd></div>
+                <div><dt className="label">Victims reported</dt><dd className="money text-[30px]"><CountUp delay={160} value={reported} format="inrShort" /></dd></div>
+                <div><dt className="label">Victims&apos; money here</dt><dd className="money text-[30px]"><CountUp delay={240} value={catchable} format="inrShort" /></dd></div>
+              </dl>
+              <div className="held-grid" data-testid="live-headline">
+                <div><span className="ratio" aria-hidden style={{background: held + spared ? `conic-gradient(var(--ink) ${100 * held / (held + spared)}%,var(--good) 0)` : "var(--line)"}} /><p className="label">Victims&apos; money held</p><p className="money text-[22px]" data-testid="live-held"><CountUp delay={320} value={held} format="inr" /></p></div>
+                <div><p className="label" title="Money the police asked to freeze that the trace does not link to a victim">Not frozen: no victim link traced</p><p className="money text-[22px] text-[var(--good)]" data-testid="live-spared"><CountUp delay={400} value={spared} format="inr" /><ArrowUpRight size={16} aria-hidden className="inline" /></p></div>
+                <p className="col-span-2 text-[12.5px] muted">{placed.length === 0 ? "No hold placed yet." : `On the ${placed.length} ${placed.length === 1 ? "hold" : "holds"} placed so far, compared with freezing exactly what the police asked.`}</p>
+              </div>
+              <p className="mt-3 border-t border-[var(--line)] pt-3 text-[13.5px]">One SIM box with {rig.sims.length} SIMs made the calls behind {m.casesOfRig.get(rig.id)?.length ?? 0} separate cases.</p>
+            </div>
+          </section>
         </div>
-      </section>
-      </div>
       </section>
       <section className="mt-10 timeline">
         <h2>How a case moves</h2>
