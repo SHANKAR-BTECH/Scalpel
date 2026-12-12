@@ -12,6 +12,7 @@ import { CaseWork, type DoneItem, type PhoneHelp, type LiveStats, type CutView }
 import { IntakeStep } from "@/components/IntakeStep";
 import { EvidenceStep, LookupRef } from "@/components/EvidenceStep";
 import { How } from "@/components/How";
+import { BankHandoff } from "@/components/TelcoHandoff";
 import { intakeChecks, endName, ruledOutMoney, evidencePacket } from "@/lib/server/live";
 import { caseMoney, fairTrace, HOLDABLE } from "@/lib/server/money";
 import { draftPlan, liveOf } from "@/lib/server/coworker";
@@ -119,6 +120,12 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
         </dl>
       </div>
 
+      {(() => {
+        const hs = d.handoffs.filter((h) => h.links.some((l) => l.caseId === c.id));
+        if (!hs.length) return null;
+        return <div className="mt-5"><BankHandoff now={d.now} canAnswer={u.role === "officer"} items={hs.map((h) => ({ hid: h.hid, caseId: c.id, alert: h.alert, action: ACTION_LABEL[h.action], at: h.at, due: h.due,
+          links: h.links.filter((l) => l.caseId === c.id), reply: h.replies[c.id] ? { reply: h.replies[c.id]!.reply, by: userById(h.replies[c.id]!.by)?.name ?? h.replies[c.id]!.by, at: h.replies[c.id]!.at } : null }))} /></div>;
+      })()}
       <div className="mt-5"><EvidenceStep caseId={c.id} packet={evidencePacket(c.id)} canDecide={u.role === "officer"} open={false}
         asks={(d.policeAsks.get(c.id) ?? []).map((x) => ({ what: x.what, to: x.to, by: userById(x.by)?.name ?? x.by, ago: ago(x.at, d.now) }))} /></div>
       <div className="mt-5"><IntakeStep caseId={c.id} summary={summary} checks={checks} canDecide={u.role === "officer"} payments={c.complaints.length} total={paid}

@@ -1,0 +1,65 @@
+/**
+ * The trace at the top of an alert: device, SIMs, the people they called, what each paid and where that money is now
+ * at the bank. Telco-A's AI draws it; Imran keeps or rules out each link in his own words, and the counts and the
+ * AI's note are worked out again from what he kept. Money figures come from the bank's one money rule (money.ts).
+ */
+import { traceLinks, ACTION_LABEL, type Alert, type TraceLinkBase } from "./telco";
+import { fairTrace } from "./money";
+import type { Desk, LinkReview } from "./desk";
+
+export interface TraceLink extends TraceLinkBase {
+  /** Victim's money from this payment still at the bank (fair share), when the payment is on a bank case. */
+  stillHere: number | null;
+  review: LinkReview | null; opened: boolean;
+}
+export interface AlertTrace {
+  links: TraceLink[];
+  all: { people: number; calls: number; paid: number; paidLinks: number; here: number };
+  kept: { people: number; calls: number; paid: number; paidLinks: number; here: number };
+  ruledOut: number; reviewed: number;
+  /** The AI's note, worked out again from the links he kept. */
+  aiNote: string;
+}
+
+type DeskLike = Pick<Desk, "trails" | "intakes" | "linkReviews" | "linkOpened">;
+
+/** Victims' money still at the bank, per victim, read once per case. */
+export function hereByVictim(d: Pick<Desk, "trails" | "intakes">, links: TraceLinkBase[]): Map<string, number> {
+  const out = new Map<string, number>();
+  const cases = new Set(links.map((l) => l.caseId).filter(Boolean) as string[]);
+  for (const cid of cases) {
+    const lv = fairTrace(d, cid);
+    if (!lv) continue;
+    for (const l of links) if (l.caseId === cid && l.victim && !out.has(l.victim))
+      out.set(l.victim, Object.values(lv.tr.accounts).reduce((s, t) => s + (t?.taint?.[l.victim!] ?? 0), 0));
+  }
+  return out;
+}
+
+export function alertTrace(d: DeskLike, a: Alert): AlertTrace {
+  const base = traceLinks(a);
+  const here = hereByVictim(d, base);
+  const reviews = d.linkReviews.get(a.id);
+  const opened = d.linkOpened.get(a.id);
+  const links: TraceLink[] = base.map((l) => ({ ...l, stillHere: l.victim && l.paid ? Math.min(here.get(l.victim) ?? 0, l.paid) : null, review: reviews?.get(l.key) ?? null, opened: Boolean(opened?.has(l.key)) }));
+  const sum = (xs: TraceLink[]) => ({ people: xs.length, calls: xs.reduce((t, x) => t + x.calls, 0), paid: xs.reduce((t, x) => t + (x.paid ?? 0), 0), paidLinks: xs.filter((x) => x.paid).length, here: xs.reduce((t, x) => t + (x.stillHere ?? 0), 0) });
+  const keptLinks = links.filter((l) => l.review?.verdict !== "ruled-out");
+  const all = sum(links), kept = sum(keptLinks);
+  const ruledOut = links.length - keptLinks.length;
+  const verb = ACTION_LABEL[a.ai.suggest];
+  const aiNote = all.paidLinks === 0
+    ? `No call on this line led to a payment on a bank case. The AI's suggestion rests on the network signals: ${verb}.`
+    : kept.paidLinks === 0
+      ? `Every paid link is ruled out, so nothing left on this trace shows money lost. The AI no longer backs a cut on the money: its suggestion (${verb}) now rests on the network signals alone.`
+      : ruledOut
+        ? `With ${ruledOut} link${ruledOut === 1 ? "" : "s"} ruled out, ${kept.paidLinks} paid link${kept.paidLinks === 1 ? "" : "s"} remain. The AI still suggests: ${verb}.`
+        : `${all.paidLinks} of ${all.people} people paid after a call. The AI suggests: ${verb}.`;
+  return { links, all, kept, ruledOut, reviewed: links.filter((l) => l.review).length, aiNote };
+}
+
+/** Money the bank can still hold for the people this alert's line called (the queue sorts on it). */
+export function alertHere(d: Pick<Desk, "trails" | "intakes">, a: Alert): number {
+  const base = traceLinks(a).filter((l) => l.paid && l.victim);
+  const here = hereByVictim(d, base);
+  return base.reduce((t, l) => t + Math.min(here.get(l.victim!) ?? 0, l.paid!), 0);
+}

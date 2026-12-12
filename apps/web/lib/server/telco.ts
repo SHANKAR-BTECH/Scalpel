@@ -43,7 +43,7 @@ export const TREASONS = [
 
 export interface Gauge { label: string; text: string; level: number; bad: boolean }
 export interface TraceSim { msisdn: string; kycName: string; activatedAt: number; calls: number }
-export interface TraceCall { id: string; at: number; to: string; toName: string | null; shown: string; shownKind: "own" | "spoofed" | "protected"; seconds: number; sim: string; scam: boolean; caseId: string | null; paidAt: number | null; paid: number | null }
+export interface TraceCall { id: string; at: number; to: string; toName: string | null; victim: string | null; shown: string; shownKind: "own" | "spoofed" | "protected"; seconds: number; sim: string; scam: boolean; caseId: string | null; paidAt: number | null; paid: number | null }
 export interface Linked { msisdn: string; account: string; name: string; caseId: string | null }
 export interface Alert {
   id: string; kind: "IMEI" | "MSISDN"; value: string; title: string; sub: string; rule: string; tone: "fraud" | "lookalike";
@@ -63,7 +63,9 @@ const g = (label: string, text: string, level: number, bad: boolean): Gauge => (
 
 /** Telco-A's AI on one alert: what it suggests, its scorecard (0.25 plus 0.75 times the weights that fired, at most 0.97),
  *  and every counter that added weight, biggest first. It is a fixed rule-based scorecard, not a trained model. */
-export interface TelcoAi { suggest: TAction; confidence: number; drivers: string[]; why: { clue: string; push: number }[] }
+export interface TelcoAi { suggest: TAction; confidence: number; drivers: string[]; why: { clue: string; push: number }[];
+  /** Smallest cut first: why the suggested step is the narrowest one that still stops every paid call, and what a wider one would also hit. */
+  smallest?: string }
 const card = (w: number) => Math.round(Math.min(0.97, 0.25 + w * 0.75) * 100) / 100;
 function scorecard(suggest: TAction, hits: [number, string][]): TelcoAi {
   const sorted = [...hits].sort((a, b) => b[0] - a[0]);
@@ -106,7 +108,7 @@ export function alerts(): Alert[] {
     const k = complaintOf(c.to);
     const t = k ? W.txns.find((x) => x.id === k.txnId) : undefined;
     return {
-      id: c.id, at: c.at, to: c.to, toName: victimByPhone.get(c.to)?.name ?? null, shown: c.shownCaller,
+      id: c.id, at: c.at, to: c.to, toName: victimByPhone.get(c.to)?.name ?? null, victim: victimByPhone.get(c.to)?.id ?? null, shown: c.shownCaller,
       shownKind: protectedNums.has(c.shownCaller) ? "protected" : spoofed.has(c.shownCaller) ? "spoofed" : "own",
       seconds: c.seconds, sim: c.realSim, scam: Boolean(k), caseId: k ? caseOfComplaint.get(k.id) ?? null : null, paidAt: t?.at ?? null, paid: t?.amount ?? null,
     };
@@ -139,7 +141,8 @@ export function alerts(): Alert[] {
     const spread = Math.max(1, Math.round((Math.max(...activations) - Math.min(...activations)) / DAY));
     const sc = score({ sims: r.sims.length, inRatio, cells: st.towers.length, distinctPerDay: perDay, avgSec: avg, reports: 0, swappedDays: null, forwarding: false, route: r.route });
     const cases = m.casesOfRig.get(r.id) ?? [];
-    const suggest: TAction = r.route ? "BLOCK_ROUTE" : "BAR_IMEI";
+    // Smallest cut first: barring the handset stops every call this box made; a route block would hit other lines too.
+    const suggest: TAction = "BAR_IMEI";
     const clash = r.route && r.genuineLinesOnRoute > 0
       ? `${r.genuineLinesOnRoute} genuine business lines also use ${r.route}. Blocking the route cuts them off too; barring the handset stops the box alone.`
       : null;
@@ -155,7 +158,8 @@ export function alerts(): Alert[] {
         g("SIMs activated within", `${spread} days, one retailer`, 1 - spread / 60, spread < 30),
         g("Data and SMS use", "none", 0.05, true),
       ],
-      ai: scorecard(suggest, sc), options: r.route ? ["BLOCK_ROUTE", "BAR_IMEI", "KEEP_LIVE"] : ["BAR_IMEI", "KEEP_LIVE"],
+      ai: { ...scorecard(suggest, sc), smallest: `Barring the handset stops all ${calls.length} calls: every one came from this one device, so a smaller cut misses no paid call.${r.route ? ` Blocking ${r.route} would also cut ${r.genuineLinesOnRoute} genuine business line${r.genuineLinesOnRoute === 1 ? "" : "s"}.` : ""}` },
+      options: r.route ? ["BAR_IMEI", "BLOCK_ROUTE", "KEEP_LIVE"] : ["BAR_IMEI", "KEEP_LIVE"],
       facts: [`${calls.length} of its calls reached ${victims} people who later reported fraud, ${avg >= 120 ? `${Math.round(avg / 60)} min` : `${avg} s`} on average`, `Linked to bank cases ${cases.join(", ") || "none"}`, r.route ? `Calls leave through ${r.route}` : "No gateway route"],
       clash, cases, sims: r.sims.map((s) => ({ msisdn: s.msisdn, kycName: s.kycName, activatedAt: s.activatedAt, calls: calls.filter((c) => c.realSim === s.msisdn).length })),
       calls: traceCalls(calls), linked: linkedFor(cases), reportable: true,
@@ -183,8 +187,9 @@ export function alerts(): Alert[] {
         g("Trunk rented", `${before} days before the calls`, 1 - before / 90, before < 60),
         g("Genuine lines on the same gateway", `${genuine}`, genuine / 5, false),
       ],
-      ai: scorecard("BLOCK_ROUTE", [[0.3, `${calls.length} calls carried someone else's caller ID`], [0.18, `almost no incoming calls (${pct(st.inRatio)})`], [0.15, `trunk rented ${before} days before the calls`]]),
-      options: ["BLOCK_ROUTE", "SUSPEND_TRUNK", "KEEP_LIVE"],
+      ai: { ...scorecard("SUSPEND_TRUNK", [[0.3, `${calls.length} calls carried someone else's caller ID`], [0.18, `almost no incoming calls (${pct(st.inRatio)})`], [0.15, `trunk rented ${before} days before the calls`]]),
+        smallest: `Suspending trunk ${GATEWAY.trunk} stops all ${calls.length} calls: every one went out on it, so a smaller cut misses no paid call.${genuine ? ` Blocking the whole gateway would also cut ${genuine} genuine business line${genuine === 1 ? "" : "s"}.` : ""}` },
+      options: ["SUSPEND_TRUNK", "BLOCK_ROUTE", "KEEP_LIVE"],
       facts: [
         `${calls.length} calls reached ${victims} people who later reported fraud`, `Linked to bank cases ${cases.join(", ") || "none"}`,
         "Since 22 Oct 2024, DoT's system blocks calls from abroad that show an Indian (+91) number. These calls started inside India, on a rented line, so that check never saw them.",
@@ -533,4 +538,32 @@ export function traceView(a: Alert): TraceView {
       "Police letter on file for this number",
     ],
   };
+}
+
+// ---- The links of the trace: one row per person the line called, the unit Imran keeps or rules out ----
+
+/** One person this alert's line called: which SIMs called them, what they paid after, and on which bank case. */
+export interface TraceLinkBase {
+  key: string; who: string; phone: string; sims: string[]; calls: number; firstAt: number | null; seconds: number;
+  shown: string[]; paid: number | null; paidAt: number | null; mins: number | null; caseId: string | null; victim: string | null;
+}
+export function traceLinks(a: Alert): TraceLinkBase[] {
+  if (a.calls.length) {
+    const by = new Map<string, TraceCall[]>();
+    for (const c of a.calls) by.set(c.to, [...(by.get(c.to) ?? []), c]);
+    return [...by.entries()].map(([to, cs]): TraceLinkBase => {
+      const p = cs.find((c) => c.paid !== null && c.paidAt !== null);
+      const before = p ? cs.filter((c) => c.at <= p.paidAt!).at(-1) ?? cs[0]! : null;
+      return {
+        key: `p:${to}`, who: cs[0]!.toName ?? to, phone: to, sims: [...new Set(cs.map((c) => c.sim))], calls: cs.length, firstAt: cs[0]!.at,
+        seconds: cs.reduce((t, c) => t + c.seconds, 0), shown: [...new Set(cs.filter((c) => c.shownKind !== "own").map((c) => c.shown))],
+        paid: p?.paid ?? null, paidAt: p?.paidAt ?? null, mins: p && before ? Math.max(1, Math.round((p.paidAt! - before.at - before.seconds * 1000) / 60_000)) : null,
+        caseId: cs.find((c) => c.caseId)?.caseId ?? null, victim: cs.find((c) => c.victim)?.victim ?? null,
+      };
+    }).sort((x, y) => (y.paid ?? 0) - (x.paid ?? 0) || (x.firstAt ?? 0) - (y.firstAt ?? 0));
+  }
+  // Alerts with no victims' calls: the people the line called, as the trace view draws them (no money on any link).
+  const v = traceView(a);
+  const sim = (id: string) => v.sims.find((s) => v.edges.some(([f, t]) => f === s.id && t === id))?.label;
+  return v.people.map((p): TraceLinkBase => ({ key: p.id, who: p.label, phone: p.sub, sims: [sim(p.id)].filter(Boolean) as string[], calls: 0, firstAt: null, seconds: 0, shown: [], paid: null, paidAt: null, mins: null, caseId: null, victim: null }));
 }

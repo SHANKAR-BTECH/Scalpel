@@ -7,17 +7,23 @@ import { model, W } from "@/lib/server/world";
 import { alerts, alertById, alertShown, ACTION_LABEL } from "@/lib/server/telco";
 import { returnItems, returnShown, outcomeLabel } from "@/lib/server/returns";
 import { checkTrace } from "@/lib/server/tracecheck";
-import { alertForTarget } from "@/lib/server/telco";
+import { alertForTarget, traceLinks } from "@/lib/server/telco";
+import { alertHere } from "@/lib/server/telcotrace";
+import { caseMoney } from "@/lib/server/money";
+import { ASK_CLOCK } from "@/lib/server/desk";
 import { ActForm } from "@/components/ActForm";
 import { simCheckAction, telcoActAction } from "@/app/actions";
-import { ago, count } from "@/lib/format";
+import { ago, count, inr } from "@/lib/format";
 import { userById } from "@/lib/users";
 
 export default async function Telco() {
   const me = await requireUser("telco");
   const d = await desk();
   const m = model();
-  const list = alerts().filter((a) => alertShown(a, d.telcoByAlert));
+  // Most money the bank can still hold first (open alerts), then the rest in their usual order.
+  const hereOf = new Map(alerts().map((a) => [a.id, alertHere(d, a)]));
+  const list = alerts().filter((a) => alertShown(a, d.telcoByAlert))
+    .map((a, i) => ({ a, i, k: d.telcoByAlert.has(a.id) ? -1 : hereOf.get(a.id) ?? 0 })).sort((x, y) => y.k - x.k || x.i - y.i).map((x) => x.a);
   const back = returnItems().filter((r) => returnShown(r, d.telcoByAlert));
   const backOpen = back.filter((r) => !d.returnByItem.has(r.id));
   const waiting = d.telcoPending.filter((x) => x.status === "pending");
@@ -39,7 +45,7 @@ export default async function Telco() {
           <h2>Waiting for your sign-off ({toSign.length})</h2>
           {toSign.length === 0 ? <p className="mt-2 text-[14px] muted">Nothing waiting. When Imran asks for your signature, it shows here.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
-              {toSign.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{ACTION_LABEL[x.action]} ({x.alert})</Link> <span className="muted">· asked by {who(x.by)} {ago(x.at, d.now)}</span></li>)}
+              {toSign.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{x.blind ? ACTION_LABEL[x.action] : `A call on ${alertById(x.alert)?.title ?? x.alert}: make your own call first`} ({x.alert})</Link> <span className="muted">· asked by {who(x.by)} {ago(x.at, d.now)}</span></li>)}
             </ul>
           )}
         </section>
@@ -78,7 +84,7 @@ export default async function Telco() {
           <section className="card mt-4 border-[var(--phone)] p-4" data-testid="to-sign">
             <h2>Waiting for your sign-off ({mine.length})</h2>
             <ul className="mt-2 space-y-1.5 text-[14px]">
-              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{ACTION_LABEL[x.action]} ({x.alert})</Link> <span className="muted">· asked by {userById(x.by)?.name ?? x.by}</span></li>)}
+              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{x.blind ? ACTION_LABEL[x.action] : `A call on ${alertById(x.alert)?.title ?? x.alert}: make your own call first`} ({x.alert})</Link> <span className="muted">· asked by {userById(x.by)?.name ?? x.by}</span></li>)}
             </ul>
           </section>
         );
@@ -108,7 +114,7 @@ export default async function Telco() {
                   </span>
                   <span className="text-[13px]" data-testid="trace-state">
                     {t ? <><span className="label block">Decided</span><span className="block">{ACTION_LABEL[t.action]}</span></>
-                      : waitingIds.has(a.id) ? <><span className="label block">Waiting for Ravi</span><span className="block">{ACTION_LABEL[waiting.find((x) => x.alert === a.id)!.action]}</span></>
+                      : waitingIds.has(a.id) ? (() => { const w = waiting.find((x) => x.alert === a.id)!; return <><span className="label block">Waiting for Ravi</span><span className="block">{w.by === me.id || w.blind ? ACTION_LABEL[w.action] : "Make your own call first"}</span></>; })()
                       : tr ? <><span className="label block">{tr.by && tr.by !== me.id ? `${userById(tr.by)?.name.split(" ")[0] ?? "Telco-A"}'s trace` : "Your trace"} · version {tr.version}</span><span className="block">{tr.pins.length} clue{tr.pins.length === 1 ? "" : "s"} pinned · {ready} action{ready === 1 ? "" : "s"} with evidence</span></>
                       : <><span className="label block">What the AI saw</span><span className="block line-clamp-2 muted">{a.facts[0] ?? a.rule}</span></>}
                   </span>
@@ -119,6 +125,10 @@ export default async function Telco() {
                       : tr ? <span className="chip chip-grey">In progress</span>
                       : <span className="chip chip-phone">New</span>}
                     {t && <span className="mt-1 block text-[12px] muted">{userById(t.by)?.name.split(" ")[0]} · {ago(t.at, d.now)}</span>}
+                    {!t && (hereOf.get(a.id) ?? 0) > 0 && (() => {
+                      const last = Math.max(0, ...[...new Set(traceLinks(a).map((l) => l.caseId).filter(Boolean) as string[])].map((c) => caseMoney(d, c)?.lastMoveAt ?? 0));
+                      return <span className="mt-1 block text-[12px]" data-testid="alert-here"><b>{inr(hereOf.get(a.id)!)}</b> the bank can still hold{last ? <span className="muted"> · money last moved {ago(last, d.now)}</span> : null}</span>;
+                    })()}
                   </span>
                   <ChevronRight size={16} className="hidden text-[var(--muted)] md:block" aria-hidden />
                 </Link>
@@ -158,7 +168,8 @@ export default async function Telco() {
             const t = phoneTarget(a.kind, a.value, d.now, d.checks);
             return (
               <li key={a.aid} className="card flex flex-wrap items-center justify-between gap-3 p-3">
-                <div className="text-[14px]"><p className="font-semibold">{t.label}</p><p className="muted text-[13px]">{userById(a.by)?.name}, Bharat Demo Bank · {a.caseId} · {ago(a.at, d.now)}</p></div>
+                <div className="text-[14px]"><p className="font-semibold">{t.label}</p><p className="muted text-[13px]">{userById(a.by)?.name}, Bharat Demo Bank · {a.caseId} · {ago(a.at, d.now)}</p>
+                  {(() => { const m = Math.round((a.at + ASK_CLOCK - d.now) / 60_000); return <span className={`chip mt-1 ${m < 0 ? "chip-bad" : "chip-grey"}`} data-testid="ask-clock">{m < 0 ? `Late: the 2-hour reply time ran out ${ago(a.at + ASK_CLOCK, d.now)}` : `Reply within ${m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`}`}</span>; })()}</div>
                 {(() => {
                   const al = alertForTarget(a.value);
                   // On an alert, the bank's request is decided there (checks, who gets hurt, Ravi's sign-off).

@@ -9,7 +9,10 @@ import { WatchLink, DraftPanel } from "@/components/Slice3Panels";
 import { dotDraft, REPORTED } from "@/lib/server/drafts";
 import { NumberTrace } from "@/components/NumberTrace";
 import { userById } from "@/lib/users";
-import { checkTrace, autoChecks } from "@/lib/server/tracecheck";
+import { checkTrace, autoChecks, aiDraftTrace, pinKey } from "@/lib/server/tracecheck";
+import { TelcoTrace } from "@/components/TelcoTrace";
+import { alertTrace } from "@/lib/server/telcotrace";
+import { TelcoHandoffStatus } from "@/components/TelcoHandoff";
 import { AlertDesk } from "@/components/AlertDesk";
 import { highImpact } from "@/lib/server/desk";
 import { when } from "@/lib/format";
@@ -62,6 +65,22 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
           tries={d.links.filter((x) => x.alert === a.id).map((x) => ({ ok: x.ok, why: x.why, at: x.at }))}
           linked={lk ? { why: lk.why, docs: lk.docs.length, towers: lk.towers.length, shops: lk.shops.length } : null} /></div>;
       })()}
+      {(() => {
+        const at = alertTrace(d, a);
+        const pend = d.telcoPending.find((x) => x.alert === a.id && x.status === "pending");
+        const ai = new Set((aiDraftTrace(a.id)?.pins ?? []).map(pinKey)), auto = new Set(autoChecks(a.id).pins.map(pinKey));
+        const who = (uid: string) => userById(uid)?.name.split(" ")[0] ?? uid;
+        const view = traceView(a);
+        return <div className="mt-5"><TelcoTrace alert={a.id} device={view.device} simCount={a.sims.length}
+          links={at.links.map((l) => ({ ...l, review: l.review ? { verdict: l.review.verdict, reason: l.review.reason, by: who(l.review.by), at: when(l.review.at) } : null }))}
+          all={at.all} kept={at.kept} ruledOut={at.ruledOut} aiNote={at.aiNote} smallest={a.ai.smallest ?? null}
+          pins={(tr?.pins ?? []).map((x) => ({ label: x.label, source: ai.has(pinKey(x)) ? "AI" : auto.has(pinKey(x)) ? "Automatic" : who(tr!.by) }))}
+          locked={t ? "Decided: the trace is locked as the evidence on file." : pend ? "Waiting for the shift lead's sign-off: the trace is frozen until he signs or sends it back." : null} /></div>;
+      })()}
+      {(() => {
+        const hs = d.handoffs.filter((h) => h.alert === a.id);
+        return hs.length ? <div className="mt-5"><TelcoHandoffStatus now={d.now} items={hs.flatMap((h) => [...new Set(h.links.map((l) => l.caseId))].map((cid) => ({ caseId: cid, people: h.links.filter((l) => l.caseId === cid).length, due: h.due, at: h.at, reply: h.replies[cid] ? { reply: h.replies[cid]!.reply, at: h.replies[cid]!.at } : null })))} /></div> : null;
+      })()}
       <div className="mt-5">
         {(() => {
           const pend = [...d.telcoPending].reverse().find((x) => x.alert === a.id);
@@ -73,13 +92,18 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
             checks={ran ? autoChecks(a.id).checks : null}
             options={opts.map((x) => ({ action: x.action, ready: x.ready, missing: x.missing }))}
             meanings={chk?.pins ?? []} reportable={a.reportable} linked={a.linked.map((l) => l.msisdn)}
-            pending={pend && pend.status === "pending" ? { sid: pend.sid, by: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id, action: ACTION_LABEL[pend.action], why: pend.why, at: when(pend.at), overrules: pend.why.some((w) => w.startsWith("Overrules")) } : null}
+            pending={pend && pend.status === "pending" ? (() => {
+              // Before the shift lead records his own call, the analyst's call is not sent to his screen at all.
+              const hide = pend.by !== me.id && !pend.blind;
+              return { sid: pend.sid, by: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id, action: hide ? "" : ACTION_LABEL[pend.action], why: hide ? [] : pend.why, at: when(pend.at), overrules: pend.why.some((w) => w.startsWith("Overrules")),
+                blind: pend.blind ? { action: ACTION_LABEL[pend.blind.action], note: pend.blind.note, same: pend.blind.action === pend.action } : null };
+            })() : null}
             sentBack={pend && pend.status === "sent-back" ? { by: userById(pend.signedBy ?? "")?.name ?? "", note: pend.signNote ?? "", to: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id } : null}
             decided={t ? ACTION_LABEL[t.action] : null} />;
         })()}
       </div>
       <details className="mt-5" open={Boolean(more) || Boolean(t)} data-testid="investigate">
-        <summary className="cursor-pointer text-[14px] font-medium">Investigate more: the full trace, the workbench, and the step-by-step decision form</summary>
+        <summary className="cursor-pointer text-[14px] font-medium">More tools: the workbench, the call-by-call replay, numbers shown on screens, and the police packet</summary>
       <div className="mt-3">
         <NumberTrace
           a={a} view={traceView(a)} labels={ACTION_LABEL} reasons={TREASONS} now={d.now} trace={trace} needs={checkTrace(a.id, []).actions} packetAt={d.packets.get(a.id) ?? null}

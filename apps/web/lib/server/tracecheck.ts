@@ -403,8 +403,11 @@ export function overlap(alertId: string, toId: string, pins: PinRef[]): Overlap 
 
 // ---- Imran's one alert page: the checks run by themselves ----
 
-/** One automatic check on an alert, green (nothing on record argues against blocking) or red (something does). */
-export interface AutoCheck { key: "police" | "papers" | "swap" | "shares"; title: string; red: boolean; says: string }
+/** One automatic check on an alert, in plain words: it stops the block (something on record argues against cutting
+ *  the line), it found nothing, or it points to fraud. `red` stays true only for "stops". */
+export type CheckVerdict = "stops" | "nothing" | "fraud";
+export const VERDICT_LABEL: Record<CheckVerdict, string> = { stops: "Stops the block", nothing: "Nothing found", fraud: "Points to fraud" };
+export interface AutoCheck { key: "police" | "papers" | "swap" | "shares"; title: string; red: boolean; verdict: CheckVerdict; says: string }
 
 /** The four checks Telco-A runs on every alert before a person decides: a police letter, company papers (or a
  *  registered business sender), a SIM swap, and who else shares the line. Each result, found or "none on record",
@@ -438,11 +441,12 @@ export function autoChecks(alertId: string): { pins: PinRef[]; checks: AutoCheck
   const longOwner = swaps.filter((x) => x.m.says.startsWith("a long-time owner"));
   const routeLines = [...s.routes].reduce((t, id) => t + route(id).lines.length, 0);
   const shared = s.a.kind === "MSISDN" ? sisters(s.a.value).rows.filter((r) => r.why.includes("same ID")).length : 0;
+  const v = (stops: boolean, fraud = false): Pick<AutoCheck, "red" | "verdict"> => ({ red: stops, verdict: stops ? "stops" : fraud ? "fraud" : "nothing" });
   const checks: AutoCheck[] = [
-    { key: "police", title: "Police letter", red: police.length > 0, says: police.length ? `A police letter asks to keep ${police.map((p) => p.ref).join(", ")} live.` : `No police letter on ${nums.length} number${nums.length === 1 ? "" : "s"} checked.` },
-    { key: "papers", title: "Company papers", red: papers.length > 0, says: papers.length ? `${papers.map((p) => p.ref).join(", ")} ${papers.length === 1 ? "is" : "are"} a registered business (papers or sender registration on file).` : "No company papers or business sender registration on file." },
-    { key: "swap", title: "SIM swap", red: longOwner.length > 0, says: longOwner.length ? `A long-time owner's SIM was swapped (${longOwner.map((x) => x.p.ref).join(", ")}): the owner may be a victim.` : swaps.length ? `Swapped on a new connection (${swaps.map((x) => x.p.ref).join(", ")}).` : "No SIM swap on record." },
-    { key: "shares", title: "Who shares the line", red: routeLines > 0, says: routeLines ? `${routeLines} registered business line${routeLines === 1 ? "" : "s"} share the same gateway route.` : shared ? `${shared} other SIM${shared === 1 ? " sits" : "s sit"} on the same person's ID: the hunt for linked SIMs covers ${shared === 1 ? "it" : "them"}.` : "Nobody else shares this line or handset." },
+    { key: "police", title: "Police letter", ...v(police.length > 0), says: police.length ? `A police letter asks to keep ${police.map((p) => p.ref).join(", ")} live.` : `No police letter on ${nums.length} number${nums.length === 1 ? "" : "s"} checked.` },
+    { key: "papers", title: "Company papers", ...v(papers.length > 0), says: papers.length ? `${papers.map((p) => p.ref).join(", ")} ${papers.length === 1 ? "is" : "are"} a registered business (papers or sender registration on file).` : "No company papers or business sender registration on file." },
+    { key: "swap", title: "SIM swap", ...v(longOwner.length > 0, swaps.length > 0), says: longOwner.length ? `A long-time owner's SIM was swapped (${longOwner.map((x) => x.p.ref).join(", ")}): the owner may be a victim.` : swaps.length ? `Swapped on a new connection (${swaps.map((x) => x.p.ref).join(", ")}): nobody long-standing loses the line.` : "No SIM swap on record." },
+    { key: "shares", title: "Who shares the line", ...v(routeLines > 0, shared > 0), says: routeLines ? `${routeLines} registered business line${routeLines === 1 ? "" : "s"} share the same gateway route: a route block cuts them too.` : shared ? `${shared} other SIM${shared === 1 ? " sits" : "s sit"} on the same person's ID: the hunt for linked SIMs covers ${shared === 1 ? "it" : "them"}.` : "Nobody else shares this line or handset." },
   ];
   return { pins, checks };
 }

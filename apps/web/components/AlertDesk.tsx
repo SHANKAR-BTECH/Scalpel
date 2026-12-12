@@ -8,9 +8,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bot, Check, Users, X } from "lucide-react";
 import type { TAction } from "@/lib/server/telco";
-import type { AutoCheck, CallCheck, PinMeaning } from "@/lib/server/tracecheck";
+import { VERDICT_LABEL, type AutoCheck, type CallCheck, type PinMeaning } from "@/lib/server/tracecheck";
 import { ActForm } from "./ActForm";
-import { callCheckAction, runChecksAction, telcoDecideAction, telcoSignoffAction } from "@/app/actions";
+import { callCheckAction, runChecksAction, telcoBlindAction, telcoDecideAction, telcoSignoffAction } from "@/app/actions";
 
 export interface AlertDeskProps {
   alert: string; title: string; labels: Record<TAction, string>; reasons: readonly string[];
@@ -20,7 +20,9 @@ export interface AlertDeskProps {
   options: { action: TAction; ready: boolean; missing: string[] }[];
   meanings: PinMeaning[];
   reportable: boolean; linked: string[];
-  pending: { sid: string; by: string; mine: boolean; action: string; why: string[]; at: string; overrules: boolean } | null;
+  pending: { sid: string; by: string; mine: boolean; action: string; why: string[]; at: string; overrules: boolean;
+    /** The shift lead's own call, made before he sees the analyst's (null until he makes it). */
+    blind: { action: string; note: string; same: boolean } | null } | null;
   sentBack: { by: string; note: string; to: string; mine: boolean } | null;
   decided: string | null;
 }
@@ -71,7 +73,7 @@ export function AlertDesk(p: AlertDeskProps) {
             <ul className="mt-1.5 space-y-1.5 text-[13px]">
               {p.checks.map((c) => (
                 <li key={c.key} className="flex items-start gap-2" data-testid="auto-check" data-key={c.key} data-red={c.red ? "yes" : "no"}>
-                  <span className={`chip ${c.red ? "chip-bad" : "chip-good"} shrink-0`}>{c.red ? <X size={11} aria-hidden /> : <Check size={11} aria-hidden />}{c.red ? "red" : "green"}</span>
+                  <span className={`chip ${c.verdict === "stops" ? "chip-bad" : c.verdict === "fraud" ? "chip-warn" : "chip-grey"} shrink-0`} data-testid="check-verdict">{c.verdict === "stops" ? <X size={11} aria-hidden /> : <Check size={11} aria-hidden />}{VERDICT_LABEL[c.verdict]}</span>
                   <span><b>{c.title}.</b> {c.says}</span>
                 </li>
               ))}
@@ -85,28 +87,47 @@ export function AlertDesk(p: AlertDeskProps) {
         </div>
         <div data-testid="ai-suggests">
           <p className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />3 · Telco-A&apos;s AI suggests</p>
-          <p className="mt-1.5 text-[13.5px] font-semibold">{p.labels[p.ai.suggest]} <span className="font-normal muted">(scorecard {Math.round(p.ai.confidence * 100)}/100)</span></p>
+          <p className="mt-1.5 text-[13.5px] font-semibold">{p.labels[p.ai.suggest]} <span className="font-normal muted">(scorecard {Math.round(p.ai.confidence * 100)}/100, network signals only)</span></p>
           <ul className="mt-1 list-disc pl-5 text-[12.5px] muted">{p.ai.drivers.map((d) => <li key={d}>{d}</li>)}</ul>
-          <p className="mt-1 text-[12px] muted">The AI&apos;s scorecard doesn&apos;t see the checks. The call is yours.</p>
+          <p className="mt-1 text-[12px] muted">The scorecard counts network signals. It does not read the checks or the trace links you rule out. The call is yours.</p>
         </div>
       </div>
 
       {p.pending ? (
         <div id="signoff" className="mt-4 rounded-xl border border-[var(--line)] p-3" data-testid="pending-signoff">
-          <p className="font-semibold">Waiting for Ravi Menon (shift lead) to sign: {p.pending.action}</p>
-          <p className="mt-0.5 text-[12.5px] muted">Asked by {p.pending.by}, {p.pending.at}. Nothing changes on the network until it is signed.</p>
-          <ul className="mt-1.5 list-disc pl-5 text-[13px]">{p.pending.why.map((w) => <li key={w}>{w}</li>)}</ul>
-          {!p.pending.mine && (
-            <div className="mt-3 flex flex-wrap items-start gap-3">
-              {p.pending.overrules
-                ? <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "yes" }} label="Sign it off" variant="phone" testid="signoff-sign" className="flex min-w-[260px] flex-1 items-center gap-2">
-                    <input name="note" placeholder="Why the red check doesn't change it (your words)" className="input flex-1 py-2" data-testid="signoff-why" />
-                  </ActForm>
-                : <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "yes", note: "" }} label="Sign it off" variant="phone" testid="signoff-sign" />}
-              <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "no" }} label="Send back" variant="danger" testid="signoff-sendback" className="flex min-w-[260px] flex-1 items-center gap-2">
-                <input name="note" placeholder="Why (the analyst sees this)" className="input flex-1 py-2" data-testid="signoff-note" />
+          {!p.pending.mine && !p.pending.blind ? (
+            <>
+              <p className="font-semibold">{p.pending.by} asks the shift lead to sign a call on this alert</p>
+              <p className="mt-0.5 text-[12.5px] muted">Make your own call first, from the trace and the checks above. You see {p.pending.by.split(" ")[0]}&apos;s call after yours is recorded; the record keeps both.</p>
+              <ActForm action={telcoBlindAction} hidden={{ sid: p.pending.sid }} label="Record my call" variant="phone" testid="blind-record" className="mt-2 space-y-2">
+                <fieldset className="grid gap-1.5 sm:grid-cols-2">
+                  {p.options.map((o) => (
+                    <label key={o.action} className="flex cursor-pointer items-start gap-2 rounded-xl px-2.5 py-2 text-[13.5px] hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" data-testid={`blind-opt-${o.action}`}>
+                      <input type="radio" name="action" value={o.action} className="mt-1 accent-[var(--phone)]" required /><span>{p.labels[o.action]}</span>
+                    </label>
+                  ))}
+                </fieldset>
+                <input name="note" placeholder="Why, in your own words" className="input w-full py-2" data-testid="blind-note" />
               </ActForm>
-            </div>
+            </>
+          ) : (
+            <>
+              <p className="font-semibold">Waiting for Ravi Menon (shift lead) to sign: {p.pending.action}</p>
+              <p className="mt-0.5 text-[12.5px] muted">Asked by {p.pending.by}, {p.pending.at}. Nothing changes on the network until it is signed. The sign-off covers the trace as it stood when asked.</p>
+              {p.pending.blind && <p className={`mt-1.5 rounded-xl px-3 py-2 text-[13px] ${p.pending.blind.same ? "bg-[var(--good-tint)]" : "bg-[var(--warn-tint)] text-[var(--warn)]"}`} data-testid="blind-result">
+                {p.pending.blind.same ? "The shift lead's own call matched: " : "The shift lead's own call was different: "}{p.pending.blind.action}. &ldquo;{p.pending.blind.note}&rdquo;</p>}
+              <ul className="mt-1.5 list-disc pl-5 text-[13px]">{p.pending.why.map((w) => <li key={w}>{w}</li>)}</ul>
+              {!p.pending.mine && (
+                <div className="mt-3 flex flex-wrap items-start gap-3">
+                  <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "yes" }} label="Sign it off" variant="phone" testid="signoff-sign" className="flex min-w-[260px] flex-1 items-center gap-2">
+                    <input name="note" placeholder={p.pending.overrules ? "Why the red check doesn't change it (your words)" : "Why you sign it (your words)"} className="input flex-1 py-2" data-testid="signoff-why" />
+                  </ActForm>
+                  <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "no" }} label="Send back" variant="danger" testid="signoff-sendback" className="flex min-w-[260px] flex-1 items-center gap-2">
+                    <input name="note" placeholder="Why (the analyst sees this)" className="input flex-1 py-2" data-testid="signoff-note" />
+                  </ActForm>
+                </div>
+              )}
+            </>
           )}
         </div>
       ) : p.checks && (

@@ -92,9 +92,10 @@ describe("Telco-A's AI drafts Imran's trace", () => {
       expect(ck.offAlert).toEqual([]);
       expect(ck.empty).toEqual([]);
     }
-    // The gateway trap: the draft says block the whole route, but the check still asks who else uses it.
+    // Smallest cut first: the draft suspends the trunk alone; a whole-route block still needs the gateway lookup.
     const gw = aiDraftTrace(GATEWAY.id)!;
-    expect(gw.action).toBe("BLOCK_ROUTE");
+    expect(gw.action).toBe("SUSPEND_TRUNK");
+    expect(checkTrace(GATEWAY.id, gw.pins).actions.find((x) => x.action === "SUSPEND_TRUNK")!.ready).toBe(true);
     const block = checkTrace(GATEWAY.id, gw.pins).actions.find((x) => x.action === "BLOCK_ROUTE")!;
     expect(block.ready).toBe(false);
     expect(block.missing.join()).toMatch(/gateway lookup/);

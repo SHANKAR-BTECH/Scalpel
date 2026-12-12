@@ -123,6 +123,19 @@ export async function runChecksAction(_: Result | null, f: FormData) {
 export async function telcoSignoffAction(_: Result | null, f: FormData) {
   return run(async () => D.telcoSignoff(await me(), str(f, "sid"), str(f, "approve") === "yes", str(f, "note")));
 }
+export async function reviewLinkAction(_: Result | null, f: FormData) {
+  return run(async () => D.reviewLink(await me(), str(f, "alert"), str(f, "link"), str(f, "verdict"), str(f, "reason")));
+}
+/** Logs that he opened a link's evidence. No page refresh: it only adds a line to the record. */
+export async function openLinkAction(alert: string, link: string) {
+  try { await D.reviewLink(await me(), String(alert), String(link), "opened", ""); } catch { /* logging only */ }
+}
+export async function telcoBlindAction(_: Result | null, f: FormData) {
+  return run(async () => D.telcoBlind(await me(), str(f, "sid"), str(f, "action"), str(f, "note")));
+}
+export async function handoffReplyAction(_: Result | null, f: FormData) {
+  return run(async () => D.handoffReply(await me(), str(f, "hid"), str(f, "case"), str(f, "reply")));
+}
 export async function proofCheckAction(_: Result | null, f: FormData) {
   return run(async () => D.proofCheck(await me(), str(f, "case"), str(f, "pid"), exactRupees(str(f, "amount"))));
 }
