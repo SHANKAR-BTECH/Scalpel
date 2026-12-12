@@ -82,7 +82,7 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen, last }: { c
     : needOverride ? "Write your note to Vikram on Scalpel's check (the red box)." : null;
   const onSendBlocked = () => {
     setSendFlag(true);
-    if (firstBlock) { setOpen(firstBlock.account); setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); }
+    if (firstBlock) { setOpen(firstBlock.account); setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ block: "start" }), 50); }
     else document.querySelector<HTMLInputElement>("[data-testid=override]")?.focus();
   };
 

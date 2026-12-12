@@ -1,4 +1,5 @@
 "use client";
+import { ToolTabs } from "./ToolTabs";
 /**
  * Imran's SIM trace workbench. No one-click answer: he types a number, handset, shop, tower, route or ID document
  * into Telco-A's lookup tools, reads the raw records, and pins what matters. The trace on the right is built only
@@ -130,11 +131,7 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
         )}
 
         <section className="card p-4" data-testid="tools">
-          <div className="flex flex-wrap gap-1 border-b border-[var(--line)] pb-2" role="tablist">
-            {TOOLS.map(([t, label]) => (
-              <button key={t} type="button" role="tab" aria-selected={tool === t} onClick={() => setTool(t)} className={`btn btn-sm ${tool === t ? "btn-primary" : "btn-ghost"}`} data-testid={`tool-${t}`}>{label}</button>
-            ))}
-          </div>
+          <ToolTabs tools={TOOLS} tool={tool} select={setTool} />
           <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); run(tool); }}>
             <label className="min-w-[220px] flex-1">
               <span className="label">{cur[2]}</span>

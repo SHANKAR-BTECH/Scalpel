@@ -46,7 +46,7 @@ export default async function Telco() {
         <p className="mt-1 max-w-[780px] muted">Big steps on Telco-A&apos;s alerts come to you for a second signature. Check the evidence on the alert, then sign it or send it back with a reason.</p>
         <section className="card mt-4 border-[var(--phone)] p-4" data-testid="to-sign">
           <h2>Waiting for your sign-off ({toSign.length})</h2>
-          {toSign.length === 0 ? <p className="mt-2 text-[14px] muted">Nothing waiting. When Imran asks for your signature, it shows here.</p> : (
+          {toSign.length === 0 ? <p className="mt-2 text-[14px] muted empty">Nothing waiting. When Imran asks for your signature, it shows here.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
               {toSign.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{x.blind ? ACTION_LABEL[x.action] : `A call on ${alertById(x.alert)?.title ?? x.alert}: make your own call first`} ({x.alert})</Link> <span className="muted">· asked by {who(x.by)} {ago(x.at, d.now)}</span></li>)}
             </ul>
@@ -65,7 +65,7 @@ export default async function Telco() {
             <h2>The desk</h2>
             <p className="text-[13px] muted">{count(open.length, "alerts")} open · {list.filter((a) => d.telcoByAlert.has(a.id)).length} decided · {toSign.length} waiting for you · {d.telco.filter((t) => !t.agreed).length} overruled the AI</p>
           </div>
-          {recent.length === 0 ? <p className="mt-2 text-[14px] muted">No alert decided yet.</p> : (
+          {recent.length === 0 ? <p className="mt-2 text-[14px] muted empty">No alert decided yet.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
               {recent.map((t) => <li key={t.tid}><Link className="link" href={`/telco/${t.alert}`}>{alertById(t.alert)?.title ?? t.alert}</Link>: {ACTION_LABEL[t.action]} by {who(t.by)} {ago(t.at, d.now)}{t.second ? <span className="muted"> · signed by {t.second === me.name ? "you" : t.second}</span> : null} <span className={`chip ml-1 ${t.agreed ? "chip-good" : "chip-warn"}`}>{t.agreed ? "With the AI" : "AI overruled"}</span></li>)}
             </ul>

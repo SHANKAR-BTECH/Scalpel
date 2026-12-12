@@ -31,7 +31,7 @@ export function ActForm({ action, children, label, variant = "primary", size, cl
   useEffect(() => { setMiss((m) => (m && blocked ? blocked : null)); }, [blocked]);
   useEffect(() => { if (state) { setShown(state); const t = setTimeout(() => setShown(null), 7000); return () => clearTimeout(t); } }, [state]);
   return (
-    <form ref={form} autoComplete="off" className={className} onSubmit={(e) => {
+    <form data-outcome={pending ? undefined : miss ? "error" : shown ? (shown.ok ? "ok" : "error") : undefined} ref={form} autoComplete="off" className={className} onSubmit={(e) => {
       // Submit without React's automatic form reset, so typed values stay if the answer is "try again".
       e.preventDefault();
       if (blocked) { setMiss(blocked); onBlocked?.(); return; }

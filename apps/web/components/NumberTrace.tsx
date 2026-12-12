@@ -3,6 +3,7 @@
  *  what the server's check says it supports, and only then opens the decision. The drawn graph (handset → SIMs →
  *  people called → bank complaints) is shown on top of the alert page by TelcoTrace; here it replays after the decision. */
 import { useEffect, useState } from "react";
+import { useStill } from "./useStill";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { Check, Lock, PhoneOff, Play, ShieldAlert, TriangleAlert, Wrench } from "lucide-react";
@@ -32,7 +33,9 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
   blasts?: Partial<Record<TAction, BlastView>>; groups?: GroupView[]; groupLog?: GroupLogView[]; shops?: ShopView[]; groupLabels?: Record<string, string>; peers?: readonly string[];
 }) {
   // The replay only exists after the decision; before it the engineer works from his own pins.
-  const [step, setStep] = useState(0);
+  const still = useStill();
+  const [frame, setStep] = useState(0);
+  const step = still && frame > 0 ? STEPS : frame;
   const running = step > 0 && step < STEPS;
   useEffect(() => {
     if (!running) return;
@@ -320,9 +323,10 @@ export function Graph({ view, step, out, glow }: { view: TraceView; step: number
 }
 
 function Node({ x, y, w, label, sub, color, on, delay = 0, strong, struck }: { x: number; y: number; w: number; label: string; sub: string; color: string; on: boolean; delay?: number; strong?: boolean; struck?: boolean }) {
+  const still = useStill();
   // Waiting nodes stay readable (grey edge); when the trace reaches them they spring in with their colour.
   return (
-    <motion.g initial={false} animate={{ opacity: on ? 1 : 0, scale: on ? 1 : 0.9, x: on ? 0 : -12, y: on ? 0 : 10 }} transition={{ type: "spring", stiffness: 420, damping: 26, delay: on ? delay / 1000 : 0 }} style={{ transformOrigin: `${x + w / 2}px ${y + 19}px` }}>
+    <motion.g initial={false} animate={{ opacity: on ? 1 : 0, scale: on ? 1 : 0.9, x: on ? 0 : -12, y: on ? 0 : 10 }} transition={still ? {duration:0} : { type: "spring", stiffness: 420, damping: 26, delay: on ? delay / 1000 : 0 }} style={{ transformOrigin: `${x + w / 2}px ${y + 19}px` }}>
       <rect x={x} y={y} width={w} height={38} rx={4} fill="#fff" stroke={on ? color : "#d4d4d4"} strokeWidth={on && strong ? 1.6 : 1} />
       <rect x={x} y={y + 8} width={3} height={22} fill={on ? color : "#c8c8c8"} />
       <text x={x + 11} y={y + 16} fontSize={12.5} fontWeight={600} fill={struck ? "var(--muted)" : "var(--fg)"} textDecoration={struck ? "line-through" : undefined} fontFamily={label.startsWith("+") || /^\d/.test(label) ? "var(--font-mono)" : undefined}>{clip(label, Math.floor(w / 7.4))}</text>

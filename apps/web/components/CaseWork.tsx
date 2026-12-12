@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import type { Graph } from "@/lib/server/graph";
 import type { Choice } from "@/lib/server/judge";
 import type { DraftRow } from "@/lib/server/coworker";
+import { useStill } from "./useStill";
 import { TrailGraph } from "./TrailGraph";
 import { HolderWork, LastLine, useLast } from "./HolderWork";
 import { ActForm } from "./ActForm";
@@ -27,6 +28,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
   now: number; caseId: string; graph: Graph; trail: { version: number; source: string; by: string } | null; rows: DraftRow[]; done: DoneItem[]; canDecide: boolean;
   phone: PhoneHelp | null; stats: LiveStats | null; cuts: CutView[]; names: Record<string, string>;
 }) {
+  const still = useStill();
   const last = useLast();
   const [info, setInfo] = useState<TraceInfo | null>(null);
   const [reveal, setReveal] = useState<number | undefined>(undefined);
@@ -55,10 +57,11 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
   }, [key]);
   useEffect(() => {
     if (!playing || !info || reveal === undefined) return;
+    if (still) { setReveal(graph.cols.length - 1); setPlaying(false); return; }
     if (reveal >= graph.cols.length - 1) { const t = setTimeout(() => setPlaying(false), PACE); return () => clearTimeout(t); }
     const t = setTimeout(() => setReveal((x) => (x ?? 0) + 1), PACE);
     return () => clearTimeout(t);
-  }, [playing, info, reveal, graph.cols.length]);
+  }, [playing, info, reveal, graph.cols.length, still]);
 
   if (!trail) return null;
   const shown = reveal !== undefined ? info ? reveal : 0 : undefined;
@@ -80,7 +83,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
         <div className="mt-3 grid gap-4 xl:grid-cols-[1fr_320px]">
           <div className="min-w-0">
             <TrailGraph g={graph} reveal={shown} onEdge={canCut ? (e) => setPick(e) : undefined} picked={pick ? `${pick.from}>${pick.to}` : null}
-              focus={focus} onNode={canDecide && rows.length ? (id) => { if (rows.some((r) => r.account === id)) { setFocus(id); setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60); } } : undefined} />
+              focus={focus} onNode={canDecide && rows.length ? (id) => { if (rows.some((r) => r.account === id)) { setFocus(id); setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ block: "nearest" }), 60); } } : undefined} />
             {canCut && <p className="mt-2 text-[12.5px] muted">Click an account to open it. Click an arrow to rule a payment out as not scam money.</p>}
           </div>
           <div className="space-y-3">
@@ -126,7 +129,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
         </div>
       </section>
 
-      {rows.length > 0 && canDecide && <HolderWork last={last} caseId={caseId} rows={rows} cuts={cuts} now={now} open={focus} setOpen={(id) => { setFocus(id); if (id) setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60); }} />}
+      {rows.length > 0 && canDecide && <HolderWork last={last} caseId={caseId} rows={rows} cuts={cuts} now={now} open={focus} setOpen={(id) => { setFocus(id); if (id) setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ block: "nearest" }), 60); }} />}
       {rows.length > 0 && !canDecide && <p className="panel p-4 text-[14px] muted">The fraud officer is reviewing Scalpel&apos;s draft for {count(rows.length, "accounts")}.</p>}
       {rows.length === 0 && done.length > 0 && (
         <div className="panel p-4" data-testid="case-done">

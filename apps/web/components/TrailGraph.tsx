@@ -4,6 +4,8 @@
  *  Hover a box to light up its lines; click an account to jump to its row. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Graph, GNode } from "@/lib/server/graph";
+import { Scene } from "./Scene";
+import { useStill } from "./useStill";
 import { inr } from "@/lib/format";
 
 const W = 144, H = 50, MIN_GAP = 28, ROW = 62, TOP = 36;
@@ -18,9 +20,9 @@ export function TrailGraph({ g, reveal, pulse = true, showChain = true, legend =
   // Spread the columns across the full width of the box; on a phone keep the minimum gap and scroll sideways.
   const box = useRef<HTMLDivElement>(null);
   const [avail, setAvail] = useState(0);
-  const [still, setStill] = useState(false);
+  const still = useStill();
+  const [spatial, setSpatial] = useState(false);
   useEffect(() => {
-    setStill(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
     const el = box.current;
     if (!el) return;
     const ro = new ResizeObserver(() => setAvail(el.clientWidth - 24));
@@ -63,6 +65,12 @@ export function TrailGraph({ g, reveal, pulse = true, showChain = true, legend =
 
   return (
     <div ref={box} className="overflow-x-auto rounded-2xl border border-[var(--line)] bg-white/55 p-3 backdrop-blur-xl" data-testid="trail-graph">
+      {!still && <button type="button" className="btn btn-sm mb-2" aria-expanded={spatial} onClick={() => setSpatial(!spatial)}>
+        {spatial ? "Close 3D view" : "Explore in 3D"}
+      </button>}
+      {spatial && !still && <Scene trace={{ bank: g, step: reveal === undefined ? g.cols.length : reveal + 1 }}>
+        <p className="muted">The payment trail is shown below.</p>
+      </Scene>}
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Money and phone trail for this case" className="block">
         <defs>
           <filter id="glow" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="4" /></filter>
