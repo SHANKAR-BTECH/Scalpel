@@ -59,3 +59,6 @@ form[data-outcome=ok] > button[type=submit]::after, .card.tilting::after {
 body { background: #fff; }
 body::before { display: none; }
 h1 { letter-spacing: -0.035em; }
+
+/* Tags, bars and numbered steps drawn with rounded-full are square too; only the tiny status dots stay round. */
+.rounded-full:not(.w-1):not(.w-2) { border-radius: 0 !important; }

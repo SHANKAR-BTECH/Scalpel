@@ -1193,8 +1193,11 @@ test("one truth: the inbox, the case header and the trace box show the same mone
 test("the Scalpel mark asks before going to the homepage", async ({ browser }) => {
   const p = await as(browser, "imran");
   await p.goto("/telco");
+  const before = (await p.locator("header").boundingBox())!.height;
   await p.getByTestId("home-link").click();
   await expect(p.getByTestId("home-ask")).toBeVisible();
+  // The question floats over the page; the top bar keeps its height.
+  expect((await p.locator("header").boundingBox())!.height).toBe(before);
   await p.getByTestId("home-no").click();
   await expect(p.getByTestId("home-ask")).toHaveCount(0);
   await expect(p).toHaveURL(/\/telco$/);

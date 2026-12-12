@@ -24,7 +24,7 @@ export function HomeLink() {
       </a>
       {ask && (
         <div role="dialog" aria-label="Go to the homepage?" data-testid="home-ask"
-          className="card absolute left-0 top-full z-50 mt-2 w-[240px] p-3 shadow-lg">
+          className="card left-0 top-full z-50 mt-2 w-[240px] p-3 shadow-lg" style={{ position: "absolute" }}>
           <p className="text-[13.5px] font-semibold">Go to the homepage?</p>
           <p className="mt-0.5 text-[12px] muted">You stay signed in. Anything not saved on this page is left as it is.</p>
           <div className="mt-3 flex gap-2">
