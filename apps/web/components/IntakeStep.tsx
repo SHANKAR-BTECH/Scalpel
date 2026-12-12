@@ -114,7 +114,7 @@ export function IntakeStep({ caseId, summary, checks, saved, canDecide, payments
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--line)] pt-4" data-testid="intake-go">
           <ActForm action={saveAndTraceAction} hidden={{ case: caseId, answers: json }} label={`Save and start the trace (${toTrace} of ${payments} payments)`} pendingLabel="Tracing…" testid="save-intake"
             blocked={left > 0 ? `Pick an option on ${left === 1 ? "the card" : `the ${left} cards`} marked in red above${ex.some((k) => ans[k.id]?.choice) ? " (each needs a reason of 5+ letters)" : ""}.` : null}
-            onBlocked={() => { setFlag(true); document.querySelector("[data-testid=exception][data-settled=no]")?.scrollIntoView({ behavior: "smooth", block: "center" }); }} />
+            onBlocked={() => { setFlag(true); document.querySelector("[data-testid=exception][data-settled=no]")?.scrollIntoView({ block: "center" }); }} />
           <p className="text-[13px]" data-testid="left-count">
             {left > 0 ? <span className="text-[var(--warn)]">{left === 1 ? "1 card" : `${left} cards`} above still need{left === 1 ? "s" : ""} your pick.</span>
               : <span className="muted" data-testid="trace-preview">Follows <b className="money">{inr(money)}</b> from {toTrace} of {payments} payments.</span>}

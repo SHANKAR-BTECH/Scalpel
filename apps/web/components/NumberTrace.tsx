@@ -3,6 +3,7 @@
  *  what the server's check says it supports, and only then opens the decision. The drawn graph (handset → SIMs →
  *  people called → bank complaints) is shown on top of the alert page by TelcoTrace; here it replays after the decision. */
 import { useEffect, useState } from "react";
+import { useStill } from "./useStill";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { Check, Lock, PhoneOff, Play, ShieldAlert, TriangleAlert, Wrench } from "lucide-react";
@@ -32,7 +33,9 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
   blasts?: Partial<Record<TAction, BlastView>>; groups?: GroupView[]; groupLog?: GroupLogView[]; shops?: ShopView[]; groupLabels?: Record<string, string>; peers?: readonly string[];
 }) {
   // The replay only exists after the decision; before it the engineer works from his own pins.
-  const [step, setStep] = useState(0);
+  const still = useStill();
+  const [frame, setStep] = useState(0);
+  const step = still && frame > 0 ? STEPS : frame;
   const running = step > 0 && step < STEPS;
   useEffect(() => {
     if (!running) return;

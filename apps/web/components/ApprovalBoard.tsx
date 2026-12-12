@@ -1,6 +1,7 @@
 "use client";
 /** The supervisor's queue: short items on the left, everything about the chosen one on the right. */
 import { useEffect, useState } from "react";
+import { useStill } from "./useStill";
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { Check, ChevronRight, TriangleAlert, X } from "lucide-react";
@@ -29,6 +30,7 @@ const KIND: Record<ApprovalItem["kind"], string> = { HOLD: "Hold", RELEASE: "Rel
 export interface CleanGroup { pids: string[]; spot: string; spotName: string; state: "todo" | "ok" | "problem"; total: string; unopened: number }
 
 export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; clean?: CleanGroup | null }) {
+  const still = useStill();
   const [open, setOpen] = useState<string | null>(items[0]?.key ?? null);
   const inGroup = new Set(clean?.pids ?? []);
   // When the chosen item is decided it leaves the list: move on to the next one.
@@ -84,7 +86,7 @@ export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; 
 
       <AnimatePresence mode="wait">
       {cur && (
-        <motion.section key={cur.key} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -8 }} transition={{ duration: 0.2 }}
+        <motion.section key={cur.key} initial={still ? false : { opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={still ? undefined : { opacity: 0, x: -8 }} transition={{ duration: 0.2 }}
           className="card sticky top-20 p-5" data-testid="detail" aria-live="polite">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
