@@ -1189,3 +1189,16 @@ test("one truth: the inbox, the case header and the trace box show the same mone
   await p.goto("/inbox");
   await expect(p.locator(`[data-testid=case-row][data-case=${id}] [data-testid=case-here]`)).toHaveText(header);
 });
+
+test("the Scalpel mark asks before going to the homepage", async ({ browser }) => {
+  const p = await as(browser, "imran");
+  await p.goto("/telco");
+  await p.getByTestId("home-link").click();
+  await expect(p.getByTestId("home-ask")).toBeVisible();
+  await p.getByTestId("home-no").click();
+  await expect(p.getByTestId("home-ask")).toHaveCount(0);
+  await expect(p).toHaveURL(/\/telco$/);
+  await p.getByTestId("home-link").click();
+  await p.getByTestId("home-yes").click();
+  await expect(p).toHaveURL(/\/$/);
+});
