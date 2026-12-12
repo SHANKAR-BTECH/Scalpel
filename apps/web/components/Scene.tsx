@@ -3,6 +3,7 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useStill } from "./useStill";
+import type { OrbitSelection } from "./orbitSteps";
 import type { Graph } from "@/lib/server/graph";
 import type { TraceView } from "@/lib/server/telco";
 
@@ -17,7 +18,7 @@ class SceneBoundary extends Component<{ children: ReactNode; fallback: ReactNode
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-export function Scene({ trace, children, flat = false }: { flat?: boolean; trace?: TraceProps; children: ReactNode }) {
+export function Scene({ trace, children, orbit, flat = false }: { orbit?: OrbitSelection; flat?: boolean; trace?: TraceProps; children: ReactNode }) {
   const still = useStill();
   const frame = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState(false);
@@ -45,7 +46,7 @@ export function Scene({ trace, children, flat = false }: { flat?: boolean; trace
       <SceneBoundary fallback={children}>
         {(flat || !ready || still) && children}
         {!flat && !still && loaded && <div className="scene-layer" data-ready={ready}>
-          {trace ? <Network {...props} {...trace} /> : <Hero {...props} />}
+          {trace ? <Network {...props} {...trace} /> : <Hero {...props} orbit={orbit} />}
         </div>}
       </SceneBoundary>
     </div>

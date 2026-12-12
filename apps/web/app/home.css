@@ -13,17 +13,13 @@
 .hero-actions .btn-ghost:hover { color:var(--ink); background:white; border-color:var(--ink); box-shadow:inset 0 0 0 1px var(--ink) }
 .hero-stage { position:relative; aspect-ratio:640/360; background:radial-gradient(ellipse,#ffe14d4a,transparent 70%) }
 .hero-stage::before { content:""; position:absolute; inset:50% 28% 13%; background:radial-gradient(ellipse,#392f1024,transparent 66%) }
-.hero-still { position:absolute; inset:0 }
-.hero-still::before,.hero-still::after { content:""; position:absolute; inset:14.4% 15.3%; border-radius:50%; border:2px solid #abb1be }
-.hero-still::after { inset:29% 38%; background:radial-gradient(circle at 32% 22%,#fffdf0,#ffe14d 27%,#ffc600 66%,#d49b02); box-shadow:0 14px 26px #835f0029; border:none }
-.waypoint { display:block; border-radius:99px; padding:6px 12px; background:white; box-shadow:var(--e2); white-space:nowrap; font-size:clamp(10px,.9vw,14px); font-weight:560; transition:translate .3s var(--spring),box-shadow .22s }
-.hero-still .waypoint { position:absolute; translate:-50% -50% }
-button.waypoint:is(:hover,:focus-visible) { translate:0 -5px; box-shadow:0 0 0 2px var(--hi),0 4px 20px #ffdf5080 }
-.waypoint[data-side=left] span { left:0; translate:0 }
-.waypoint[data-side=right] span { left:auto; right:0; translate:0 }
-.waypoint span { position:absolute; visibility:hidden; top:115%; left:50%; translate:-50%; color:white; background:var(--ink); padding:6px 10px; font-size:11px; border-radius:8px }
-.waypoint[data-bottom=true] span { top:auto; bottom:115% }
-.waypoint:is(:hover,:focus-visible) span { visibility:visible }
+.hero-still { position:absolute; inset:0; width:100%; height:100% }
+.planet-key { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; margin:0 0 20px; position:relative }
+.waypoint { display:flex; align-items:center; gap:5px; border-radius:8px; padding:5px 4px; font-size:clamp(10px,.87vw,14px); font-weight:550; white-space:nowrap; transition:background .2s,box-shadow .2s }
+.waypoint b { font:500 10px var(--font-mono); color:var(--muted) }
+.waypoint[data-active=true] { background:white; box-shadow:var(--e2),inset 0 -2px var(--hi) }
+.planet-note { position:absolute; bottom:110%; left:50%; translate:-50%; background:var(--ink); color:white; padding:6px 12px; border-radius:9px; font-size:12px; width:max-content; max-width:100%; pointer-events:none; z-index:6 }
+@media(max-width:480px) { .planet-key { grid-template-columns:repeat(2,1fr) } }
 .bank-summary.card { position:relative; isolation:isolate; overflow:hidden; padding:var(--space-3); border:1px solid transparent; background:linear-gradient(120deg,#ffffffec,#ffffffcc) padding-box,linear-gradient(130deg,#ffe14d,#fff,#c8ccd4) border-box; box-shadow:var(--e4) }
 .bank-summary::before { content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(115deg,transparent 35%,#ffea881f,transparent 65%); animation:sweep 8s infinite }
 @keyframes sweep { 0%,70% { translate:-100% } 100% { translate:100% } }
@@ -73,6 +69,6 @@ button.waypoint:is(:hover,:focus-visible) { translate:0 -5px; box-shadow:0 0 0 2
  .steps { grid-template-columns:1fr; border-left:2px solid var(--hi); padding:0 0 0 18px }
  .steps::before,.steps::after { display:none }
  .step::before { left:-24px; top:24px }
- .waypoint { font-size:clamp(8px,2.6vw,12px); padding:4px 6px }
+ .waypoint { font-size:12px; padding:5px 6px }
  .ratio { float:right; width:22px; margin:0 }
 }
