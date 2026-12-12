@@ -1,7 +1,7 @@
 "use client";
 /** Telco-A's alert page. The engineer builds the trace by hand in the workbench; this page shows his saved trace,
- *  what the server's check says it supports, and only then opens the decision. The picture of the whole trace
- *  (handset → SIMs → people called → bank complaints) is a replay after the decision, never a shortcut before it. */
+ *  what the server's check says it supports, and only then opens the decision. The drawn graph (handset → SIMs →
+ *  people called → bank complaints) is shown on top of the alert page by TelcoTrace; here it replays after the decision. */
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import Link from "next/link";
@@ -268,7 +268,7 @@ function BlastLine({ b, action }: { b?: BlastView; action: TAction }) {
 }
 
 /** Four columns joined by threads. Columns appear as the trace reaches them. */
-function Graph({ view, step }: { view: TraceView; step: number }) {
+export function Graph({ view, step, out }: { view: TraceView; step: number; out?: Set<string> }) {
   const cols: { title: string; nodes: TNode[]; more: number; at: number }[] = [
     { title: "SIMs", nodes: view.sims, more: view.simsMore, at: 2 },
     { title: "People called", nodes: view.people, more: view.peopleMore, at: 4 },
@@ -295,14 +295,15 @@ function Graph({ view, step }: { view: TraceView; step: number }) {
           const a = pos.get(f), b = pos.get(t);
           if (!a || !b) return null;
           const late = t.startsWith("b:");
-          return <path key={i} d={curve(a.x + a.w, a.y + 18, b.x, b.y + 18)} fill="none" stroke={late ? "var(--accent)" : "var(--bad)"} strokeWidth={1.2} opacity={step >= (late ? 6 : 4) ? 0.4 : 0} style={{ transition: `opacity .6s ${i * 40}ms` }} />;
+          const cut = out?.has(f) || out?.has(t);
+          return <path key={i} d={curve(a.x + a.w, a.y + 18, b.x, b.y + 18)} fill="none" stroke={cut ? "#bbb" : late ? "var(--accent)" : "var(--bad)"} strokeDasharray={cut ? "4 4" : undefined} strokeWidth={1.2} opacity={step >= (late ? 6 : 4) ? (cut ? 0.6 : 0.4) : 0} style={{ transition: `opacity .6s ${i * 40}ms` }} />;
         })}
         <Node x={dev.x} y={dev.y} w={dev.w} label={view.device.label} sub={view.device.sub} color="var(--phone)" on={step >= 1} strong />
         {cols.map((c, ci) => {
           const n = c.nodes.length + (c.more ? 1 : 0);
           return (
             <g key={c.title}>
-              {c.nodes.map((nd, i) => <Node key={nd.id} x={xs[ci + 1]!} y={y(i, n)} w={NW[ci + 1]!} label={nd.label} sub={nd.sub} color={tone(nd.tone)} on={step >= c.at} delay={i * 70} />)}
+              {c.nodes.map((nd, i) => <Node key={nd.id} x={xs[ci + 1]!} y={y(i, n)} w={NW[ci + 1]!} label={nd.label} sub={out?.has(nd.id) ? "ruled out" : nd.sub} color={out?.has(nd.id) ? "#bbb" : tone(nd.tone)} on={step >= c.at} delay={i * 70} struck={out?.has(nd.id)} />)}
               {c.more > 0 && <text x={xs[ci + 1]! + 10} y={y(c.nodes.length, n) + 22} fontSize={12} fill="var(--muted)" opacity={step >= c.at ? 1 : 0} style={{ transition: "opacity .4s" }}>+ {c.more} more</text>}
             </g>
           );
@@ -312,13 +313,13 @@ function Graph({ view, step }: { view: TraceView; step: number }) {
   );
 }
 
-function Node({ x, y, w, label, sub, color, on, delay = 0, strong }: { x: number; y: number; w: number; label: string; sub: string; color: string; on: boolean; delay?: number; strong?: boolean }) {
+function Node({ x, y, w, label, sub, color, on, delay = 0, strong, struck }: { x: number; y: number; w: number; label: string; sub: string; color: string; on: boolean; delay?: number; strong?: boolean; struck?: boolean }) {
   // Waiting nodes stay readable (grey edge); when the trace reaches them they spring in with their colour.
   return (
     <motion.g initial={false} animate={{ opacity: on ? 1 : 0, scale: on ? 1 : 0.9, x: on ? 0 : -12 }} transition={{ type: "spring", stiffness: 420, damping: 26, delay: on ? delay / 1000 : 0 }} style={{ transformOrigin: `${x + w / 2}px ${y + 19}px` }}>
       <rect x={x} y={y} width={w} height={38} rx={4} fill="#fff" stroke={on ? color : "#d4d4d4"} strokeWidth={on && strong ? 1.6 : 1} />
       <rect x={x} y={y + 8} width={3} height={22} fill={on ? color : "#c8c8c8"} />
-      <text x={x + 11} y={y + 16} fontSize={12.5} fontWeight={600} fill="var(--fg)" fontFamily={label.startsWith("+") || /^\d/.test(label) ? "var(--font-mono)" : undefined}>{clip(label, Math.floor(w / 7.4))}</text>
+      <text x={x + 11} y={y + 16} fontSize={12.5} fontWeight={600} fill={struck ? "var(--muted)" : "var(--fg)"} textDecoration={struck ? "line-through" : undefined} fontFamily={label.startsWith("+") || /^\d/.test(label) ? "var(--font-mono)" : undefined}>{clip(label, Math.floor(w / 7.4))}</text>
       <text x={x + 11} y={y + 31} fontSize={11} fill="var(--muted)">{clip(sub, Math.floor(w / 6))}</text>
     </motion.g>
   );

@@ -15,7 +15,7 @@ import { alertTrace } from "@/lib/server/telcotrace";
 import { TelcoHandoffStatus } from "@/components/TelcoHandoff";
 import { AlertDesk } from "@/components/AlertDesk";
 import { highImpact } from "@/lib/server/desk";
-import { when } from "@/lib/format";
+import { inr, when } from "@/lib/format";
 import { blast, sisters, shopDocCount } from "@/lib/server/telcogroup";
 import { GROUP_LABEL } from "@/lib/server/desk";
 import { T, norm } from "@/lib/server/telcodata";
@@ -71,7 +71,10 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         const ai = new Set((aiDraftTrace(a.id)?.pins ?? []).map(pinKey)), auto = new Set(autoChecks(a.id).pins.map(pinKey));
         const who = (uid: string) => userById(uid)?.name.split(" ")[0] ?? uid;
         const view = traceView(a);
-        return <div className="mt-5"><TelcoTrace alert={a.id} device={view.device} simCount={a.sims.length}
+        // The graph's people show what the bank can still hold from each one's payment.
+        const here = new Map(at.links.map((l) => [l.key, l]));
+        const drawn = { ...view, people: view.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `bank holds ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
+        return <div className="mt-5"><TelcoTrace alert={a.id} device={view.device} simCount={a.sims.length} view={drawn}
           links={at.links.map((l) => ({ ...l, review: l.review ? { verdict: l.review.verdict, reason: l.review.reason, by: who(l.review.by), at: when(l.review.at) } : null }))}
           all={at.all} kept={at.kept} ruledOut={at.ruledOut} aiNote={at.aiNote} smallest={a.ai.smallest ?? null}
           pins={(tr?.pins ?? []).map((x) => ({ label: x.label, source: ai.has(pinKey(x)) ? "AI" : auto.has(pinKey(x)) ? "Automatic" : who(tr!.by) }))}
