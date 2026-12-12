@@ -9,6 +9,8 @@ import { Bot, Check, ChevronDown, Undo2, X } from "lucide-react";
 import { ActForm } from "./ActForm";
 import { openLinkAction, reviewLinkAction } from "@/app/actions";
 import { inr, when } from "@/lib/format";
+import { Graph } from "./NumberTrace";
+import type { TraceView } from "@/lib/server/telco";
 
 export interface TraceRow {
   key: string; who: string; phone: string; sims: string[]; calls: number; firstAt: number | null; seconds: number; shown: string[];
@@ -18,6 +20,8 @@ export interface TraceRow {
 type Sum = { people: number; calls: number; paid: number; paidLinks: number; here: number };
 export interface TelcoTraceProps {
   alert: string; device: { label: string; sub: string }; simCount: number;
+  /** The drawn network: device, SIMs, people called, bank cases. */
+  view: TraceView;
   links: TraceRow[]; all: Sum; kept: Sum; ruledOut: number; aiNote: string; smallest: string | null;
   pins: { label: string; source: string }[];
   /** Why links can't change now (decided, or waiting for the shift lead), or null. */
@@ -37,6 +41,8 @@ export function TelcoTrace(p: TelcoTraceProps) {
         <h2>The trace</h2>
         <p className="flex items-center gap-1.5 text-[12.5px] muted"><Bot size={13} aria-hidden />Drawn by Telco-A&apos;s AI from the call records. You keep or rule out each link.</p>
       </div>
+
+      <Graph view={p.view} step={7} out={new Set(p.links.filter((l) => l.review?.verdict === "ruled-out").map((l) => l.key))} />
 
       <ol className="mt-3 grid gap-2 text-[13px] sm:grid-cols-5" data-testid="trace-chain">
         <li className="rounded-xl bg-[var(--phone-tint,#eef4ff)] px-3 py-2"><span className="label block">Device</span><b className="block">{p.device.label}</b><span className="block mono text-[11.5px] muted">{p.device.sub}</span></li>
