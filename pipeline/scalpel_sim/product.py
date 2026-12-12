@@ -41,7 +41,7 @@ SHOP = ["Tailors", "Mobile Store", "Kirana", "Medicals", "Sweets", "Hardware", "
 CITIES = [("Indore", "MP"), ("Bhopal", "MP"), ("Pune", "MH"), ("Nagpur", "MH"), ("Lucknow", "UP"), ("Kanpur", "UP"),
           ("Jaipur", "RJ"), ("Bengaluru", "KA"), ("Mysuru", "KA"), ("Kochi", "KL"), ("Chennai", "TN"), ("Hyderabad", "TS"),
           ("Ahmedabad", "GJ"), ("Kolkata", "WB"), ("Patna", "BR"), ("Delhi", "DL"), ("Chandigarh", "CH"), ("Bhubaneswar", "OD")]
-OTHER_BANKS = ["Coastal Demo Bank", "Northern Demo Bank", "Union Demo Co-op Bank", "Metro Demo Bank"]
+OTHER_BANKS = ["Coastline Bank", "Northstar Bank", "Union Trading Co-op Bank", "Metroline Bank"]
 TELCOS = ["Telco-A", "Telco-A", "Telco-B", "Telco-C"]
 SCAM_TEXT = {
     "digital_arrest": "Caller said he was from the police and that I was under 'digital arrest'. Told me to pay to clear my name.",
