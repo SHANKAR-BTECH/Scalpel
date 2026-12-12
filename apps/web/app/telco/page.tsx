@@ -8,16 +8,16 @@ import { alerts, alertById, alertShown, ACTION_LABEL } from "@/lib/server/telco"
 import { returnItems, returnShown, outcomeLabel } from "@/lib/server/returns";
 import { checkTrace } from "@/lib/server/tracecheck";
 import { alertForTarget, traceLinks } from "@/lib/server/telco";
-import { alertHere } from "@/lib/server/telcotrace";
+import { alertHere, alertTrace } from "@/lib/server/telcotrace";
 import { caseMoney } from "@/lib/server/money";
-import { ASK_CLOCK } from "@/lib/server/desk";
+import { ASK_CLOCK, myPieces, countLocked, spotCandidates, rechecksDue } from "@/lib/server/desk";
 import { ActForm } from "@/components/ActForm";
-import { simCheckAction, telcoActAction } from "@/app/actions";
+import { simCheckAction, telcoActAction, telcoSpotAction } from "@/app/actions";
 import { ago, count, inr } from "@/lib/format";
-import { userById } from "@/lib/users";
+import { userById, isLead, USERS } from "@/lib/users";
 import { ShiftDesk, type FeedCall, type FollowUp } from "@/components/ShiftDesk";
 import { leaRequests } from "@/lib/server/lea";
-import { pieceKeys } from "@/lib/server/telcoevidence";
+import { pieceKeys, alertEvidence } from "@/lib/server/telcoevidence";
 
 export default async function Telco() {
   const me = await requireUser("telco");
@@ -36,7 +36,7 @@ export default async function Telco() {
   const openAsks = d.asks.filter((a) => !a.done);
   const shown = [...new Set(W.calls.map((c) => c.shownCaller).filter((n) => m.spoofed.has(n)))].slice(0, 4);
   const who = (id: string) => userById(id)?.name.split(" ")[0] ?? id;
-  if (me.id === "ravi") {
+  if (isLead(me)) {
     // The shift lead's own desk: what waits for his signature, what he signed, and how the desk decided.
     const mine = d.telcoPending.filter((x) => x.signedBy === me.id).reverse();
     const recent = [...d.telco].reverse().slice(0, 8);
@@ -52,6 +52,62 @@ export default async function Telco() {
             </ul>
           )}
         </section>
+        <section className="card mt-5 p-4" data-testid="lead-floor">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2>The floor: open alerts</h2>
+            <p className="text-[13px] muted">Most money the bank can still hold first. The AI&apos;s suggestion stays hidden from you until you record your own call on an ask.</p>
+          </div>
+          {open.length === 0 ? <p className="mt-2 text-[14px] muted empty">No open alerts.</p> : (
+            <ul className="mt-2 divide-y divide-[var(--line)] text-[13.5px]">
+              {open.map((a) => {
+                const an = USERS.find((u) => u.role === "telco" && !u.lead)!.id;
+                const keys = pieceKeys(a), mp = myPieces(d, a.id, an);
+                const at = alertTrace(d, a);
+                const paid = at.links.filter((l) => l.paid && !l.alsoOn);
+                const rev = paid.filter((l) => l.review).length;
+                const last = a.calls.filter((c) => c.at <= d.now).at(-1)?.at;
+                const misfit = alertEvidence(a).exceptions.length;
+                return (
+                  <li key={a.id} className="grid gap-x-4 gap-y-0.5 py-2 md:grid-cols-[minmax(220px,1.4fr)_130px_minmax(200px,1fr)_minmax(160px,1fr)]" data-testid="floor-row">
+                    <span><Link className="link" href={`/telco/${a.id}`}>{a.title}</Link> <span className="mono text-[12px] muted">{a.id}</span></span>
+                    <span><b>{inr(hereOf.get(a.id) ?? 0)}</b><span className="block text-[12px] muted">bank can still hold</span></span>
+                    <span>{who(an)}: {mp.size} of {keys.length} pieces · {rev} of {paid.length} paid links reviewed{countLocked(d, a.id, an) ? <span className="chip chip-warn ml-1">count locked</span> : null}</span>
+                    <span className="muted">{last ? `last call ${ago(last, d.now)}` : "no victim calls"}{misfit ? <span className="chip chip-warn ml-1">{misfit} don&apos;t fit</span> : null}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+        {(() => {
+          const spots = spotCandidates(d);
+          const todo = spots.filter((x) => !x.done);
+          return (
+            <section className="card mt-5 p-4" data-testid="lead-spots">
+              <h2>Spot-checks ({todo.length})</h2>
+              <p className="mt-1 text-[13px] muted">Calls made without your signature: every one that overruled the AI, and 1 in 5 of the rest. Open the alert&apos;s evidence, then agree or flag it.</p>
+              {spots.length === 0 ? <p className="mt-2 text-[14px] muted empty">Nothing to spot-check yet.</p> : (
+                <ul className="mt-2 space-y-2 text-[13.5px]">
+                  {spots.map(({ t, why, done }) => (
+                    <li key={t.tid} className="border-b border-[var(--line)] pb-2" data-testid="spot-row">
+                      <Link className="link" href={`/telco/${t.alert}`}>{alertById(t.alert)?.title ?? t.alert}</Link>: {ACTION_LABEL[t.action]} by {who(t.by)} {ago(t.at, d.now)} <span className="chip chip-grey ml-1">{why}</span>
+                      {done ? <span className={`chip ml-1 ${done.verdict === "agree" ? "chip-good" : "chip-bad"}`}>{done.verdict === "agree" ? "You agreed" : `You flagged it: "${done.note}"`}</span> : (
+                        <div className="mt-1.5 flex flex-wrap items-start gap-2">
+                          <ActForm action={telcoSpotAction} hidden={{ tid: t.tid, verdict: "agree" }} label="Agree" variant="phone" size="sm" testid="spot-agree"
+                            blocked={myPieces(d, t.alert, me.id).size ? null : "Open at least one piece of the alert's evidence first."} />
+                          <ActForm action={telcoSpotAction} hidden={{ tid: t.tid, verdict: "flag" }} label="Flag it" variant="danger" size="sm" testid="spot-flag" className="flex min-w-[260px] flex-1 items-center gap-2"
+                            blocked={myPieces(d, t.alert, me.id).size ? null : "Open at least one piece of the alert's evidence first."}>
+                            <input name="note" placeholder="What is wrong with the call (your words)" className="input flex-1 py-1.5" data-testid="spot-note" />
+                          </ActForm>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          );
+        })()}
         <section className="card mt-5 p-4" data-testid="lead-signed">
           <h2>Your sign-offs ({mine.length})</h2>
           {mine.length === 0 ? <p className="mt-2 text-[14px] muted">You haven&apos;t signed or sent back anything yet.</p> : (
@@ -109,6 +165,8 @@ export default async function Telco() {
         }
         for (const x of d.telcoPending.filter((y) => y.status === "sent-back" && y.by === me.id && !d.telcoByAlert.has(y.alert)))
           follow.push({ key: x.sid, text: `Ravi sent back your call on ${x.alert}: "${x.signNote ?? ""}"`, href: `/telco/${x.alert}`, due: null, tone: "bad" });
+        for (const r of rechecksDue(d).filter((x) => x.t.by === me.id)) follow.push({ key: `rc:${r.t.tid}`, text: `Re-check ${r.t.alert}: did the calls stop after your cut?`, href: `/telco/${r.t.alert}#recheck`, due: r.due, tone: r.due < d.now ? "bad" : "plain" });
+        for (const x of d.spots.filter((y) => y.verdict === "flag" && d.telco.find((t) => t.tid === y.tid)?.by === me.id)) follow.push({ key: `sp:${x.tid}`, text: `Ravi flagged your call on ${x.alert}: "${x.note}"`, href: `/telco/${x.alert}`, due: null, tone: "bad" });
         for (const x of waiting.filter((y) => y.by === me.id)) follow.push({ key: x.sid, text: `Waiting for Ravi to sign ${x.alert}`, href: `/telco/${x.alert}`, due: null, tone: "plain" });
         const lea = leaRequests().filter((r) => !d.leaByReq.has(r.id));
         if (lea.length) follow.push({ key: "lea", text: `${count(lea.length, "record requests")} from the police to check`, href: "/telco/police", due: null, tone: "plain" });
@@ -154,8 +212,8 @@ export default async function Telco() {
                       : <span className="chip chip-phone">New</span>}
                     {t && <span className="mt-1 block text-[12px] muted">{userById(t.by)?.name.split(" ")[0]} · {ago(t.at, d.now)}</span>}
                     {!t && (() => {
-                      const keys = pieceKeys(a), op = d.evidenceOpened.get(a.id), n = keys.filter((k) => op?.has(k)).length;
-                      const counted = d.telcoCounts.get(a.id)?.some((c) => c.ok);
+                      const keys = pieceKeys(a), op = myPieces(d, a.id, me.id), n = keys.filter((k) => op.has(k)).length;
+                      const counted = d.telcoCounts.get(a.id)?.some((c) => c.ok && c.by === me.id);
                       return n > 0 ? <span className="mt-1 block text-[12px] muted" data-testid="alert-evidence">Evidence {n}/{keys.length}{counted ? " · counted" : ""}</span> : null;
                     })()}
                     {!t && (hereOf.get(a.id) ?? 0) > 0 && (() => {

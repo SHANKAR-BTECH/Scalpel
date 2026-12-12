@@ -115,7 +115,7 @@ export async function telcoDecideAction(_: Result | null, f: FormData) {
   const answers: Record<string, string> = {};
   for (const [k, v] of f.entries()) if (k.startsWith("answer:") && typeof v === "string" && v) answers[k.slice(7)] = v;
   return run(async () => D.telcoDecide(await me(), str(f, "alert"), str(f, "action"), str(f, "reason"), str(f, "note"), str(f, "report") === "on",
-    { ceir: str(f, "ceir") === "on", cite: f.getAll("cite").map(String), answers }));
+    { ceir: str(f, "ceir") === "on", cite: f.getAll("cite").map(String), answers, reply: str(f, "reply") || undefined }));
 }
 export async function runChecksAction(_: Result | null, f: FormData) {
   return run(async () => D.runAlertChecks(await me(), str(f, "alert")));
@@ -141,7 +141,7 @@ export async function telcoPrecheckAction(alert: string, action: string) {
   return D.telcoPrecheck(await me(), String(alert), String(action));
 }
 export async function telcoBlindAction(_: Result | null, f: FormData) {
-  return run(async () => D.telcoBlind(await me(), str(f, "sid"), str(f, "action"), str(f, "note")));
+  return run(async () => D.telcoBlind(await me(), str(f, "sid"), str(f, "action"), str(f, "note"), str(f, "piece")));
 }
 export async function handoffReplyAction(_: Result | null, f: FormData) {
   return run(async () => D.handoffReply(await me(), str(f, "hid"), str(f, "case"), str(f, "reply")));
@@ -335,4 +335,14 @@ export async function draftSignAction(_: Result | null, f: FormData) {
   const choice: Record<string, string> = {};
   for (const [k, v] of f.entries()) if (k.startsWith("line:")) choice[k.slice(5)] = String(v);
   return run(async () => D.draftSign(await me(), str(f, "alert"), choice));
+}
+
+export async function keepOpenedAction(_: Result | null, f: FormData) {
+  return run(async () => D.keepOpened(await me(), str(f, "alert")));
+}
+export async function telcoSpotAction(_: Result | null, f: FormData) {
+  return run(async () => D.telcoSpot(await me(), str(f, "tid"), str(f, "verdict"), str(f, "note")));
+}
+export async function telcoRecheckAction(_: Result | null, f: FormData) {
+  return run(async () => D.telcoRecheck(await me(), str(f, "tid"), str(f, "outcome"), str(f, "note")));
 }

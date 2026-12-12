@@ -15,7 +15,7 @@
  */
 import { W, model, GATEWAY, type WCall } from "./world";
 import { callRecords } from "./lookup";
-import { T } from "./telcodata";
+import { T, norm } from "./telcodata";
 
 export type TAction = "BAR_IMEI" | "BLOCK_ROUTE" | "SUSPEND_TRUNK" | "DISCONNECT" | "REVERIFY" | "KEEP_LIVE" | "LABEL_SPAM" | "CLEAR_REPORT" | "GENUINE" | "CLOSE";
 
@@ -24,7 +24,7 @@ export const ACTION_LABEL: Record<TAction, string> = {
   BLOCK_ROUTE: "Block the whole internet calling gateway",
   SUSPEND_TRUNK: "Suspend this customer's internet calling line (SIP trunk) only",
   DISCONNECT: "Block the SIM: disconnect it and add it to the revoked list",
-  REVERIFY: "Block outgoing calls and re-verify the owner",
+  REVERIFY: "Suspend outgoing calls until the owner re-verifies in store",
   KEEP_LIVE: "Keep the line live for police and watch it",
   LABEL_SPAM: "Label the number as spam for callers",
   CLEAR_REPORT: "Clear the spam reports: a genuine sender",
@@ -218,7 +218,7 @@ export function alerts(): Alert[] {
       ],
       ai: scorecard("DISCONNECT", sc), options: ["DISCONNECT", "REVERIFY", "KEEP_LIVE"],
       facts: [`${calls.length} calls, showing ${calls.every((c) => c.shownCaller === s.msisdn) ? "its own number" : "other numbers"}`, `Linked to bank cases ${cases.join(", ") || "none"}`],
-      clash: longOwner ? "The same person has owned this number for 9 years. The swap was made at a different retailer two days before the calls. This looks like the owner lost the SIM to the scammers: disconnecting punishes a victim." : null,
+      clash: longOwner ? `The same person has owned this number for 9 years. The swap was made at a different retailer ${gap(swappedDays)} before the calls. This looks like the owner lost the SIM to the scammers: disconnecting punishes a victim.` : null,
       cases, sims: [{ msisdn: s.msisdn, kycName: "(owner on record)", activatedAt: s.swappedAt, calls: calls.length }], calls: traceCalls(calls), linked: [], reportable: true,
     });
   });
@@ -566,4 +566,30 @@ export function traceLinks(a: Alert): TraceLinkBase[] {
   const v = traceView(a);
   const sim = (id: string) => v.sims.find((s) => v.edges.some(([f, t]) => f === s.id && t === id))?.label;
   return v.people.map((p): TraceLinkBase => ({ key: p.id, who: p.label, phone: p.sub, sims: [sim(p.id)].filter(Boolean) as string[], calls: 0, firstAt: null, seconds: 0, shown: [], paid: null, paidAt: null, mins: null, caseId: null, victim: null }));
+}
+
+/** When two lines called the same person before one payment, the payment belongs to the line whose call came last
+ *  before it (a tie goes to the lower alert id). Every payment is counted, and handed to the bank, on one alert only. */
+export function pickOwner(cands: { alert: string; last: number }[]): string | null {
+  return [...cands].sort((x, y) => y.last - x.last || x.alert.localeCompare(y.alert))[0]?.alert ?? null;
+}
+let owners: Map<string, string> | null = null;
+export function paymentOwner(phone: string, paidAt: number): string | null {
+  if (!owners) {
+    const c = new Map<string, { alert: string; last: number }[]>();
+    for (const a of alerts()) {
+      const by = new Map<string, TraceCall[]>();
+      for (const x of a.calls) by.set(x.to, [...(by.get(x.to) ?? []), x]);
+      for (const [to, cs] of by) for (const p of cs.filter((x) => x.paid !== null && x.paidAt !== null)) {
+        const last = Math.max(...cs.filter((x) => x.at <= p.paidAt!).map((x) => x.at), -Infinity);
+        if (last === -Infinity) continue;
+        const k = `${norm(to)}|${p.paidAt}`;
+        const list = c.get(k) ?? [];
+        if (!list.some((y) => y.alert === a.id)) list.push({ alert: a.id, last });
+        c.set(k, list);
+      }
+    }
+    owners = new Map([...c.entries()].map(([k, v]) => [k, pickOwner(v)!]));
+  }
+  return owners.get(`${norm(phone)}|${paidAt}`) ?? null;
 }

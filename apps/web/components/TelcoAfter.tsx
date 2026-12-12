@@ -4,12 +4,16 @@
  */
 import Link from "next/link";
 import { Activity, Check, Radio } from "lucide-react";
+import { ActForm } from "./ActForm";
+import { telcoRecheckAction } from "@/app/actions";
 
 export interface TelcoAfterProps {
   action: string; cut: boolean; ago: string;
   since: { calls: number; last: string | null };
   before: { calls: number; perDay: number };
   follow: { id: string; title: string; rule: string; decided: string | null }[];
+  /** The 24-hour re-check after a cut: due when, done how, and whether this person (the analyst) can record it. */
+  recheck?: { tid: string; due: string; overdue: boolean; done: string | null; canAct: boolean } | null;
 }
 
 export function TelcoAfter(p: TelcoAfterProps) {
@@ -35,6 +39,22 @@ export function TelcoAfter(p: TelcoAfterProps) {
           )}
         </div>
       </div>
+      {p.recheck && (
+        <div id="recheck" className="mt-3 border-t border-[var(--line)] pt-3" data-testid="recheck">
+          <p className="text-[13.5px]"><b>24-hour re-check:</b> {p.recheck.done ? <span data-testid="recheck-done">{p.recheck.done}</span> : <span className={p.recheck.overdue ? "text-[var(--bad)]" : ""}>due {p.recheck.due}. Did the calls stop, or did the gang come back?</span>}</p>
+          {!p.recheck.done && p.recheck.canAct && (
+            <div className="mt-2 flex flex-wrap items-start gap-2">
+              <ActForm action={telcoRecheckAction} hidden={{ tid: p.recheck.tid, outcome: "stopped" }} label="The calls stopped" variant="phone" size="sm" testid="recheck-stopped"
+                blocked={p.since.calls ? `The records show ${p.since.calls} call${p.since.calls === 1 ? "" : "s"} since the cut: they did not stop.` : null} />
+              <ActForm action={telcoRecheckAction} hidden={{ tid: p.recheck.tid, outcome: "linked" }} label="They came back: link the new alert" variant="ghost" size="sm" testid="recheck-linked"
+                blocked={p.follow.length ? null : "No new alert points back to this line yet."} />
+              <ActForm action={telcoRecheckAction} hidden={{ tid: p.recheck.tid, outcome: "extended" }} label="Watch another day" variant="ghost" size="sm" testid="recheck-extend" className="flex min-w-[280px] flex-1 items-center gap-2">
+                <input name="note" placeholder="What you are watching for (your words)" className="input flex-1 py-1.5" data-testid="recheck-note" />
+              </ActForm>
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }
