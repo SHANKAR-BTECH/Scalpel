@@ -165,6 +165,22 @@ async function reviewAndApprove(p: Page) {
   await p.getByTestId("approve").click();
 }
 
+/** The shift lead's own call: he reads two pieces of evidence and every link the analyst ruled out, then records his
+ *  call naming a piece he opened. The AI's suggestion stays hidden from him until then. */
+async function leadCall(ravi: Page, action: string, note: string) {
+  await expect(ravi.getByTestId("ai-hidden")).toBeVisible();
+  await expect(ravi.getByTestId("trace-read-only")).toBeVisible();
+  await expect(ravi.getByTestId("link-keep")).toHaveCount(0);
+  const tabs = ravi.getByTestId("evidence-pieces").locator("button");
+  for (let i = 0; i < 2; i++) { await tabs.nth(i).click(); await expect(tabs.nth(i)).toHaveAttribute("data-opened", "yes"); }
+  const piece = (await tabs.nth(0).getAttribute("data-testid"))!.replace(/^piece-/, "");
+  if (await ravi.getByTestId("trace-show-all").count()) await ravi.getByTestId("trace-show-all").click();
+  await ravi.getByTestId(`blind-opt-${action}`).locator("input").check();
+  await ravi.getByTestId("blind-note").fill(note);
+  await ravi.getByTestId("blind-piece").selectOption(piece);
+  await ravi.getByTestId("blind-record").click();
+}
+
 /** Ravi, the second Telco-A analyst, signs a waiting call on his own login. */
 async function raviSigns(browser: Browser, alert: string, action: string) {
   const ravi = await as(browser, "ravi");
@@ -174,10 +190,9 @@ async function raviSigns(browser: Browser, alert: string, action: string) {
   await expect(ravi.getByTestId("pending-signoff")).toBeVisible();
   // His own call first, before he sees Imran's.
   await expect(ravi.getByTestId("signoff-sign")).toHaveCount(0);
-  await ravi.getByTestId(`blind-opt-${action}`).locator("input").check();
-  await ravi.getByTestId("blind-note").fill("I read the trace and the checks myself before seeing his call");
-  await ravi.getByTestId("blind-record").click();
+  await leadCall(ravi, action, "I read the trace and the checks myself before seeing his call");
   await expect(ravi.getByTestId("blind-result")).toContainText("matched", { timeout: 10_000 });
+  await expect(ravi.getByTestId("what-analyst-did")).toBeVisible();
   // He signs in his own words, every time.
   await ravi.getByTestId("signoff-why").fill("I checked the record myself and agree with this call");
   await ravi.getByTestId("signoff-sign").click();
@@ -190,10 +205,18 @@ async function raviSigns(browser: Browser, alert: string, action: string) {
 async function keepLink(p: Page, alert: string) {
   await p.goto(`/telco/${alert}`);
   await expect(p.getByTestId("telco-trace")).toBeVisible();
-  const first = p.getByTestId("trace-link").first();
-  if (await first.getByTestId("link-evidence").count()) await first.getByTestId("link-evidence").locator("summary").click();
-  await first.getByTestId("link-keep").click();
-  await expect(first.getByTestId("link-kept")).toBeVisible({ timeout: 10_000 });
+  // Every paid link needs his verdict before a cut: he opens each link's evidence, then keeps what he opened.
+  if (await p.getByTestId("trace-show-all").count()) await p.getByTestId("trace-show-all").click();
+  const ev = p.getByTestId("link-evidence");
+  for (let i = 0; i < await ev.count(); i++) if ((await ev.nth(i).getAttribute("data-read")) !== "yes") { await ev.nth(i).locator("summary").click(); await expect(ev.nth(i)).toHaveAttribute("data-read", "yes"); }
+  if (await p.getByTestId("keep-opened").count()) {
+    await p.getByTestId("keep-opened").click();
+    await expect(p.getByTestId("link-kept").first()).toBeVisible({ timeout: 10_000 });
+  } else {
+    const first = p.getByTestId("trace-link").first();
+    await first.getByTestId("link-keep").click();
+    await expect(first.getByTestId("link-kept")).toBeVisible({ timeout: 10_000 });
+  }
   await readEvidence(p);
 }
 
@@ -206,12 +229,15 @@ async function readEvidence(p: Page) {
   }
   if (await p.getByTestId("count-ok").count()) return;
   const q = await p.getByTestId("evidence-count").innerText();
-  const key = /30 minutes/.test(q) ? "victims" : /longer than a minute/.test(q) ? "calls" : "towers";
+  const key = /handset's SIM list/.test(q) ? "handset" : /switch log/.test(q) ? "switch" : /call records/.test(q) ? "calls" : "towers";
   await p.getByTestId(`piece-${key}`).click();
   const rows = p.locator(`[data-testid=evidence-piece][data-piece=${key}] [data-testid=piece-row]`);
   const cells = await rows.evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent ?? "")));
-  const n = key === "victims" ? cells.filter((c) => /^\d+$/.test(c[4]!) && Number(c[4]) <= 30).length
-    : key === "calls" ? cells.filter((c) => parseInt(c[3]!, 10) > 60).length : cells.length;
+  const more = /more than (\d+) calls/.exec(q), owner = /belongs to (.+?)\?/.exec(q), tower = /through tower (\S+?)\?/.exec(q);
+  const n = more ? cells.filter((c) => Number(c[3]) > Number(more[1])).length
+    : owner ? cells.filter((c) => c[3] === owner[1]).length
+    : tower ? cells.filter((c) => c[4] === tower[1]).length
+    : /longer than a minute/.test(q) ? cells.filter((c) => parseInt(c[3]!, 10) > 60).length : cells.length;
   await p.getByTestId("count-input").fill(String(n));
   await p.getByTestId("count-check").click();
   await expect(p.getByTestId("count-ok")).toBeVisible({ timeout: 10_000 });
@@ -1001,7 +1027,7 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await imran.getByTestId("count-input").fill("1");
   await imran.getByTestId("count-check").click();
   // The click opens the piece the figure is in, instead of checking a guess.
-  await expect(imran.getByTestId("evidence-piece")).toHaveAttribute("data-piece", "victims");
+  await expect(imran.getByTestId("evidence-piece")).toHaveAttribute("data-piece", "switch");
   await expect(imran.getByTestId("count-ok")).toHaveCount(0);
   // A wrong count is refused and kept in the record.
   await imran.getByTestId("count-check").click();
@@ -1013,8 +1039,11 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await imran.getByTestId("trace-link").first().getByTestId("link-keep").click();
   await expect(imran.getByTestId("trace-link").first().getByTestId("link-kept")).toHaveCount(0);
   await expect(imran.getByTestId("trace-link").first().getByTestId("link-evidence")).toHaveAttribute("data-read", "yes");
-  // The decision form waits for the checks; the grey options say what they need.
-  await expect(imran.getByTestId("desk-decide")).toHaveCount(0);
+  // One line says what to do next, from the same gates the server checks.
+  await expect(imran.getByTestId("next-step")).toContainText("Open the evidence first");
+  // The decision form is there from the start; a click says the checks come first.
+  await imran.getByTestId("desk-decide").click();
+  await expect(imran.getByTestId("desk-decide-missing")).toContainText("Run the checks");
   await imran.getByTestId("run-checks").click();
   await expect(imran.getByTestId("auto-check")).toHaveCount(4, { timeout: 15_000 });
   await expect(imran.getByTestId("desk-opt-KEEP_LIVE")).toContainText("Needs: a police letter");
@@ -1049,11 +1078,9 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   // Ravi sends it back with a reason; Imran sees it and makes the narrower call himself.
   const ravi = await as(browser, "ravi");
   await ravi.goto("/telco/GW-1");
-  // Ravi doesn't see Imran's call until he records his own.
+  // Ravi doesn't see Imran's call, or the AI's, until he records his own.
   await expect(ravi.getByTestId("pending-signoff")).not.toContainText("Overrules a red check");
-  await ravi.getByTestId("blind-opt-SUSPEND_TRUNK").locator("input").check();
-  await ravi.getByTestId("blind-note").fill("Suspending the trunk stops every spoofed call without the business lines");
-  await ravi.getByTestId("blind-record").click();
+  await leadCall(ravi, "SUSPEND_TRUNK", "Suspending the trunk stops every spoofed call without the business lines");
   await expect(ravi.getByTestId("blind-result")).toContainText("different", { timeout: 10_000 });
   await expect(ravi.getByTestId("pending-signoff")).toContainText("Overrules a red check");
   await ravi.getByTestId("signoff-note").fill("Two genuine business lines share that gateway. Suspend the trunk.");
@@ -1061,13 +1088,26 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await expect(ravi.getByTestId("flash")).toContainText("Sent back", { timeout: 10_000 });
   await imran.reload();
   await expect(imran.getByTestId("alert-desk")).toContainText("Suspend the trunk");
+  // He answers Ravi in a line, and changes the call.
+  await imran.getByTestId("desk-reply").fill("Agreed, the trunk alone carried every spoofed call");
   await imran.getByTestId("desk-opt-SUSPEND_TRUNK").locator("input").check();
   await imran.getByTestId("desk-reason").selectOption("Signals match the suggestion");
   await expect(imran.getByTestId("desk-why-not")).toHaveCount(0, { timeout: 10_000 });
   await imran.getByTestId("desk-decide").click();
   await expect(imran.getByTestId("telco-decided")).toContainText("Suspend", { timeout: 10_000 });
-  // After his call: the calls stopped.
+  // After his call: the calls stopped. The record shows what the call rests on, and the next alert is one click away.
   await expect(imran.getByTestId("after-calls")).toHaveAttribute("data-stopped", "yes");
+  await expect(imran.getByTestId("decision-record")).toContainText("opened 5 of 5 evidence pieces");
+  await expect(imran.getByTestId("decision-record")).toContainText("Agreed, the trunk alone");
+  await expect(imran.getByTestId("next-alert")).toBeVisible();
+  // The 24-hour re-check: "the calls stopped" is only taken when the records show none since the cut.
+  await imran.getByTestId("recheck-stopped").click();
+  await expect(imran.getByTestId("recheck-done")).toContainText("the calls stopped", { timeout: 10_000 });
+  // Ravi's desk: the open floor with the analyst's progress, and his spot-checks.
+  const lead = await as(browser, "ravi");
+  await expect(lead.getByTestId("floor-row").first()).toContainText("pieces");
+  await expect(lead.getByTestId("lead-spots")).toBeVisible();
+  await lead.context().close();
   // The bank hears which of its case payments followed calls on the cut line, with a 2-hour clock; Priya answers.
   await expect(imran.getByTestId("handoff-waiting").first()).toContainText("left");
   const cid = await imran.getByTestId("handoff-case").first().getAttribute("data-case");

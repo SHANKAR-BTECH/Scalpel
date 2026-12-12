@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { Bot, Check, ChevronDown, Undo2, X } from "lucide-react";
 import { ActForm } from "./ActForm";
-import { openLinkAction, reviewLinkAction } from "@/app/actions";
+import { keepOpenedAction, openLinkAction, reviewLinkAction } from "@/app/actions";
 import { inr, when } from "@/lib/format";
 import { GraphButton } from "./GraphPanel";
 import { CountUp } from "./CountUp";
@@ -17,6 +17,8 @@ export interface TraceRow {
   key: string; who: string; phone: string; sims: string[]; calls: number; firstAt: number | null; seconds: number; shown: string[];
   paid: number | null; paidAt: number | null; mins: number | null; caseId: string | null; stillHere: number | null; opened: boolean;
   review: { verdict: "kept" | "ruled-out"; reason: string; by: string; at: string } | null;
+  /** This payment is counted on another alert (that line called last before it). */
+  alsoOn: string | null;
 }
 type Sum = { people: number; calls: number; paid: number; paidLinks: number; here: number };
 export interface TelcoTraceProps {
@@ -27,6 +29,8 @@ export interface TelcoTraceProps {
   pins: { label: string; source: string }[];
   /** Why links can't change now (decided, or waiting for the shift lead), or null. */
   locked: string | null;
+  /** The shift lead reads the analyst's trace (and opens its evidence) but never keeps or rules out a link. */
+  lead?: { analyst: string } | null;
 }
 
 const mmss = (s: number) => (s >= 120 ? `${Math.round(s / 60)} min` : `${s} s`);
@@ -44,6 +48,10 @@ export function TelcoTrace(p: TelcoTraceProps) {
   };
   const rows = all ? p.links : p.links.slice(0, 8);
   const k = p.kept;
+  const edit = !p.locked && !p.lead;
+  const paidHere = p.links.filter((l) => l.paid && !l.alsoOn);
+  const reviewedPaid = paidHere.filter((l) => l.review).length;
+  const bulk = p.links.filter((l) => read(l) && !l.review).length;
   return (
     <section className="card p-4" data-testid="telco-trace">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -64,6 +72,14 @@ export function TelcoTrace(p: TelcoTraceProps) {
 
       <p className="mt-3 text-[13px]" data-testid="trace-ai-note"><b>AI:</b> {p.aiNote}{p.smallest && <> {p.smallest}</>}</p>
       {p.locked && <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-testid="trace-locked">{p.locked}</p>}
+      {p.lead && <p className="mt-1 text-[12.5px]" data-testid="trace-read-only"><b>{p.lead.analyst}&apos;s trace, read only.</b> Open any link&apos;s evidence to check it yourself; your opens are in the record.</p>}
+      {paidHere.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px]" data-testid="trace-reviewed">
+          <span className={reviewedPaid === paidHere.length ? "text-[var(--good,#1a7f4b)]" : ""}>Reviewed <b>{reviewedPaid} of {paidHere.length}</b> paid links. Every paid link needs a verdict before a line is cut.</span>
+          {edit && <ActForm action={keepOpenedAction} hidden={{ alert: p.alert }} label={`Keep every link I opened${bulk ? ` (${bulk})` : ""}`} variant="ghost" size="sm" testid="keep-opened"
+            blocked={bulk ? null : "Open a link's evidence first: only links you opened can be kept."} onBlocked={() => { const l = p.links.find((x) => !x.review && x.calls > 0); if (l) { setAll(true); openLink(l); } }} />}
+        </div>
+      )}
 
       <ul className="mt-3 divide-y divide-[var(--line)] border-y border-[var(--line)]">
         {rows.map((l) => {
@@ -73,14 +89,14 @@ export function TelcoTrace(p: TelcoTraceProps) {
               <div className="grid items-start gap-x-4 gap-y-1 text-[13px] md:grid-cols-[minmax(140px,0.9fr)_minmax(170px,1.1fr)_minmax(150px,1fr)_minmax(160px,1fr)_190px]">
                 <span className={`mono text-[12px] ${out ? "line-through muted" : ""}`}>{l.sims.length ? l.sims.slice(0, 2).join(", ") : "–"}{l.sims.length > 2 ? ` +${l.sims.length - 2}` : ""}</span>
                 <span className={out ? "line-through muted" : ""}><b>{l.who}</b>{l.calls > 0 && <span className="block text-[12px] muted">{l.calls} call{l.calls === 1 ? "" : "s"}, {mmss(l.seconds)}{l.firstAt ? ` · first ${when(l.firstAt)}` : ""}</span>}{!l.calls && <span className="block text-[12px] muted">{l.phone}</span>}</span>
-                <span className={out ? "line-through muted" : ""}>{l.paid ? <><b>{inr(l.paid)}</b> paid<span className="block text-[12px] muted">{l.mins} min after the call</span></> : <span className="muted">no payment</span>}</span>
+                <span className={out || l.alsoOn ? "muted" : ""}><span className={out ? "line-through" : ""}>{l.paid ? <><b>{inr(l.paid)}</b> paid<span className="block text-[12px] muted">{l.mins} min after the call</span></> : <span className="muted">no payment</span>}</span>{l.alsoOn && <span className="chip chip-grey mt-0.5" data-testid="link-also-on" title="Another line called this person last before the payment, so the payment is counted there.">counted on {l.alsoOn}</span>}</span>
                 <span className={out ? "line-through muted" : ""}>{l.caseId ? <><span className="mono">{l.caseId}</span>{l.stillHere !== null && <span className="block text-[12px]">{l.stillHere > 0 ? <>bank still holds <b>{inr(l.stillHere)}</b></> : <span className="text-[var(--bad)]">all gone</span>}</span>}</> : <span className="muted">no bank case</span>}</span>
                 <span className="flex flex-wrap items-center gap-1.5 md:justify-end">
                   {l.review?.verdict === "kept" && <span className="chip chip-good" data-testid="link-kept"><Check size={11} aria-hidden />Kept</span>}
-                  {!p.locked && !out && l.review?.verdict !== "kept" && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label="Keep" variant="ghost" size="sm" testid="link-keep"
+                  {edit && !out && l.review?.verdict !== "kept" && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label="Keep" variant="ghost" size="sm" testid="link-keep"
                     blocked={l.calls > 0 && !read(l) ? "Open the evidence first: the calls, the number shown, the payment." : null} onBlocked={() => openLink(l)} />}
-                  {!p.locked && !out && ruling !== l.key && <button type="button" className="btn btn-ghost btn-sm" data-testid="link-rule-out" onClick={() => setRuling(l.key)}><X size={12} aria-hidden />Rule out</button>}
-                  {!p.locked && out && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label={<><Undo2 size={12} aria-hidden />Put back</>} variant="ghost" size="sm" testid="link-put-back" />}
+                  {edit && !out && ruling !== l.key && <button type="button" className="btn btn-ghost btn-sm" data-testid="link-rule-out" onClick={() => setRuling(l.key)}><X size={12} aria-hidden />Rule out</button>}
+                  {edit && out && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label={<><Undo2 size={12} aria-hidden />Put back</>} variant="ghost" size="sm" testid="link-put-back" />}
                 </span>
               </div>
               {out && <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-testid="link-ruled">Ruled out by {l.review!.by}, {l.review!.at}: &ldquo;{l.review!.reason}&rdquo;</p>}
@@ -91,7 +107,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
               )}
               {l.calls > 0 && (
                 <details className="mt-1 text-[12.5px]" open={ev.has(l.key)} onToggle={(e) => { const on = (e.target as HTMLDetailsElement).open; if (on !== ev.has(l.key)) openLink(l, on); }} data-testid="link-evidence" data-read={read(l) ? "yes" : "no"}>
-                  <summary className="cursor-pointer"><span className={read(l) ? "muted" : "font-medium text-[var(--warn)]"}>{read(l) ? "Evidence (read)" : "Evidence: open before you keep it"}</span></summary>
+                  <summary className="cursor-pointer"><span className={read(l) ? "muted" : "font-medium text-[var(--warn)]"}>{read(l) ? "Evidence (read)" : p.lead ? "Evidence: open to check it" : "Evidence: open before you keep it"}</span></summary>
                   <ul className="mt-1 list-disc pl-5">
                     <li>{l.calls} call{l.calls === 1 ? "" : "s"} to {l.phone} from {l.sims.join(", ")}, {mmss(l.seconds)} in all.</li>
                     {l.shown.length > 0 && <li>Number shown on their screen: {l.shown.join(", ")} (someone else&apos;s number).</li>}

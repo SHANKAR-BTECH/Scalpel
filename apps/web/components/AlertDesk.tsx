@@ -27,6 +27,14 @@ export interface AlertDeskProps {
     blind: { action: string; note: string; same: boolean } | null } | null;
   sentBack: { by: string; note: string; to: string; mine: boolean } | null;
   decided: string | null;
+  /** Signed in as the shift lead: he never decides; he makes his own call on an ask, then signs or sends it back. */
+  lead?: boolean;
+  /** The AI's suggestion and who-gets-hurt stay hidden from the shift lead until he has recorded his own call. */
+  hideAi?: boolean;
+  /** Evidence pieces, and whether this person opened each (his own call names one he opened). */
+  pieces?: { key: string; title: string; opened: boolean }[];
+  /** One line on what the analyst did, then the detail (shown to the shift lead with the ask). */
+  did?: { line: string; rows: string[]; flags: string[] } | null;
 }
 
 export function AlertDesk(p: AlertDeskProps) {
@@ -36,6 +44,7 @@ export function AlertDesk(p: AlertDeskProps) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [check, setCheck] = useState<CallCheck | null>(null);
   const [pre, setPre] = useState<Precheck | null>(null);
+  const [reply, setReply] = useState("");
   // The pre-send check is read again whenever something on the page is saved or a piece of evidence is opened.
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -63,7 +72,9 @@ export function AlertDesk(p: AlertDeskProps) {
   const h = act ? p.hurt.find((x) => x.action === act) : null;
   const against = check?.against ?? [];
   const needsSecond = Boolean(act && (h?.second || h?.high || against.length > 0));
-  const blockers = !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : [...(check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins")), ...(pre?.missing ?? [])];
+  const blockers = !p.checks ? ["Run the checks first (in “The checks” above): police letter, company papers, SIM swap, who shares the line."] : !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : [...(check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins")), ...(pre?.missing ?? []), ...(p.sentBack?.mine && !reply.trim() ? [`Answer ${p.sentBack.by.split(" ")[0]}'s note in a line first.`] : [])];
+  // Smallest cut first: the actions in order of genuine lines they cut off.
+  const order = [...p.options].sort((x, y) => (p.hurt.find((h) => h.action === x.action)?.genuine ?? 0) - (p.hurt.find((h) => h.action === y.action)?.genuine ?? 0));
   const ready = Boolean(act && reason && check && blockers.length === 0);
 
   if (p.decided) return null;
@@ -71,6 +82,15 @@ export function AlertDesk(p: AlertDeskProps) {
     <section className="card p-4" data-testid="alert-desk">
       <h2>3 · Decide</h2>
 
+      {p.did && (p.pending?.blind || !p.lead) && (
+        <details className="mt-2 text-[13px]" data-testid="what-analyst-did">
+          <summary className="cursor-pointer"><b>What {p.pending?.by.split(" ")[0] ?? "the analyst"} did:</b> {p.did.line}{p.did.flags.length > 0 && <span className="text-[var(--warn)]"> · {p.did.flags.join(" · ")}</span>}</summary>
+          <ul className="mt-1 list-disc pl-5">{p.did.rows.map((r) => <li key={r}>{r}</li>)}</ul>
+        </details>
+      )}
+      {p.hideAi ? (
+        <p className="mt-3 rounded-xl border border-[var(--line)] p-3 text-[13px]" data-testid="ai-hidden">Telco-A&apos;s AI suggestion, who gets hurt and {p.pending?.by.split(" ")[0] ?? "the analyst"}&apos;s call stay hidden until you record your own call. Read the evidence and the trace above first.</p>
+      ) : (
       <div className="mt-3 grid gap-4 lg:grid-cols-3">
         <div data-testid="hurt">
           <p className="label flex items-center gap-1.5"><Users size={12} aria-hidden />Who gets hurt</p>
@@ -105,6 +125,7 @@ export function AlertDesk(p: AlertDeskProps) {
           <p className="mt-1 text-[12px] muted">The scorecard counts network signals. It does not read the checks or the trace links you rule out. The call is yours.</p>
         </div>
       </div>
+      )}
 
       {p.pending ? (
         <div id="signoff" className="mt-4 rounded-xl border border-[var(--line)] p-3" data-testid="pending-signoff">
@@ -121,6 +142,12 @@ export function AlertDesk(p: AlertDeskProps) {
                   ))}
                 </fieldset>
                 <input name="note" placeholder="Why, in your own words" className="input w-full py-2" data-testid="blind-note" />
+                <label className="flex flex-wrap items-center gap-2 text-[13px]">The evidence your call rests on:
+                  <select name="piece" className="input max-w-[280px] py-1.5" data-testid="blind-piece" defaultValue="">
+                    <option value="">Pick a piece you opened…</option>
+                    {(p.pieces ?? []).map((x) => <option key={x.key} value={x.key}>{x.title}{x.opened ? "" : " (not opened yet)"}</option>)}
+                  </select>
+                </label>
               </ActForm>
             </>
           ) : (
@@ -143,16 +170,20 @@ export function AlertDesk(p: AlertDeskProps) {
             </>
           )}
         </div>
-      ) : p.checks && (
+      ) : p.lead ? (
+        <p className="mt-4 text-[13px] muted" data-testid="lead-nothing">Nothing waits for your signature on this alert. The analyst decides it; you sign the big steps and spot-check calls made alone.</p>
+      ) : (
         <ActForm action={telcoDecideAction} hidden={{ alert: p.alert }} label={needsSecond ? "Ask Ravi (shift lead) to sign" : "Record decision"} variant="phone" testid="desk-decide" className="mt-4 space-y-3" blocked={ready ? null : blockers[0] ?? "Checking…"}
-          onBlocked={() => document.querySelector(blockers[0]?.startsWith("Open the evidence") || blockers[0]?.startsWith("Count it") ? "[data-testid=telco-evidence]" : "[data-testid=desk-decide]")?.scrollIntoView({ block: "start", behavior: "smooth" })}>
+          onBlocked={() => document.querySelector(blockers[0]?.startsWith("Open the evidence") || blockers[0]?.startsWith("Count it") ? "[data-testid=telco-evidence]" : blockers[0]?.startsWith("Give every paid link") ? "[data-testid=telco-trace]" : blockers[0]?.startsWith("Run the checks") ? "[data-testid=auto-checks]" : "[data-testid=desk-decide]")?.scrollIntoView({ block: "start", behavior: "smooth" })}>
           <p className="label">Your call</p>
           {p.sentBack && <p className="rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13px] text-[var(--warn)]">{p.sentBack.by} sent {p.sentBack.mine ? "your" : `${p.sentBack.to}'s`} last call back: &ldquo;{p.sentBack.note}&rdquo;</p>}
+          {p.sentBack?.mine && <input name="reply" value={reply} onChange={(e) => setReply(e.target.value)} placeholder={`Your answer to ${p.sentBack.by.split(" ")[0]} (one line, your words)`} className="input w-full py-2" data-testid="desk-reply" />}
           <fieldset className="grid gap-1.5 sm:grid-cols-2">
-            {p.options.map((o) => (
+            {order.map((o) => (
               <label key={o.action} className={`flex items-start gap-2 rounded-xl px-2.5 py-2 text-[13.5px] ${o.ready ? "cursor-pointer hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" : "opacity-60"}`} data-testid={`desk-opt-${o.action}`}>
                 <input type="radio" name="action" value={o.action} disabled={!o.ready} checked={act === o.action} onChange={() => { setAct(o.action); setAnswers({}); }} className="mt-1 accent-[var(--phone)]" />
                 <span>{p.labels[o.action]}{o.action === p.ai.suggest && <span className="chip chip-grey ml-1.5">AI</span>}
+                  {(() => { const g = p.hurt.find((x) => x.action === o.action)?.genuine ?? 0; return <span className={`block text-[12px] ${g ? "text-[var(--warn)]" : "muted"}`} data-testid="opt-cuts">{g ? `Cuts ${g} genuine line${g === 1 ? "" : "s"}` : "Cuts no genuine line"}</span>; })()}
                   {!o.ready && <span className="block text-[12px] muted">Needs: {o.missing.join("; ")}. <a className="link" href={`/telco/work?alert=${p.alert}`} data-testid={`desk-find-${o.action}`}>Find it</a></span>}</span>
               </label>
             ))}

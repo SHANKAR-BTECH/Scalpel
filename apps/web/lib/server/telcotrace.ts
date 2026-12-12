@@ -3,7 +3,7 @@
  * at the bank. Telco-A's AI draws it; Imran keeps or rules out each link in his own words, and the counts and the
  * AI's note are worked out again from what he kept. Money figures come from the bank's one money rule (money.ts).
  */
-import { traceLinks, ACTION_LABEL, type Alert, type TraceLinkBase } from "./telco";
+import { traceLinks, paymentOwner, ACTION_LABEL, type Alert, type TraceLinkBase } from "./telco";
 import { fairTrace } from "./money";
 import type { Desk, LinkReview } from "./desk";
 
@@ -11,6 +11,8 @@ export interface TraceLink extends TraceLinkBase {
   /** Victim's money from this payment still at the bank (fair share), when the payment is on a bank case. */
   stillHere: number | null;
   review: LinkReview | null; opened: boolean;
+  /** The payment is counted on another alert (that line called last before it): shown, but not added up here. */
+  alsoOn: string | null;
 }
 export interface AlertTrace {
   links: TraceLink[];
@@ -21,7 +23,11 @@ export interface AlertTrace {
   aiNote: string;
 }
 
-type DeskLike = Pick<Desk, "trails" | "intakes" | "linkReviews" | "linkOpened">;
+type DeskLike = Pick<Desk, "trails" | "intakes" | "linkReviews" | "linkOpened" | "linkOpenedBy">;
+/** Whole rupees (money is kept in paise): every figure on the trace is rounded once, so the tiles add up exactly. */
+const rupees = (p: number) => Math.round(p / 100) * 100;
+/** The alert that counts this payment, when it isn't this one. */
+const elsewhere = (a: Alert, l: TraceLinkBase) => { if (!l.paid || l.paidAt === null) return null; const o = paymentOwner(l.phone, l.paidAt); return o && o !== a.id ? o : null; };
 
 /** Victims' money still at the bank, per victim, read once per case. */
 export function hereByVictim(d: Pick<Desk, "trails" | "intakes">, links: TraceLinkBase[]): Map<string, number> {
@@ -36,13 +42,15 @@ export function hereByVictim(d: Pick<Desk, "trails" | "intakes">, links: TraceLi
   return out;
 }
 
-export function alertTrace(d: DeskLike, a: Alert): AlertTrace {
+/** The trace as one person sees it: "opened" is that person's own opens (the analyst's, or the shift lead's). */
+export function alertTrace(d: DeskLike, a: Alert, viewer?: string): AlertTrace {
   const base = traceLinks(a);
   const here = hereByVictim(d, base);
   const reviews = d.linkReviews.get(a.id);
-  const opened = d.linkOpened.get(a.id);
-  const links: TraceLink[] = base.map((l) => ({ ...l, stillHere: l.victim && l.paid ? Math.min(here.get(l.victim) ?? 0, l.paid) : null, review: reviews?.get(l.key) ?? null, opened: Boolean(opened?.has(l.key)) }));
-  const sum = (xs: TraceLink[]) => ({ people: xs.length, calls: xs.reduce((t, x) => t + x.calls, 0), paid: xs.reduce((t, x) => t + (x.paid ?? 0), 0), paidLinks: xs.filter((x) => x.paid).length, here: xs.reduce((t, x) => t + (x.stillHere ?? 0), 0) });
+  const opened = viewer ? new Set(d.linkOpenedBy.get(a.id)?.get(viewer)?.keys() ?? []) : d.linkOpened.get(a.id);
+  const links: TraceLink[] = base.map((l) => ({ ...l, stillHere: l.victim && l.paid ? rupees(Math.min(here.get(l.victim) ?? 0, l.paid)) : null, review: reviews?.get(l.key) ?? null, opened: Boolean(opened?.has(l.key)), alsoOn: elsewhere(a, l) }));
+  const mine = (x: TraceLink) => !x.alsoOn;
+  const sum = (xs: TraceLink[]) => ({ people: xs.length, calls: xs.reduce((t, x) => t + x.calls, 0), paid: xs.filter(mine).reduce((t, x) => t + rupees(x.paid ?? 0), 0), paidLinks: xs.filter((x) => x.paid && mine(x)).length, here: xs.filter(mine).reduce((t, x) => t + (x.stillHere ?? 0), 0) });
   const keptLinks = links.filter((l) => l.review?.verdict !== "ruled-out");
   const all = sum(links), kept = sum(keptLinks);
   const ruledOut = links.length - keptLinks.length;
@@ -59,7 +67,7 @@ export function alertTrace(d: DeskLike, a: Alert): AlertTrace {
 
 /** Money the bank can still hold for the people this alert's line called (the queue sorts on it). */
 export function alertHere(d: Pick<Desk, "trails" | "intakes">, a: Alert): number {
-  const base = traceLinks(a).filter((l) => l.paid && l.victim);
+  const base = traceLinks(a).filter((l) => l.paid && l.victim && !elsewhere(a, l));
   const here = hereByVictim(d, base);
-  return base.reduce((t, l) => t + Math.min(here.get(l.victim!) ?? 0, l.paid!), 0);
+  return base.reduce((t, l) => t + rupees(Math.min(here.get(l.victim!) ?? 0, l.paid!)), 0);
 }

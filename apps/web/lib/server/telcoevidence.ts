@@ -11,7 +11,7 @@ import type { Alert } from "./telco";
 import { traceLinks } from "./telco";
 import { autoChecks } from "./tracecheck";
 import { callRecords, handset, subscriber, switchLog, tower } from "./lookup";
-import { norm } from "./telcodata";
+import { norm, T } from "./telcodata";
 import { inr, when } from "@/lib/format";
 
 export type PieceKey = "calls" | "switch" | "handset" | "papers" | "towers" | "victims" | "reports";
@@ -36,6 +36,7 @@ export interface Evidence { pieces: EvidencePiece[]; claims: ClaimRow[]; excepti
 
 const pct = (x: number) => (x > 0 && x < 0.01 ? "under 1%" : `${Math.round(x * 100)}%`);
 const DAY = 86_400_000;
+const gapText = (ms: number) => { const h = Math.max(1, Math.round(ms / 3_600_000)); return h < 48 ? `${h} hour${h === 1 ? "" : "s"}` : `${Math.round(h / 24)} days`; };
 const day = (t: number) => new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
 /** The SIMs of an alert's line: every SIM that sat in the handset, or the one number. */
@@ -168,10 +169,22 @@ function build(a: Alert) {
     if (l.includes("tower")) return { shows: `${st.towers.length} tower${st.towers.length === 1 ? "" : "s"} in the call records`, piece: "towers" };
     if (l.includes("someone else's number")) return { shows: `${off.length} of ${sw.length} in the switch log`, piece: "switch" };
     if (l.includes("numbers shown")) return { shows: `${new Set(off.map((r) => norm(r.presented))).size} in the switch log`, piece: "switch" };
-    if (l.includes("genuine lines")) return { shows: "see the switch log's route", piece: "switch" };
-    if (l.includes("swapped") || l.includes("owned for") || l.includes("rented") || l.includes("activated") || l.includes("registered") || l.includes("forwarding") || l.includes("first seen") || l.includes("watched shop")) return { shows: "in the SIM papers", piece: "papers" };
+    if (l.includes("genuine lines")) { const r = T.routes.find((x) => x.devices.some((dv) => sw.some((w) => w.entry.includes(dv))) || x.lines.length); return { shows: r ? `${r.lines.length} registered business line${r.lines.length === 1 ? "" : "s"} share ${r.id}` : "no shared route on record", piece: "switch" }; }
+    if (l.includes("swapped") || l.includes("owned for") || l.includes("rented") || l.includes("activated") || l.includes("registered") || l.includes("forwarding") || l.includes("first seen") || l.includes("watched shop")) {
+      const me = subs.find((x) => norm(x.msisdn) === norm(a.value)) ?? subs[0];
+      if (!me) return { shows: "no SIM papers on file", piece: "papers" };
+      const sw0 = me.swaps?.at(-1);
+      const firstCall = a.calls.length ? Math.min(...a.calls.map((c) => c.at)) : null;
+      const shows = l.includes("swapped") && sw0 ? `swapped ${day(sw0.at)} at ${sw0.shop}${firstCall ? `; first call to a victim ${gapText(firstCall - sw0.at)} later` : ""}`
+        : l.includes("owned for") && me.activatedAt ? `on file since ${day(me.activatedAt)}${me.kycName ? ` (${me.kycName})` : ""}`
+        : l.includes("forwarding") ? (me.forwarding ? `forwards calls to ${me.forwarding}` : "no forwarding on file")
+        : l.includes("registered") ? (me.dlt ? `registered sender ${me.dlt.header} (${me.dlt.entity})` : me.bulk ? `company papers: ${me.bulk.company}` : "no business registration on file")
+        : l.includes("watched shop") && me.shop ? `${me.shop.name}${me.shop.verified ? ", verified" : ", not verified"}`
+        : me.activatedAt ? `activated ${day(me.activatedAt)}${me.shop ? ` at ${me.shop.name}` : ""}` : "no date on file";
+      return { shows, piece: "papers" };
+    }
     if (l.includes("report")) { const n = subs.reduce((t, s) => t + (s.chakshu ?? 0), 0); return { shows: `${n} citizen report${n === 1 ? "" : "s"} on file`, piece: "reports" }; }
-    if (l.includes("victims called")) return { shows: `${links.length} people in the trace`, piece: "victims" };
+    if (l.includes("victims called")) { const nums2 = new Set(a.calls.map((c) => norm(c.to))); const out2 = cr.rows.filter((r) => r.dir === "out").length; return { shows: `${nums2.size} different people in the call records${out2 ? ` (${out2} outgoing calls listed)` : ""}`, piece: "calls" }; }
     if (l.includes("average call")) return { shows: `${st.avgSec} s on average`, piece: "calls" };
     return { shows: "in the call records", piece: "calls" };
   };
@@ -191,10 +204,27 @@ function build(a: Alert) {
     if (!exceptions.some((x) => x.piece === p.key)) exceptions.push({ text: f.text, piece: p.key });
 
   // His own count: one figure he reads off a piece himself. Never one the alert's counters already show.
+  // The figure is read inside one piece only (never shown on the trace or the alert), and changes from alert to alert.
   let count: Evidence["count"], answer: number;
-  if (a.calls.length) { count = { q: "How many people paid within 30 minutes of the call?", piece: "victims", unit: "people" }; answer = paid.filter((l) => l.mins !== null && l.mins <= 30).length; }
-  else if (cr.rows.length) { const n = Math.min(12, cr.rows.length); count = { q: `Of the ${n} calls listed in the call records, how many lasted longer than a minute?`, piece: "calls", unit: "calls" }; answer = cr.rows.slice(0, n).filter((r) => r.seconds > 60).length; }
-  else { count = { q: "How many different towers did this number's calls go through?", piece: "towers", unit: "towers" }; answer = st.towers.length; }
+  const simRows = hs.flatMap((x) => x.sims.slice(0, 20));
+  const owners = new Map<string, number>();
+  for (const r of off.slice(0, 18)) owners.set(r.presentedBelongsTo, (owners.get(r.presentedBelongsTo) ?? 0) + 1);
+  const topOwner = [...owners.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0];
+  const shownRows = cr.rows.slice(0, 12);
+  const cells = new Map<string, number>();
+  for (const r of shownRows) cells.set(r.cell, (cells.get(r.cell) ?? 0) + 1);
+  const topCell = [...cells.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0];
+  if (a.kind === "IMEI" && simRows.length > 2) {
+    const calls = simRows.map((x) => x.calls).sort((x, y) => y - x);
+    const t = calls[Math.min(calls.length - 1, Math.floor(calls.length / 3))]!;
+    count = { q: `In the handset's SIM list, how many SIMs made more than ${t} calls?`, piece: "handset", unit: "SIMs" }; answer = simRows.filter((x) => x.calls > t).length;
+  } else if (topOwner && owners.size > 1) {
+    count = { q: `In the switch log, how many calls showed a number that belongs to ${topOwner[0]}?`, piece: "switch", unit: "calls" }; answer = topOwner[1];
+  } else if (topCell && cells.size > 1) {
+    count = { q: `Of the ${shownRows.length} calls listed in the call records, how many went through tower ${topCell[0]}?`, piece: "calls", unit: "calls" }; answer = topCell[1];
+  } else if (shownRows.length) {
+    count = { q: `Of the ${shownRows.length} calls listed in the call records, how many lasted longer than a minute?`, piece: "calls", unit: "calls" }; answer = shownRows.filter((r) => r.seconds > 60).length;
+  } else { count = { q: "How many different towers did this number's calls go through?", piece: "towers", unit: "towers" }; answer = st.towers.length; }
 
   const out = { pieces, claims, exceptions, count, answer };
   cache.set(a.id, out);

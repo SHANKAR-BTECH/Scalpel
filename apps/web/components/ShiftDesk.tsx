@@ -54,7 +54,7 @@ export function ShiftDesk(p: ShiftDeskProps) {
       <div className="card p-4" data-flat>
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="flex items-center gap-2"><PhoneOutgoing size={16} aria-hidden />Calls on watched lines</h2>
-          <span className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--bad)]"><span className="inline-block h-2 w-2 animate-pulse rounded-full bg-[var(--bad)]" aria-hidden />LIVE</span>
+          <span className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--bad)]"><span className="inline-block h-2 w-2 animate-pulse rounded-full bg-[var(--bad)]" aria-hidden />Recent calls</span>
         </div>
         <ul className="mt-2 divide-y divide-[var(--line)] text-[13px]" data-testid="shift-feed">
           {p.feed.map((c) => (

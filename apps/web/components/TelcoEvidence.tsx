@@ -12,10 +12,14 @@ import type { Evidence, PieceKey } from "@/lib/server/telcoevidence";
 
 export interface TelcoEvidenceProps {
   alert: string; ev: Evidence;
-  /** Pieces already opened, with who and when (from the record). */
+  /** Pieces this person opened (when, from the record). Only one's own opens count. */
   opened: Record<string, string>;
-  count: { ok: boolean; typed: number | null; wrong: number };
+  /** Everyone's opens on this alert, one line each ("Imran 5 of 5", "Ravi 0 of 5"). */
+  strip: string[];
+  count: { ok: boolean; typed: number | null; wrong: number; locked: boolean; left: number };
   locked: boolean;
+  /** The shift lead reads; the count is the analyst's own check, so he sees its result instead. */
+  lead?: { analyst: string; result: string } | null;
 }
 
 const TONE: Record<string, string> = { bad: "text-[var(--bad)]", warn: "text-[var(--warn)]", good: "text-[var(--good,#1a7f4b)]" };
@@ -38,7 +42,7 @@ export function TelcoEvidence(p: TelcoEvidenceProps) {
     <section className="card p-4" data-testid="telco-evidence" data-flat>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="flex items-center gap-2"><FileSearch size={17} aria-hidden />1 · The evidence</h2>
-        <p className="text-[12.5px] muted" data-testid="evidence-progress"><b className={n === p.ev.pieces.length ? "text-[var(--good,#1a7f4b)]" : ""}>{n} of {p.ev.pieces.length}</b> pieces opened · every piece you open is logged</p>
+        <p className="text-[12.5px] muted" data-testid="evidence-progress"><b className={n === p.ev.pieces.length ? "text-[var(--good,#1a7f4b)]" : ""}>{n} of {p.ev.pieces.length}</b> pieces opened by you · {p.strip.length ? <span data-testid="evidence-strip">{p.strip.join(" · ")}</span> : "every piece you open is logged"}</p>
       </div>
 
       {p.ev.exceptions.length > 0 && (
@@ -83,7 +87,7 @@ export function TelcoEvidence(p: TelcoEvidenceProps) {
         <div id={`piece-${piece.key}`} className="mt-3 rounded-xl border border-[var(--line)] p-3" data-testid="evidence-piece" data-piece={piece.key}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <p className="font-semibold">{piece.title}</p>
-            <p className="text-[12px] muted">{piece.source}{p.opened[piece.key] ? ` · first opened by ${p.opened[piece.key]}` : " · opened now"}</p>
+            <p className="text-[12px] muted">{piece.source}{p.opened[piece.key] ? ` · you opened it ${p.opened[piece.key]}` : " · opened now"}</p>
           </div>
           <p className="mt-1 text-[13px]">{piece.summary}</p>
           {piece.flags.length > 0 && <ul className="mt-1.5 space-y-0.5 text-[12.5px]">{piece.flags.map((f) => <li key={f.text} className={TONE[f.tone]}>{f.text}</li>)}</ul>}
@@ -100,13 +104,16 @@ export function TelcoEvidence(p: TelcoEvidenceProps) {
 
       <div className="mt-4 rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3" data-testid="evidence-count">
         <p className="label">Count it yourself</p>
-        {p.count.ok ? (
+        {p.lead ? <p className="mt-1 text-[13px]" data-testid="count-lead">{p.ev.count.q} <span className="muted">(from the {lower(countPiece)}).</span> {p.lead.result}</p> : p.count.ok ? (
           <p className="mt-1 text-[13.5px] text-[var(--good,#1a7f4b)]" data-testid="count-ok"><Check size={13} className="mr-1 inline" aria-hidden />{p.ev.count.q} You counted <b>{p.count.typed}</b>: it matches the records.{p.count.wrong ? <span className="muted"> ({p.count.wrong} wrong tr{p.count.wrong === 1 ? "y" : "ies"} before, kept in the record.)</span> : null}</p>
-        ) : p.locked ? <p className="mt-1 text-[13px] muted">The alert is decided.</p> : (
+        ) : p.locked ? <p className="mt-1 text-[13px] muted">The alert is decided.</p> : p.count.locked ? (
+          <p className="mt-1 text-[13px] text-[var(--warn)]" data-testid="count-locked">{p.ev.count.q} Your count missed {p.count.wrong} times, so it is locked. Your call now goes to the shift lead, who checks the {lower(countPiece)} himself.</p>
+        ) : (
           <ActForm action={telcoCountAction} hidden={{ alert: p.alert }} label="Check my count" variant="phone" size="sm" testid="count-check" className="mt-1 flex flex-wrap items-center gap-2"
             blocked={isOpen(countPiece) ? null : `Open the ${lower(countPiece)} first: the figure is in there.`} onBlocked={() => open(countPiece)}>
             <label className="text-[13.5px]" htmlFor={`count-${p.alert}`}>{p.ev.count.q} <span className="muted">(from the {lower(countPiece)})</span></label>
             <input id={`count-${p.alert}`} name="count" inputMode="numeric" className="input mono" style={{ width: 90 }} data-testid="count-input" />
+            {p.count.wrong > 0 && <span className="text-[12px] text-[var(--warn)]" data-testid="count-left">{p.count.left} tr{p.count.left === 1 ? "y" : "ies"} left</span>}
           </ActForm>
         )}
       </div>
