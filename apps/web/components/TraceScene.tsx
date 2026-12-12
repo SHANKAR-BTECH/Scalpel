@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "framer-motion";
 import { Html, RoundedBox } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -28,7 +29,7 @@ function bankLayout(bank: Graph) {
   const lookup = new Map(nodes.map(n => [n.id, n]));
   const links = bank.edges.flatMap(edge => {
     const a = lookup.get(edge.from), b = lookup.get(edge.to);
-    return a && b ? [{ a, b, kind: edge.kind }] : [];
+    return a && b ? [{ a, b, kind: edge.kind, amount: edge.amount }] : [];
   });
   return { nodes, links, width, height, labels: bank.cols };
 }
@@ -45,7 +46,7 @@ function layout(view: TraceView, out: Set<string>) {
   const lookup = new Map(nodes.map(n => [n.id, n]));
   const links = [...view.sims.map(sim => ["device", sim.id] as const), ...view.edges].flatMap(([from, to]) => {
     const a = lookup.get(from), b = lookup.get(to);
-    return a && b ? [{ a, b, kind: b.stage === 6 ? "money" : b.stage === 4 ? "call" : "sim" }] : [];
+    return a && b ? [{ a, b, amount: view.cash.find(c => c.who === a.label && c.caseId === b.label)?.amount, kind: b.stage === 6 ? "money" : b.stage === 4 ? "call" : "sim" }] : [];
   });
   const labels = ["Device", "SIMs" + (view.simsMore ? " (+" + view.simsMore + " more)" : ""),
     "People called" + (view.peopleMore ? " (+" + view.peopleMore + " more)" : "")];
@@ -53,23 +54,26 @@ function layout(view: TraceView, out: Set<string>) {
   return { nodes, links, width: 1080, height: 550, labels };
 }
 
-function Tile({ item, selected, hover, focus, scale }: {
-  scale: number;
+function Tile({ item, selected, dim, hover, focus, scale }: {
+  scale: number; dim: boolean;
   item: Item; selected: boolean; hover: (node: Item | null) => void; focus: () => void;
 }) {
   const tile = useRef<Group>(null);
+  const elapsed = useRef(0);
   useFrame((_, dt) => {
+    elapsed.current += Math.min(dt, .05);
+    const t = elapsed.current;
     const group = tile.current!;
-    group.position.y = MathUtils.damp(group.position.y, selected ? 6 : 0, 12, dt);
+    group.position.y = (selected ? 6 : 0) - 32 * Math.exp(-8 * t) * Math.cos(13 * t);
     group.position.z = MathUtils.damp(group.position.z, selected ? 36 : 0, 10, dt);
   });
   return <group position={item.point}>
     <group ref={tile} position={[0, -32, -54]}>
-      <RoundedBox args={[218, 47, 12]} radius={5} smoothness={1}>
+      <RoundedBox visible={!dim} args={[218, 47, 12]} radius={5} smoothness={1}>
         <meshStandardMaterial color={selected ? "#ffdd35" : item.cut ? "#d4d4d4" : "#e1e4e9"} />
       </RoundedBox>
       <Html center distanceFactor={1} zIndexRange={[4, 1]} position={[0, 0, 7]}>
-        <button type="button" className="network-node" style={{ scale: scale * (selected ? 1.04 : 1) }} data-cut={item.cut} data-stage={item.stage}
+        <button type="button" className="network-node" style={{ opacity: dim ? .2 : 1, scale: scale * (selected ? 1.04 : 1) }} data-cut={item.cut} data-stage={item.stage}
           aria-pressed={selected} onPointerEnter={() => hover(item)} onPointerLeave={() => hover(null)}
           onFocus={() => hover(item)} onBlur={() => hover(null)} onClick={focus}>
           <strong>{item.label}</strong><span>{item.cut ? "Ruled out" : item.sub}</span>
@@ -98,18 +102,23 @@ function MapView({ graph, step, target, hovered, setHover, setTarget }: {
     }
     rig.current!.rotation.y = MathUtils.damp(rig.current!.rotation.y, -0.11 + pointer.x * 0.045, 5, dt);
   });
-  const active = hovered ?? target;
+  const active = target ?? hovered;
+  const near = new Set([active?.id]);
+  for (const {a,b} of graph.links) {
+    if (active && (a.id === active.id || b.id === active.id)) { near.add(a.id); near.add(b.id); }
+  }
+  const max = Math.max(1, ...graph.links.map(link => link.amount ?? 0));
   return <group scale={scale} ref={rig} rotation={[0.16, -0.11, 0]}>
-    {graph.links.map(({ a, b, kind }, i) => {
+    {graph.links.map(({ a, b, kind, amount }, i) => {
       if (step < Math.max(a.stage, b.stage)) return null;
       const cut = a.cut || b.cut;
       const dim = active && active.id !== a.id && active.id !== b.id;
       const money = kind === "money";
       const color = cut || dim ? "#d6d9df" : money ? "#181b20" : kind === "call" ? "#bc493c" : "#939aa5";
       return <Path key={i} start={a.point} end={b.point} color={color} flow={money && !cut && !dim}
-        radius={money ? 1.6 : 1} offset={i * 0.29} />;
+        cut={cut} dim={!!dim} radius={money ? 1.25 + Math.sqrt((amount ?? 0) / max) * 1.5 : 1} offset={i * 0.29} />;
     })}
-    {graph.nodes.map(node => step >= node.stage && <Tile key={node.id} item={node} scale={scale}
+    {graph.nodes.map(node => step >= node.stage && <Tile dim={!!active && !near.has(node.id)} key={node.id} item={node} scale={scale}
       selected={active?.id === node.id} hover={setHover} focus={() => setTarget(target?.id === node.id ? null : node)} />)}
   </group>;
 }
@@ -122,6 +131,16 @@ export default function TraceScene(props: TraceProps & CanvasProps) {
   const graph = useMemo(() => bank ? bankLayout(bank) : layout(view!, out!), [bank, view, out]);
   const [hoverId, setHoverId] = useState<string | undefined>();
   const [targetId, setTargetId] = useState<string | undefined>();
+  const reset = "reset" in props ? props.reset : undefined;
+  useEffect(() => { setTargetId(undefined); setHoverId(undefined); }, [reset]);
+  useEffect(() => {
+    if (!targetId) return;
+    function escape(event: KeyboardEvent) {
+      if (event.key === "Escape") { event.preventDefault(); setTargetId(undefined); setHoverId(undefined); }
+    }
+    document.addEventListener("keydown", escape, true);
+    return () => document.removeEventListener("keydown", escape, true);
+  }, [targetId]);
   useEffect(() => {
     if (step === 0) { setTargetId(undefined); setHoverId(undefined); }
   }, [step]);
@@ -137,7 +156,7 @@ export default function TraceScene(props: TraceProps & CanvasProps) {
       viewport.scrollTo({ left: (viewport.scrollWidth - viewport.clientWidth) / 2, behavior: "smooth" });
     }
   };
-  const active = hovered ?? target;
+  const active = target ?? hovered;
   return <div className="network" ref={container} data-testid={bank ? "bank-network" : "trace-graph"}>
     <div style={{ minWidth: graph.width * 0.88 }}>
       <div className="network-labels">{graph.labels.map(label => <span key={label}>{label}</span>)}</div>
@@ -147,6 +166,14 @@ export default function TraceScene(props: TraceProps & CanvasProps) {
         </SceneCanvas>
       </div>
     </div>
+    <AnimatePresence>{target && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="focus-shade" onClick={() => setTarget(null)}>
+      <motion.aside initial={{ x: 100 }} animate={{ x: 0 }} exit={{ x: 100 }} transition={{type:"spring", stiffness:340, damping:32}} onClick={e => e.stopPropagation()}>
+        <p className="label">Evidence</p>
+        <h3>{target.label}</h3><p>{target.sub}</p>
+        {target.cut && <p>Ruled out</p>}
+        <button className="btn btn-sm" onClick={() => setTarget(null)}>Close evidence</button>
+      </motion.aside>
+    </motion.div>}</AnimatePresence>
     <div className="network-evidence">
       <span>{active ? <><strong>{active.label}</strong> · {active.sub}{active.cut && " · Ruled out"}</> : "Hover for evidence or select a node to focus."}</span>
       {target && <button className="btn btn-sm" onClick={() => setTarget(null)}>Reset view</button>}

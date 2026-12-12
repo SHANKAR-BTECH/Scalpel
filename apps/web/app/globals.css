@@ -243,6 +243,10 @@ a.board-row { color: inherit; }
 .trace-stage { position: relative; overflow: auto; margin-top: 12px; }
 .trace-stage > .scene-layer { position: relative; }
 .trace-stage .network { isolation: isolate; }
+.network { position:relative }
+.focus-shade { position:absolute; inset:0; z-index:7; display:flex; justify-content:end; align-items:center; background:#15171c05 }
+.focus-shade aside { width:min(27%,280px); margin:16px; padding:24px; display:grid; gap:16px; background:#ffffffdf; backdrop-filter:blur(14px); border-radius:var(--r3); box-shadow:var(--e4); overflow-wrap:anywhere }
+[role=dialog].card { animation:none; box-shadow:var(--e4) }
 .network-evidence { position: sticky; left: 0; }
 .trace-stage .network-node { touch-action: pan-x pan-y; }
 .scene-layer[data-ready="false"] { position: absolute; visibility: hidden; }
@@ -251,7 +255,7 @@ a.board-row { color: inherit; }
 .network-node {
   display: block; width: 216px; height: 45px; padding: 4px 8px; text-align: left;
   background: white; border-radius: 6px; box-shadow: 0 6px 12px #11182718;
-  border-left: 4px solid #89919e; font-size: 13px; transition: box-shadow .18s;
+  border-left: 4px solid #89919e; font-size: 13px; transition: box-shadow .18s, opacity .3s;
 }
 .network-node strong, .network-node span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .network-node span { font-size: 11px; letter-spacing: -.015em; color: var(--muted); }
