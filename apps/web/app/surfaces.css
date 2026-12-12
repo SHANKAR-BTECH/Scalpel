@@ -1,0 +1,21 @@
+html { scrollbar-color:#a8adb5 #f9fafb; scroll-padding-top:100px }
+body { background:radial-gradient(ellipse 55% 540px at 72% 0,#ffe14d21,transparent),radial-gradient(#1622320a .8px,transparent 1px) center top/20px 20px,white }
+body::before { content:""; position:absolute; inset:0 0 auto; height:660px; opacity:.024; pointer-events:none; z-index:-1; background:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%23000' filter='url(%23n)' d='M0 0h180v180H0z'/%3E%3C/svg%3E") repeat 0 0/180px }
+.card,.glass { border-radius:var(--r3); box-shadow:var(--e2); border-color:#19213209; min-width:0 }
+.sheet,.queue-item { border-radius:var(--r2); box-shadow:var(--e1) }
+.queue-item-on { box-shadow:inset 4px 0 var(--hi),var(--e2) }
+.btn,.input,.glass-round { border-radius:var(--r1) }
+.chip,.switch,.switch::before,.tab-badge { border-radius:99px }
+.input::placeholder { color:#696d74 }
+.input:focus { box-shadow:0 0 0 4px #ffe14d66 }
+:where(a,button,summary,input,textarea,select,[tabindex]):focus-visible { outline:2px solid var(--ink); outline-offset:3px }
+footer { padding-top:var(--space-3); background:linear-gradient(90deg,transparent,#15171c22,transparent) top/100% 1px no-repeat }
+.footer-mark { display:inline-block; width:12px; height:14px; margin-right:8px; vertical-align:middle; background:linear-gradient(120deg,var(--ink) 50%,var(--hi) 51%); transform:skew(-18deg); animation:mark 7s var(--ease) infinite }
+footer a { transition:color .25s, text-decoration-color .25s }
+footer a:hover { color:var(--ink); text-decoration-color:#be9300 }
+@keyframes mark { 15%,100% { transform:skew(-18deg) rotateY(360deg) } }
+@media (prefers-reduced-motion:no-preference) and (min-width:768px) {
+ html { scroll-behavior:smooth }
+ a.board-row:hover,.queue-item:hover:not(:has(button,input,form,a,select,textarea)) { translate:0 -2px; box-shadow:var(--e3); position:relative; z-index:1 }
+ .board-row,.queue-item { transition:translate .28s var(--spring),box-shadow .3s,background .2s }
+}

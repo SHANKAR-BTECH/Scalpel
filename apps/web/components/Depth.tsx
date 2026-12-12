@@ -10,6 +10,13 @@ import { useEffect } from "react";
 export function Depth() {
   const still = useStill();
   useEffect(() => {
+    const header = document.querySelector(".topbar");
+    const update = () => header?.classList.toggle("scrolled", window.scrollY > 4);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, []);
+  useEffect(() => {
     if (!window.matchMedia?.("(pointer: fine)").matches || still) return;
     let on: HTMLElement | null = null;
     let raf = 0;
@@ -29,7 +36,10 @@ export function Depth() {
       if (button) {
         raf = requestAnimationFrame(() => {
           const r = button.getBoundingClientRect();
-          button.style.translate = `${(e.clientX - r.left - r.width / 2) * 0.045}px ${(e.clientY - r.top - r.height / 2) * 0.1}px`;
+          const x = (e.clientX - r.left - r.width / 2) * 0.05;
+          const y = (e.clientY - r.top - r.height / 2) * 0.1;
+          const strength = Math.min(1, 6 / Math.hypot(x, y));
+          button.style.translate = `${x * strength}px ${y * strength}px`;
         });
       }
       const el = target?.closest<HTMLElement>(".card:not([data-flat]), .lift");
