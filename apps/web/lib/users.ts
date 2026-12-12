@@ -4,11 +4,11 @@ export type Role = "officer" | "supervisor" | "auditor" | "telco" | "admin" | "v
 export interface User { id: string; name: string; role: Role; org: string; title: string; home: string; can: string[] }
 
 export const USERS: User[] = [
-  { id: "priya", name: "Priya Nair", role: "officer", org: "Bharat Demo Bank", title: "Fraud officer", home: "/inbox",
+  { id: "priya", name: "Priya Nair", role: "officer", org: "Aranya Bank", title: "Fraud officer", home: "/inbox",
     can: ["Opens police hold requests grouped into cases", "Follows the money and the phones", "Proposes exact holds and asks Telco-A to block phones"] },
-  { id: "vikram", name: "Vikram Rao", role: "supervisor", org: "Bharat Demo Bank", title: "Fraud supervisor", home: "/approvals",
+  { id: "vikram", name: "Vikram Rao", role: "supervisor", org: "Aranya Bank", title: "Fraud supervisor", home: "/approvals",
     can: ["Approves or rejects what the officer proposes (never their own)", "Watches every hold's deadlines"] },
-  { id: "meera", name: "Meera Iyer", role: "auditor", org: "Bharat Demo Bank", title: "Compliance and audit", home: "/assure",
+  { id: "meera", name: "Meera Iyer", role: "auditor", org: "Aranya Bank", title: "Compliance and audit", home: "/assure",
     can: ["Checks that holds match the traced money", "Downloads the evidence file for any case", "Proves nothing was edited later"] },
   { id: "imran", name: "Imran Shaikh", role: "telco", org: "Telco-A", title: "Telecom fraud analyst", home: "/telco",
     can: ["Finds the phone behind many cases (SIM boxes, shared handsets)", "Blocks handsets, SIMs and routes", "Refuses to block spoofed or protected numbers"] },

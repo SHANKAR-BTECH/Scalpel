@@ -1,4 +1,4 @@
-"""The product world for the website: Bharat Demo Bank and Telco-A, with named people.
+"""The product world for the website: Aranya Bank and Telco-A, with named people.
 
 Built from the same simulator the research used (make_world), then dressed for a product demo:
 names, police hold requests, victims' complaints, the scam calls behind them, and the phones that made
@@ -257,7 +257,7 @@ def build(seed: int = SEED) -> dict:
         "schema": "scalpel-product-world/1",
         "note": "Fictional. Built by pipeline/scalpel_sim/product.py from the Scalpel simulator. No real people, numbers or banks.",
         "seed": seed, "now": c,
-        "bank": {"name": "Bharat Demo Bank", "code": "BDB"}, "telco": {"name": "Telco-A"},
+        "bank": {"name": "Aranya Bank", "code": "BDB"}, "telco": {"name": "Telco-A"},
         "accounts": [{**{k: a[k] for k in ("id", "type", "openedAt", "kycChangedAt")}, "opening": opening[a["id"]], "holder": holders[a["id"]],
                       "phone": phones[a["id"]]["msisdn"],
                       "score": (None if a["id"] not in scored else {"muleScore": scored[a["id"]]["muleScore"],
@@ -273,7 +273,7 @@ def build(seed: int = SEED) -> dict:
         "requests": requests,
         "phones": phone_rows,
         "spoofedOwners": [{"msisdn": police_number, "account": spoof_owner, "holder": holders[spoof_owner]}],
-        "protectedNumbers": [{"msisdn": bank_helpline, "owner": "Bharat Demo Bank customer helpline (registered 1600 series)"}],
+        "protectedNumbers": [{"msisdn": bank_helpline, "owner": "Aranya Bank customer helpline (registered 1600 series)"}],
         "rigs": [{k: v for k, v in r.items()} for r in rigs],
         "soloSims": sorted(solo.values(), key=lambda s: s["msisdn"]),
         "calls": sorted(calls, key=lambda x: (x["at"], x["id"])),

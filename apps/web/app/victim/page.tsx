@@ -15,7 +15,7 @@ export default async function VictimPage() {
     const cp = W.complaints.find((c) => c.id === VICTIM_COMPLAINT);
     return (
       <div className="mx-auto max-w-[560px]">
-        <p className="label">Bharat Demo Bank · fraud complaints</p>
+        <p className="label">Aranya Bank · fraud complaints</p>
         <h1 className="mt-1">Follow your complaint</h1>
         <p className="mt-2 muted">Enter your complaint number and the acknowledgement number you were given when you reported the fraud.</p>
         <div className="card mt-5 p-5">
@@ -38,7 +38,7 @@ export default async function VictimPage() {
   const pct = Math.round((status.current / (steps.length - 1)) * 100);
   return (
     <div className="mx-auto max-w-[760px]">
-      <p className="label">Bharat Demo Bank · complaint status</p>
+      <p className="label">Aranya Bank · complaint status</p>
       <h1 className="mt-1">Hello, {status.name.split(" ")[0]}</h1>
       <p className="mt-2">{status.scamType} · complaint <strong className="mono">{status.complaint}</strong> (acknowledgement <span className="mono">{status.ack}</span>) · filed {day(status.reportedAt)}</p>
       <p className="mt-1 text-[13px] muted">As of {when(status.asOf, true)} (India time). This page updates by itself.</p>
@@ -86,7 +86,7 @@ export default async function VictimPage() {
         </section>
       </div>
       <Helpline />
-      <p className="mt-4 text-[12.5px] muted">Money that has already left the bank (cash, crypto, other banks) can&apos;t be held here. The figures cover only the money still in accounts at Bharat Demo Bank.</p>
+      <p className="mt-4 text-[12.5px] muted">Money that has already left the bank (cash, crypto, other banks) can&apos;t be held here. The figures cover only the money still in accounts at Aranya Bank.</p>
     </div>
   );
 }

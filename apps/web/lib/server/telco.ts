@@ -240,7 +240,7 @@ export function alerts(): Alert[] {
         g("Cell towers seen", `${st.towers.length}`, Math.min(1, st.towers.length / 12), st.towers.length <= 1),
       ],
       ai: scorecard("DISCONNECT", sc), options: ["DISCONNECT", "KEEP_LIVE"],
-      facts: [`Registered to the holder of account ${mulePhone.account} at Bharat Demo Bank`, caseId ? `That account is on ${caseId}` : "No bank case yet", "Police letter on file: keep the line live, the gang is being traced through it"],
+      facts: [`Registered to the holder of account ${mulePhone.account} at Aranya Bank`, caseId ? `That account is on ${caseId}` : "No bank case yet", "Police letter on file: keep the line live, the gang is being traced through it"],
       clash: "The investigating officer's letter asks Telco-A to keep this line live while they trace who it forwards to. Disconnecting now warns the gang.",
       cases: caseId ? [caseId] : [], sims: [], calls: [], linked: [{ msisdn: mulePhone.msisdn, account: mulePhone.account, name: v.a.holder.name, caseId }], reportable: true,
     });
@@ -412,7 +412,7 @@ export function traceView(a: Alert): TraceView {
     const sims: TNode[] = simIds.map((n) => ({ id: `s:${n}`, label: n, sub: a.kind === "IMEI" ? `KYC “${simOf.get(n)?.kycName ?? "unknown"}” · ${simOf.get(n)?.calls ?? 0} call${simOf.get(n)?.calls === 1 ? "" : "s"}` : `${a.calls.length} calls`, tone: "sim" }));
     const people: TNode[] = topP.map((p) => ({ id: `p:${p.to}`, label: p.cs[0]!.toName ?? p.to, sub: p.paid ? `paid ${Math.round(p.paid / 100).toLocaleString("en-IN")} rupees after the call` : `${p.cs.length} calls`, tone: "victim" }));
     const caseIds = [...new Set(topP.flatMap((p) => p.cs.map((c) => c.caseId)).filter(Boolean) as string[])];
-    const bank: TNode[] = caseIds.map((cid) => ({ id: `b:${cid}`, label: cid, sub: "Bharat Demo Bank complaint", tone: "bank" }));
+    const bank: TNode[] = caseIds.map((cid) => ({ id: `b:${cid}`, label: cid, sub: "Aranya Bank complaint", tone: "bank" }));
     const edges: [string, string][] = [];
     for (const p of topP) {
       for (const sim of new Set(p.cs.map((c) => c.sim))) if (simIds.includes(sim)) edges.push([`s:${sim}`, `p:${p.to}`]);
@@ -534,7 +534,7 @@ export function traceView(a: Alert): TraceView {
       "One SIM in one handset, registered to the account holder",
       "Scored the counters: call forwarding switched on to an unknown number",
       "11 OTP messages forwarded on, the pattern of a rented-out bank account",
-      "The phone is tied to a mule account at Bharat Demo Bank",
+      "The phone is tied to a mule account at Aranya Bank",
       "Police letter on file for this number",
     ],
   };

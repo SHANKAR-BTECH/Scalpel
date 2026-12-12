@@ -195,13 +195,13 @@ export default async function Telco() {
 
       <section className="mt-7">
         <h2>Requests from banks {openAsks.length > 0 && <span className="chip chip-blue ml-1 align-middle">{openAsks.length} new</span>}</h2>
-        {openAsks.length === 0 && <p className="mt-2 text-[14px] muted">No open requests. Bharat Demo Bank&apos;s officer can send one from any case.</p>}
+        {openAsks.length === 0 && <p className="mt-2 text-[14px] muted">No open requests. Aranya Bank&apos;s officer can send one from any case.</p>}
         <ul className="mt-2 space-y-2" id="asks" data-testid="asks">
           {openAsks.map((a) => {
             const t = phoneTarget(a.kind, a.value, d.now, d.checks);
             return (
               <li key={a.aid} className="card flex flex-wrap items-center justify-between gap-3 p-3">
-                <div className="text-[14px]"><p className="font-semibold">{t.label}</p><p className="muted text-[13px]">{userById(a.by)?.name}, Bharat Demo Bank · {a.caseId} · {ago(a.at, d.now)}</p>
+                <div className="text-[14px]"><p className="font-semibold">{t.label}</p><p className="muted text-[13px]">{userById(a.by)?.name}, Aranya Bank · {a.caseId} · {ago(a.at, d.now)}</p>
                   {(() => { const m = Math.round((a.at + ASK_CLOCK - d.now) / 60_000); return <span className={`chip mt-1 ${m < 0 ? "chip-bad" : "chip-grey"}`} data-testid="ask-clock">{m < 0 ? `Late: the 2-hour reply time ran out ${ago(a.at + ASK_CLOCK, d.now)}` : `Reply within ${m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`}`}</span>; })()}</div>
                 {(() => {
                   const al = alertForTarget(a.value);

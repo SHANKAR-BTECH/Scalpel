@@ -2,7 +2,7 @@
 
 Pitch: "Stop the money. Spare the innocent. Prove you followed the rules."
 Proportional fraud-response (hold/block) decision + lifecycle platform for Indian banks and telcos.
-Fictional "Bharat Demo Bank" + "Telco-A". Solo student project (Tech Mahindra internship). Submit 28 Dec 2026 (hard deadline 30 Dec).
+Fictional "Aranya Bank" + "Telco-A". Solo student project (Tech Mahindra internship). Submit 28 Dec 2026 (hard deadline 30 Dec).
 
 ## Working agreement
 - Claude writes the code. The user decides and gives it its human voice: README story, video, notices, taste.

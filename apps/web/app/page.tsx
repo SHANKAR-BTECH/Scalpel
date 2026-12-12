@@ -25,7 +25,7 @@ export default async function Home() {
     <div className="landing">
       <section className="hero">
         <div>
-          <p className="label">Bharat Demo Bank · Telco-A</p>
+          <p className="label">Aranya Bank · Telco-A</p>
           <h1 className="display mt-3">{["Hold the scam money,", "not the account.", "Block the scam phone,", "not the number."].map((line, i) =>
             <span key={line}>{line.split(" ").map((word, j) => <span key={j} style={{animationDelay: (i * 4 + j) * 32 + "ms"}}>{word} </span>)}</span>)}</h1>
           <p className="mt-4 max-w-[560px] text-[16.5px] muted">Scalpel traces the victims' money and the scam calls, holds only what was stolen, and records every step.</p>
@@ -40,7 +40,7 @@ export default async function Home() {
           <Orbit />
           <section className="bank-summary card">
             <div>
-              <h2>Right now at Bharat Demo Bank</h2>
+              <h2>Right now at Aranya Bank</h2>
               <dl className="summary-grid">
                 <div><dt className="label">Fraud complaints</dt><dd className="money text-[30px]"><CountUp delay={0} value={h.complaints} /></dd></div>
                 <div><dt className="label">Linked into cases</dt><dd className="money text-[30px]"><CountUp delay={80} value={h.cases} /></dd></div>

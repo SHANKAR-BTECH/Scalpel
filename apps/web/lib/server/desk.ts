@@ -672,21 +672,21 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
     const ref = holdRef(seq);
     drafts.push({ at: now, actor: u.id, type: "HOLD_PLACED", caseId: pre.caseId, payload: { pid, holdId, ref, account: pre.account, amount: pre.amount, requestId: v.request.id } });
     drafts.push({ at: now, actor: "system", type: "NOTICE_SENT", caseId: pre.caseId, payload: { holdId, ref, channel: "SMS and email" } });
-    notes.push({ to: `holder:${ref}`, text: `Bharat Demo Bank: ${inr(pre.amount)} in your account is on hold because of a police request linked to a fraud complaint. The rest of your money is free to use. Reference ${ref}. You can explain at the Scalpel portal.`, link: "/portal/status" });
+    notes.push({ to: `holder:${ref}`, text: `Aranya Bank: ${inr(pre.amount)} in your account is on hold because of a police request linked to a fraud complaint. The rest of your money is free to use. Reference ${ref}. You can explain at the Scalpel portal.`, link: "/portal/status" });
     notes.push({ to: pre.by, text: `${u.name} approved your hold of ${inr(pre.amount)} on ${holderName(v.a)}. Hold ${ref} placed and the holder told.`, link: `/case/${pre.caseId}` });
     notes.push({ to: "meera", text: `New hold ${ref}: ${inr(pre.amount)} on ${holderName(v.a)}`, link: "/assure" });
     msg = `Approved. Hold ${ref} placed and the account holder notified.`;
   } else if (approved && pre.kind === "RETURN") {
     drafts.push({ at: now, actor: u.id, type: "RETURNED", caseId: pre.caseId, payload: { holdId: pre.holdId!, order: pre.order as unknown as Json, split: (pre.split ?? []) as unknown as Json } });
     const row = fold(chain, now).holds.find((h) => h.hold.id === pre.holdId);
-    if (row) notes.push({ to: `holder:${row.ref}`, text: `Bharat Demo Bank: on ${pre.order?.ref ?? "an order"}, ${inr(pre.amount)} held under ${row.ref} has been returned to the fraud victims. The hold is closed.`, link: "/portal/status" });
+    if (row) notes.push({ to: `holder:${row.ref}`, text: `Aranya Bank: on ${pre.order?.ref ?? "an order"}, ${inr(pre.amount)} held under ${row.ref} has been returned to the fraud victims. The hold is closed.`, link: "/portal/status" });
     notes.push({ to: pre.by, text: `${u.name} approved returning ${inr(pre.amount)} from ${holderName(v.a)} to ${pre.split?.length ?? 0} victims.`, link: "/holds" });
     notes.push({ to: "meera", text: `${inr(pre.amount)} returned to victims on ${pre.caseId}`, link: "/assure" });
     msg = `Approved. ${inr(pre.amount)} returned to ${pre.split?.length ?? 0} victims.`;
   } else if (approved && pre.kind === "RELEASE") {
     drafts.push({ at: now, actor: u.id, type: "RELEASED", caseId: pre.caseId, payload: { holdId: pre.holdId!, note: pre.note } });
     const row = fold(chain, now).holds.find((h) => h.hold.id === pre.holdId);
-    if (row) notes.push({ to: `holder:${row.ref}`, text: `Bharat Demo Bank: the hold ${row.ref} on your account has been lifted. Your full balance is available.`, link: "/portal/status" });
+    if (row) notes.push({ to: `holder:${row.ref}`, text: `Aranya Bank: the hold ${row.ref} on your account has been lifted. Your full balance is available.`, link: "/portal/status" });
     notes.push({ to: pre.by, text: `${u.name} approved the release on ${holderName(v.a)}.`, link: "/holds" });
     msg = "Approved. Hold released and the holder told.";
   } else {
@@ -1104,7 +1104,7 @@ export async function askTelco(u: User, caseId: string, kind: TelcoAsk["kind"], 
     const d = fold(c, now);
     must(!d.asks.some((a) => !a.done && a.kind === kind && a.value === value), "Already asked; Telco-A has it.");
   });
-  await s.notify([{ at: now, to: "imran", text: `${u.name} (Bharat Demo Bank) asks Telco-A to look at ${kind === "IMEI" ? "handset" : kind === "ROUTE" ? "route" : "number"} ${value} (${caseId})`, link: "/telco" }]);
+  await s.notify([{ at: now, to: "imran", text: `${u.name} (Aranya Bank) asks Telco-A to look at ${kind === "IMEI" ? "handset" : kind === "ROUTE" ? "route" : "number"} ${value} (${caseId})`, link: "/telco" }]);
   return { message: "Sent to Telco-A." };
 }
 
@@ -1407,7 +1407,7 @@ export async function handoffReply(u: User, hid: string, caseId: string, reply: 
   must(h && h.links.some((l) => l.caseId === caseId), "No Telco-A handoff on this case.");
   must(!h.replies[caseId], "Already answered.");
   await s.append([{ at: now, actor: u.id, type: "HANDOFF_REPLY", caseId, payload: { hid, caseId, reply, late: now > h.due } }]);
-  await s.notify([{ at: now, to: h.by, text: `Bharat Demo Bank on ${caseId}: ${HANDOFF_LABEL[reply as HandoffReply]}${now > h.due ? " (after the 2-hour clock)" : ""}.`, link: `/telco/${h.alert}` }]);
+  await s.notify([{ at: now, to: h.by, text: `Aranya Bank on ${caseId}: ${HANDOFF_LABEL[reply as HandoffReply]}${now > h.due ? " (after the 2-hour clock)" : ""}.`, link: `/telco/${h.alert}` }]);
   return { message: `Sent to Telco-A: ${HANDOFF_LABEL[reply as HandoffReply]}.` };
 }
 
