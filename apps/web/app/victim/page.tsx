@@ -27,7 +27,7 @@ export default async function VictimPage() {
         <Helpline />
         {cp && (
           <div className="panel mt-4 p-4 text-[13px]" data-testid="victim-helper">
-            <p className="font-semibold">Demo helper</p>
+            <p className="font-semibold">Test sign-in details</p>
             <p className="mt-1">Complaint <span className="mono">{cp.id}</span> · acknowledgement <span className="mono">{cp.ack}</span></p>
             <p className="mt-1 muted">A real bank would never show this; it is here so you can try the page.</p>
           </div>

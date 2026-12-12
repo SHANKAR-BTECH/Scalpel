@@ -7,7 +7,7 @@ import { allHere, caseMoney } from "@/lib/server/money";
 import { inr, pct, ago, count, day } from "@/lib/format";
 import { ActForm } from "@/components/ActForm";
 import { tamperAction, closeCaseAction } from "@/app/actions";
-import { CHOICE_LABEL, REASONS } from "@/lib/server/judge";
+import { CHOICE_LABEL, REASONS, clueClashes } from "@/lib/server/judge";
 import { holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 import { LearningPanel } from "@/components/LearningPanel";
@@ -133,7 +133,7 @@ export default async function Assure() {
           <h2>Person and AI: every decision</h2>
           {people.length > 0 && <p className="text-[13px] muted">{count(people.length, "decisions")} · <span data-testid="agreed-opened">{people.filter((x) => withAi(x) && x.reviewed !== "unopened").length} agreed after looking</span> · <span data-testid="as-drafted">{people.filter((x) => withAi(x) && x.reviewed === "unopened").length} sent as drafted without opening</span> · <span data-testid="overruled">{people.filter((x) => !withAi(x)).length} changed the draft</span> · <span data-testid="changed-after-ai">{people.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>}
         </div>
-        {setup > 0 && <p className="mt-1 text-[12.5px] muted" data-testid="setup-note">{count(setup, "decisions")} made by the demo setup at reset {setup === 1 ? "is" : "are"} left out.</p>}
+        {setup > 0 && <p className="mt-1 text-[12.5px] muted" data-testid="setup-note">{count(setup, "decisions")} made by the setup at reset {setup === 1 ? "is" : "are"} left out.</p>}
         {(() => {
           // Her signed calls on who holds the money, written to the record as she signs, before anything goes to Vikram.
           const signed = m.cases.flatMap((c) => Object.entries(d.trails.get(c.id)?.calls ?? {}).filter(([a]) => !d.decisionByAccount.has(a)).map(([a, k]) => ({ a, k, caseId: c.id })))
@@ -217,6 +217,12 @@ export default async function Assure() {
               <div><dt className="label">Supervisor: brief mistakes caught</dt><dd className={`money text-[20px] ${vWrong > vCaught ? "text-[var(--bad)]" : ""}`} data-testid="cw-v-caught">{vCaught} of {vWrong}</dd></div>
             </dl>
             <p className="mt-2 text-[12px] muted">A mistake counts as caught when the officer changed the draft (once per plan) or the supervisor disagreed with that check.</p>
+            {(() => {
+              // Model clues that an account's own statement disproves: shown struck through, never citable.
+              const m2 = model();
+              const hits = m2.cases.flatMap((c) => c.accounts.map((id) => m2.accounts.get(id)!).filter((v) => v.a.score && clueClashes(v).length).map((v) => ({ c: c.id, v })));
+              return <p className="mt-2 text-[13px]" data-testid="clue-clashes">{hits.length ? <>{hits.length} model clue{hits.length === 1 ? "" : "s"} on case accounts disagree{hits.length === 1 ? "s" : ""} with the account&apos;s own statement ({hits.slice(0, 3).map((h) => `${holderName(h.v.a)}, ${h.c}`).join("; ")}{hits.length > 3 ? "; …" : ""}). They are shown struck through, can&apos;t be cited, and the account goes to the officer&apos;s own call.</> : "No model clue disagrees with an account's own statement."}</p>;
+            })()}
           </section>
         );
       })()}
@@ -236,7 +242,7 @@ export default async function Assure() {
           <section className="mt-6 card p-4" data-testid="scorecard">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2>Supervisor as reviewer</h2>
-              <p className="text-[13px] muted">{count(rv.length, "holds")} decided on his review{seeds.length ? ` · ${seeds.filter((p) => p.status !== "pending").length} of ${seeds.length} demo-seed holds done` : ""}</p>
+              <p className="text-[13px] muted">{count(rv.length, "holds")} decided on his review{seeds.length ? ` · ${seeds.filter((p) => p.status !== "pending").length} of ${seeds.length} setup holds done` : ""}</p>
             </div>
             <dl className="mt-3 grid gap-3 text-[14px] sm:grid-cols-4">
               <div><dt className="label">Holds with a problem, approved</dt><dd className={`money text-[20px] ${flawedApproved ? "text-[var(--bad)]" : ""}`} data-testid="sc-flawed">{flawedApproved}</dd></div>

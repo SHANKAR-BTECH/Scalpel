@@ -30,7 +30,7 @@ export default async function Home() {
             <span key={line}>{line.split(" ").map((word, j) => <span key={j} style={{animationDelay: (i * 4 + j) * 32 + "ms"}}>{word} </span>)}</span>)}</h1>
           <p className="mt-4 max-w-[560px] text-[16.5px] muted">Scalpel traces the victims' money and the scam calls, holds only what was stolen, and records every step.</p>
           <div className="hero-actions">
-            <Link href="/login" className="btn btn-primary">Sign in to the demo</Link>
+            <Link href="/login" className="btn btn-primary">Sign in</Link>
             <Link href="/portal" className="btn btn-ghost">My money is on hold</Link>
             <Link href="/victim" className="btn btn-ghost" data-testid="home-victim">I lost money to a fraud</Link>
             <Link href="/verify" className="btn btn-ghost">Verify an evidence file</Link>

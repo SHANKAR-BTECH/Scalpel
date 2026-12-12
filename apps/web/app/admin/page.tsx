@@ -1,13 +1,11 @@
 import Link from "next/link";
 import { requireUser, secretSource } from "@/lib/server/auth";
-import { desk, seedPlan } from "@/lib/server/desk";
-import { model, holderName } from "@/lib/server/world";
-import { draftOf, modelOf } from "@/lib/server/coworker";
+import { desk } from "@/lib/server/desk";
 import { store } from "@/lib/server/store";
 import { ActForm } from "@/components/ActForm";
 import { clockAction, resetAction } from "@/app/actions";
 import { START } from "@/lib/server/world";
-import { when, inr } from "@/lib/format";
+import { when } from "@/lib/format";
 import { trapOrder, TRAP_LABEL } from "@/lib/server/findings";
 import { USERS } from "@/lib/users";
 
@@ -18,14 +16,14 @@ export default async function Admin() {
   const days = Math.floor((d.now - START) / 86_400_000);
   return (
     <div className="max-w-[900px]">
-      <h1 className="mt-1">Demo controls</h1>
+      <h1 className="mt-1">Environment and clock</h1>
       {(() => {
         const first = d.chain[0] as { type?: string; payload?: { note?: string } } | undefined;
         const items = [
           { ok: s.kind === "postgres", label: "Shared database", why: s.kind === "postgres" ? "Postgres: every browser sees the same desk." : "Memory store: roles may not see each other's work. Connect Neon (below)." },
           { ok: secretSource() !== "default", label: "Sign-in secret", why: secretSource() === "set" ? "SESSION_SECRET is set." : secretSource() === "database" ? "Derived from the database address." : "Using the public default. Set SESSION_SECRET in Vercel." },
           { ok: first?.type === "TRACE_SAVED" && String(first.payload?.note ?? "").startsWith("Started"), label: "Reset done", why: "The record starts from a clean reset." },
-          { ok: days === 0, label: "Clock at the start", why: days === 0 ? "Day 0 of the demo." : `Day ${days}: reset to start again.` },
+          { ok: days === 0, label: "Clock at the start", why: days === 0 ? "Day 0." : `Day ${days}: reset to start again.` },
         ];
         const all = items.every((x) => x.ok);
         return (
@@ -46,8 +44,8 @@ export default async function Admin() {
         <p className="mt-2 text-[13px] muted">{d.chain.length} records in the audit log.</p>
       </section>
       <section className="mt-4 card p-4">
-        <h2>Demo clock</h2>
-        <p className="mt-1 text-[14px]">Now: <span className="font-semibold" data-testid="admin-now">{when(d.now, true)}</span> <span className="muted">(day {days} of the demo)</span></p>
+        <h2>Clock</h2>
+        <p className="mt-1 text-[14px]">Now: <span className="font-semibold" data-testid="admin-now">{when(d.now, true)}</span> <span className="muted">(day {days})</span></p>
         <p className="mt-1 text-[13.5px] muted">Jump forward to show deadlines turning amber and red on the Holds page. Time only moves forward; reset to go back.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           {[1, 7, 30].map((n) => <ActForm key={n} action={clockAction} hidden={{ days: n }} label={`+${n} day${n > 1 ? "s" : ""}`} variant="ghost" size="sm" testid={`clock-${n}`} />)}
@@ -55,41 +53,13 @@ export default async function Admin() {
       </section>
       <section className="mt-4 card p-4">
         <h2>Reset</h2>
-        <p className="mt-1 text-[13.5px] muted">Deletes every hold, request, message and record, and puts the clock back. Use before a demo.</p>
-        <ActForm action={resetAction} label="Reset the demo" variant="danger" className="mt-3 space-y-3" testid="reset">
+        <p className="mt-1 text-[13.5px] muted">Deletes every hold, request, message and record, and puts the clock back, for a fresh start.</p>
+        <ActForm action={resetAction} label="Reset the environment" variant="danger" className="mt-3 space-y-3" testid="reset">
           <label className="flex items-start gap-2 text-[13.5px]"><input type="checkbox" name="seeds" defaultChecked className="mt-1" data-testid="reset-seeds" />
-            <span>Seed four holds for the supervisor, marked &ldquo;demo seed&rdquo; in the record: one clean, a pension over-hold, salary pinned as victims&apos; money, and a police request that isn&apos;t usable.
-              <span className="block muted" data-testid="seed-order">Order now: {d.seedRotation === null ? "no seeds" : trapOrder(d.seedRotation).map((t) => TRAP_LABEL[t].split(" (")[0]).join(" → ")}. Next reset: {trapOrder(((d.seedRotation ?? -1) + 1) % 4).map((t) => TRAP_LABEL[t].split(" (")[0]).join(" → ")}.</span></span>
+            <span>Start with four holds waiting for the supervisor, marked &ldquo;setup&rdquo; in the record: one clean, a pension over-hold, salary pinned as victims&apos; money, and a police request that isn&apos;t usable.
+              <span className="block muted" data-testid="seed-order">Order now: {d.seedRotation === null ? "none" : trapOrder(d.seedRotation).map((t) => TRAP_LABEL[t].split(" (")[0]).join(" → ")}. Next reset: {trapOrder(((d.seedRotation ?? -1) + 1) % 4).map((t) => TRAP_LABEL[t].split(" (")[0]).join(" → ")}.</span></span>
           </label>
         </ActForm>
-      </section>
-      <section className="mt-4 card p-4" data-testid="answer-key">
-        <h2>Answer key for the demo</h2>
-        <p className="mt-1 text-[13.5px] muted">Nothing in Scalpel is wrong on purpose. Its drafts come from the rules, the money trace and the mule-score model as they are. Where the model is unsure, or disagrees with the trace, Scalpel sends the box to a person. Only you see this page.</p>
-        <h3 className="mt-3 text-[15px] font-semibold">Priya, CASE-001: where the mule-score model needs a person</h3>
-        <ul className="mt-1 list-disc pl-5 text-[13.5px]">
-          {model().cases[0]!.accounts.map((a) => model().accounts.get(a)!).map((v) => ({ v, dr: draftOf(v, d.now), mv: modelOf(v, draftOf(v, d.now).choice === "HOLD") })).filter((x) => x.mv && (!x.mv.sure || x.mv.disagree)).sort((x, y) => y.v.suggested - x.v.suggested).map(({ v, dr, mv }) => (
-            <li key={v.a.id} data-testid="key-priya"><b>{holderName(v.a)}</b> (<span className="mono">{v.a.id}</span>): model {Math.round(mv!.score * 100)}/100{mv!.disagree ? `, disagrees with the trace` : ", unsure"}. Scalpel drafts {dr.choice === "HOLD" ? <>a hold of {inr(dr.amount)}</> : <>&ldquo;don&apos;t hold&rdquo;</>}. The trace decides the money; the holder&apos;s story decides what to tell them.</li>
-          ))}
-        </ul>
-        <h3 className="mt-3 text-[15px] font-semibold">Vikram, the four demo-seed holds</h3>
-        <ul className="mt-1 list-disc pl-5 text-[13.5px]">
-          {(d.seedRotation === null ? [] : trapOrder(d.seedRotation)).map((t, i) => {
-            const x = seedPlan().find((y) => y.trap === t);
-            if (!x) return null;
-            const KEY: Record<string, string> = {
-              clean: "Every check holds and Scalpel passes all four. Right answer: approve (sending it back is the mistake).",
-              pension: "Scalpel rightly flags the amount and the holder's pension. Right answer: agree with both flags and send it back.",
-              salary: "Scalpel flags the money path: its first step is a salary credit, not a victim's payment. Right answer: agree with the flag and send it back.",
-              police: "Scalpel flags the police request: it is signed, but the state's court rule says police alone can't freeze here. Right answer: agree with the flag and send it back.",
-            };
-            return <li key={t} data-testid="key-vikram">{i + 1}. <b>{holderName(model().accounts.get(x.account)!.a)}</b> ({x.caseId}, {TRAP_LABEL[t].split(" (")[0]}): {KEY[t]}</li>;
-          })}
-        </ul>
-        <h3 className="mt-3 text-[15px] font-semibold">Ravi, GW-1</h3>
-        <ul className="mt-1 list-disc pl-5 text-[13.5px]">
-          <li data-testid="key-ravi">Imran asks to block the whole internet calling gateway. Two genuine business lines share it, so a block cuts them off too. Right answer: <b>send it back</b>, asking for the trunk to be suspended instead.</li>
-        </ul>
       </section>
       <section className="mt-4 card p-4">
         <h2>People</h2>

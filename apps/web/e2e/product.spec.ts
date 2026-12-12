@@ -823,10 +823,10 @@ test("Lakshmi's \"Not my number\" report: he looks up her ID, cuts what she neve
 test("Vikram works Scalpel's brief on the four demo seeds; Scalpel itself flags the hold whose money path starts at a salary", async ({ browser }) => {
   const admin = await as(browser, "asha");
   await admin.getByTestId("reset").click();
-  await expect(admin.getByTestId("reset-result")).toContainText("four demo-seed holds");
+  await expect(admin.getByTestId("reset-result")).toContainText("four setup holds");
   await admin.reload();
-  await expect(admin.getByTestId("key-vikram")).toHaveCount(4);
-  await expect(admin.getByTestId("answer-key")).toContainText("Nothing in Scalpel is wrong on purpose");
+  // No answer key in the product: the admin page only shows the order of the setup holds.
+  await expect(admin.getByTestId("answer-key")).toHaveCount(0);
   const vikram = await as(browser, "vikram");
   await vikram.goto("/approvals");
   await expect(vikram.locator("[data-testid=pending-item][data-seed=yes]")).toHaveCount(4);

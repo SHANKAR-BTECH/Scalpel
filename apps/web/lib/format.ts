@@ -6,6 +6,10 @@ export function inr(p: number, opts: { paise?: boolean } = {}): string {
   return `${p < 0 ? "-" : ""}₹${rest ? `${rest},${last3}` : last3}${opts.paise && ps ? "." + String(ps).padStart(2, "0") : ""}`;
 }
 /** Short form for big totals: ₹6.79 lakh, ₹1.2 crore. */
+/** The difference of two amounts as the screen shows them (each rounded down to the rupee), so "a + b = c" adds up
+ *  on screen to the rupee. */
+export const shownDiff = (a: number, b: number) => Math.floor(Math.round(a) / 100) * 100 - Math.floor(Math.round(b) / 100) * 100;
+
 export function inrShort(p: number): string {
   const r = p / 100;
   // Rounded down like every other figure, so a short form never reads more than the exact one.

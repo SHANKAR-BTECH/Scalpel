@@ -10,7 +10,7 @@ import { Depth } from "@/components/Depth";
 
 export const metadata: Metadata = {
   title: "Scalpel · hold the scam money, block the scam phone",
-  description: "A demo product for a bank and a telecom company: follow scam money and the phones behind it, hold only the traced amount, block only the real source, and prove every step. Fictional data.",
+  description: "A product for a bank and a telecom company: follow scam money and the phones behind it, hold only the traced amount, block only the real source, and prove every step. Fictional data.",
 };
 
 export const dynamic = "force-dynamic";

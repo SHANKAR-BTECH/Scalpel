@@ -1,4 +1,4 @@
-/** The law behind the demo, stated exactly: what each source says, how strong it is, and what Scalpel does with it.
+/** The law behind Scalpel, stated exactly: what each source says, how strong it is, and what Scalpel does with it.
  *  Every line was checked against the source on 30 Nov 2026. */
 const ROWS: { title: string; kind: string; says: string; scalpel: string; href: string; source: string }[] = [
   {
@@ -40,18 +40,18 @@ const ROWS: { title: string; kind: string; says: string; scalpel: string; href: 
 ];
 
 const CLAIMS = [
-  "Two-person approval (one person proposes a hold, another approves) is good practice in banks. The demo does not claim it is an RBI rule.",
-  "FRI is DoT's Financial Fraud Risk Indicator: a risk band on a mobile number that banks can see. Banks in this demo see only that band, never call records.",
+  "Two-person approval (one person proposes a hold, another approves) is good practice in banks. Scalpel does not claim it is an RBI rule.",
+  "FRI is DoT's Financial Fraud Risk Indicator: a risk band on a mobile number that banks can see. Banks here see only that band, never call records.",
   "CEIR is DoT's Central Equipment Identity Register, which blocks a stolen or misused handset on every network. Telco-A asks DoT for it; it cannot block nationally itself.",
-  "The 90-day line on Telco-A's watch list is Telco-A's own demo policy, not a law.",
-  "The mule-score model and the rules engine are a student demo on simulated data. They are not a certified fraud system.",
+  "The 90-day line on Telco-A's watch list is Telco-A's own policy, not a law.",
+  "The mule-score model and the rules engine are built and tested on simulated data. They are not a certified fraud system.",
   "Nothing here is legal advice, and no screen is an official order.",
 ];
 
 export default function Legal() {
   return (
     <div className="mx-auto max-w-[900px]">
-      <h1 className="mt-1">The law behind the demo</h1>
+      <h1 className="mt-1">The law behind Scalpel</h1>
       <p className="mt-2 muted">What each source says, how strong it is, and what Scalpel does with it. Each line was checked against the source on 30 Nov 2026.</p>
       <ol className="mt-5 space-y-4" data-testid="legal-sources">
         {ROWS.map((r) => (
@@ -65,7 +65,7 @@ export default function Legal() {
         ))}
       </ol>
       <section className="mt-6 card p-4" data-testid="not-claimed">
-        <h2>What this demo does not claim</h2>
+        <h2>What Scalpel does not claim</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-[14px]">{CLAIMS.map((c) => <li key={c}>{c}</li>)}</ul>
       </section>
     </div>

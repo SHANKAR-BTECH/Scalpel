@@ -1,4 +1,4 @@
-/** Top bar: the Scalpel mark, the pages this person can use, the demo clock, the bell and who is signed in. */
+/** Top bar: the Scalpel mark, the pages this person can use, the clock, the bell and who is signed in. */
 import Link from "next/link";
 import { currentUser, holderRef } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
@@ -47,10 +47,9 @@ export async function Header() {
     <header className="topbar sticky top-0 z-40 no-print">
       <div className="mx-auto flex w-full max-w-[1760px] flex-wrap items-center gap-x-8 gap-y-1 px-4 py-2.5 sm:px-6 lg:px-10">
         <HomeLink />
-        <span className="demo-tag -ml-5" title="Fictional people, banks and numbers. Not legal advice." data-testid="demo-tag">Demo</span>
         <NavLinks links={links} />
         <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2.5">
-          {d && <span className="hidden items-center gap-1.5 text-[12.5px] muted md:flex" title="Demo clock" data-testid="demo-clock"><span className="live-dot" />{when(d.now)}</span>}
+          {d && <span className="hidden items-center gap-1.5 text-[12.5px] muted md:flex" title="Clock" data-testid="demo-clock"><span className="live-dot" />{when(d.now)}</span>}
           {s.kind === "memory" && u?.role === "admin" && <span className="chip chip-warn">Memory store</span>}
           {(u || !ref) && <LiveBell signedIn={Boolean(u)} />}
           {u ? (

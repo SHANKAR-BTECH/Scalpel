@@ -22,10 +22,10 @@ export const RANK_OK = /Superintendent|Commissioner|Inspector General|Director G
 export interface Officer { name: string; rank: string; station: string; email: string; phone: string }
 /** The state police officer directory Telco-A's nodal desk keeps (fictional). */
 export const OFFICERS: Officer[] = [
-  { name: "Ajay Kumar Singh", rank: "Superintendent of Police (Cyber)", station: "Cyber Crime PS, Gaya", email: "sp-cyber.gaya@bihar.police.demo", phone: "+91 631 222 0451" },
-  { name: "Meenakshi Iyer", rank: "Superintendent of Police (Cyber)", station: "Cyber Crime PS, Patna", email: "sp-cyber.patna@bihar.police.demo", phone: "+91 612 221 7730" },
-  { name: "Rakesh Tiwari", rank: "Inspector", station: "Kothrud PS, Pune", email: "pi.kothrud@mh.police.demo", phone: "+91 20 2538 1100" },
-  { name: "Dinesh Yadav", rank: "Sub-Inspector", station: "Cyber Crime PS, Bengaluru", email: "si.cyber.blr@ka.police.demo", phone: "+91 80 2294 3301" },
+  { name: "Ajay Kumar Singh", rank: "Superintendent of Police (Cyber)", station: "Cyber Crime PS, Gaya", email: "sp-cyber.gaya@bihar.police.example", phone: "+91 631 222 0451" },
+  { name: "Meenakshi Iyer", rank: "Superintendent of Police (Cyber)", station: "Cyber Crime PS, Patna", email: "sp-cyber.patna@bihar.police.example", phone: "+91 612 221 7730" },
+  { name: "Rakesh Tiwari", rank: "Inspector", station: "Kothrud PS, Pune", email: "pi.kothrud@mh.police.example", phone: "+91 20 2538 1100" },
+  { name: "Dinesh Yadav", rank: "Sub-Inspector", station: "Cyber Crime PS, Bengaluru", email: "si.cyber.blr@ka.police.example", phone: "+91 80 2294 3301" },
 ];
 
 export type LeaOutcome = "RELEASE" | "NARROW" | "REFUSE";

@@ -16,15 +16,15 @@ export const USERS: User[] = [
     can: ["Imran's shift lead: the second person on big steps (blocking a gateway, barring a handset with many SIMs) and on any red check Imran overrules", "Signs on his own login, or sends the call back with a reason"] },
   { id: "victim", name: "Geeta Bose", role: "victim", org: "Fraud victim", title: "Complaint C00012, Kanpur", home: "/victim",
     can: ["See the progress of your complaint"] },
-  { id: "asha", name: "Asha Kulkarni", role: "admin", org: "Scalpel demo", title: "Demo admin", home: "/admin",
-    can: ["Resets the demo", "Moves the clock forward to show deadlines", "Sees whether the shared database is connected"] },
+  { id: "asha", name: "Asha Kulkarni", role: "admin", org: "Scalpel", title: "Environment admin", home: "/admin",
+    can: ["Resets the environment", "Moves the clock forward to show deadlines", "Sees whether the shared database is connected"] },
 ];
 
 /** Who did the demo's seeded work at reset. Not people, and no one can sign in as them (sign-in reads USERS only).
  *  Two ids, because the seeded hold still goes through the two-person rule. */
 export const SEED_USERS: User[] = [
-  { id: "system:seed", name: "Demo setup", role: "officer", org: "Scalpel demo", title: "Seeded at reset", home: "/", can: [] },
-  { id: "system:seed-check", name: "Demo setup (check)", role: "supervisor", org: "Scalpel demo", title: "Seeded at reset", home: "/", can: [] },
+  { id: "system:seed", name: "Setup", role: "officer", org: "Scalpel", title: "Set up at reset", home: "/", can: [] },
+  { id: "system:seed-check", name: "Setup (check)", role: "supervisor", org: "Scalpel", title: "Set up at reset", home: "/", can: [] },
 ];
 
 export const userById = (id: string) => USERS.find((u) => u.id === id) ?? SEED_USERS.find((u) => u.id === id);
