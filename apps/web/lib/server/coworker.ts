@@ -10,7 +10,7 @@
 import { reasonChecks, type CallRole, type ReasonCheck } from "./reasons";
 import { createHash } from "node:crypto";
 import { model, holderName, W, type AccountView } from "./world";
-import { aiView, type Choice } from "./judge";
+import { aiView, clueClash, type Choice } from "./judge";
 import { party } from "./bank";
 import { inr, when } from "@/lib/format";
 import type { Desk } from "./desk";
@@ -33,7 +33,9 @@ export interface Evidence { id: string; at: number; from: string; amount: number
   /** Victims' money in this payment (for "move" and "out" rows). */
   victims?: number }
 /** A fact about the holder she can cite. `dir`: which way it points (towards a mule, or towards an ordinary holder). */
-export interface Fact { id: string; label: string; dir: "up" | "down" | null }
+export interface Fact { id: string; label: string; dir: "up" | "down" | null;
+  /** A model clue the account's own statement disproves: what the statement shows. Struck through; can't be cited. */
+  disproved?: string }
 export type Read = "mule" | "innocent" | "takeover" | "unsure";
 export interface DraftRow {
   account: string; name: string; sub: string; hop: number | null;
@@ -234,7 +236,10 @@ function factsFor(v: AccountView, now: number, band: string | undefined, swap: b
   // The model's strongest clues (the account's age is already a fact above).
   // Only clues whose words point the same way as their push (a "call forwarding on" clue that lowered the score, or a
   // "business current account" clue on a savings account, would read as nonsense to a reviewer).
-  for (const c of [...(v.a.score?.why ?? [])].filter((x) => !/long history|opened only/i.test(x.clue) && clueAgrees(x.clue, x.push, v.a.type)).sort((a, b) => Math.abs(b.push) - Math.abs(a.push)).slice(0, 3)) f.push({ id: `fact:clue:${c.clue}`, label: c.clue, dir: c.push > 0 ? "up" : "down" });
+  for (const c of [...(v.a.score?.why ?? [])].filter((x) => !/long history|opened only/i.test(x.clue) && clueAgrees(x.clue, x.push, v.a.type)).sort((a, b) => Math.abs(b.push) - Math.abs(a.push)).slice(0, 3)) {
+    const no = clueClash(v.a.id, c.clue);
+    f.push(no ? { id: `fact:clue:${c.clue}`, label: `Model read: ${c.clue.charAt(0).toLowerCase()}${c.clue.slice(1)}`, dir: null, disproved: no } : { id: `fact:clue:${c.clue}`, label: c.clue, dir: c.push > 0 ? "up" : "down" });
+  }
   return f;
 }
 
@@ -302,13 +307,16 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
     const mules = Object.entries(calls).filter(([, x]) => x.role === "mule").map(([a]) => a);
     const mv2 = tr.source === "scalpel" && dr.choice === "HOLD" ? (mules.includes(v.a.id) ? v : liveCase(caseId, tr.leftOut ?? [], tr.cuts ?? [], [...mules, v.a.id])?.views.get(v.a.id)) : null;
     const ifMule = mv2 ? draftOf(mv2, d.now, band).amount : dr.amount;
+    const facts = factsFor(v, d.now, band, swap, casesOf(v.a.id));
+    // A model clue its own statement disproves sends the account to her own call, whatever the score.
+    const clashed = facts.some((f) => f.disproved);
     return {
-      draft, read, police: flag === MAG_FLAG, group: mv?.reads === "mule" && dr.choice === "HOLD" && (!flag || flag === MAG_FLAG) ? "mule" as const
+      draft, read, police: flag === MAG_FLAG, group: clashed ? "call" as const : mv?.reads === "mule" && dr.choice === "HOLD" && (!flag || flag === MAG_FLAG) ? "mule" as const
         // The model reading an innocent holder while the trace finds victims' money is the normal case for a shop paid
         // with scam money: it doesn't keep a small fair share out of the batch. Any other flag does.
         : (!flag || flag === MAG_FLAG || flag.startsWith(mv?.disagree ?? "\u0000")) && read === "innocent" && (dr.choice !== "HOLD" || dr.amount < BATCH_UNDER) ? "batch" as const : "call" as const,
       reasons: reasonChecks(v, d.now, ev.filter((e) => e.kind === "victim" || e.kind === "move"), swap, casesOf(v.a.id), vs),
-      ledger, facts: factsFor(v, d.now, band, swap, casesOf(v.a.id)), cite: ev.filter((e) => e.kind === "victim" || e.kind === "move").sort((a, b) => b.amount - a.amount)[0]?.id ?? null,
+      ledger, facts, cite: ev.filter((e) => e.kind === "victim" || e.kind === "move").sort((a, b) => b.amount - a.amount)[0]?.id ?? null,
       call, stale: Boolean(call && movedPast(call.amount, dr.amount)), ifMule, opened: d.opened?.get(caseId)?.has(v.a.id) ?? false, emptied: !reach.has(v.a.id),
       account: v.a.id, name: holderName(v.a), hop: v.hop,
       sub: `${TYPE[v.a.type] ?? v.a.type}, ${v.a.holder.city}, opened ${age > YEAR ? `${Math.floor(age / YEAR)} yr ago` : `${Math.max(1, Math.round(age / 86_400_000))} days ago`}`,
@@ -370,6 +378,8 @@ export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; t
   };
   // A request with a defect that the bank holds on anyway (its own grounds) says so, the same way the intake does.
   if (r.defect && truth("police", r)) says.police[0] = `The bank may hold on its own grounds; the request itself has a defect (${r.defect}).`;
+  // A request for the whole account is flagged in plain words: the hold stays at the victims' money traced here.
+  if (/whole account/.test(police.asked)) { says.police[0] += ` It asks for the whole account: the hold covers only the ${inr(r.traced)} of victims' money traced here.`; says.police[1] += " It also asks for the whole account."; }
   const checks = BRIEF_KEYS.map((k) => { const pass = aiPass(k, r, L); return { key: k, title: BRIEF_TITLE[k], pass, says: says[k][pass ? 0 : 1], fact: fact[k], must: !pass || (changed && (k === "path" || k === "amount")), spot: false }; });
   const passed = checks.filter((c) => c.pass);
   if (passed.length) {

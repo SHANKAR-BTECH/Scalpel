@@ -260,7 +260,7 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "PROOF_CHECK": return `${who} spot-checked a hold on ${acct}: ${p.ok ? "it matched the record" : "it did not match the record"}`;
     case "PROOF_SIGNED": return `${who} signed the proof of the case's holds`;
     case "SEED_HOLDS": return "Four holds were placed for the supervisor's review";
-    case "CLOCK_MOVED": return `${who} moved the demo clock on ${count(Number(p.days) || 0, "days")}`;
+    case "CLOCK_MOVED": return `${who} moved the clock on ${count(Number(p.days) || 0, "days")}`;
     case "LEA_CHECK": return `${who} checked a police request (${p.ref}): ${p.ok ? "it matched" : "it did not match"}`;
     case "LEA_DECISION": return `${who} decided a police request: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;
     case "RETURN_CHECK": return `${who} checked a request to bring numbers back into service`;

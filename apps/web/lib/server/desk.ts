@@ -4,7 +4,7 @@
  * cannot approve the same proposal twice or approve their own proposal.
  */
 import { DeskError, must } from "./validate";
-import { inr, when as whenOf } from "@/lib/format";
+import { inr, shownDiff, when as whenOf } from "@/lib/format";
 import { createHash } from "node:crypto";
 import {
   verifyChain, createHold, applyEvent, clockViews, settle, evaluateGate,
@@ -672,21 +672,21 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
     const ref = holdRef(seq);
     drafts.push({ at: now, actor: u.id, type: "HOLD_PLACED", caseId: pre.caseId, payload: { pid, holdId, ref, account: pre.account, amount: pre.amount, requestId: v.request.id } });
     drafts.push({ at: now, actor: "system", type: "NOTICE_SENT", caseId: pre.caseId, payload: { holdId, ref, channel: "SMS and email" } });
-    notes.push({ to: `holder:${ref}`, text: `Bharat Demo Bank: ${inr(pre.amount)} in your account is on hold because of a police request linked to a fraud complaint. The rest of your money is free to use. Reference ${ref}. You can explain at the Scalpel portal.`, link: "/portal/status" });
+    notes.push({ to: `holder:${ref}`, text: `SDB Bank: ${inr(pre.amount)} in your account is on hold because of a police request linked to a fraud complaint. The rest of your money is free to use. Reference ${ref}. You can explain at the Scalpel portal.`, link: "/portal/status" });
     notes.push({ to: pre.by, text: `${u.name} approved your hold of ${inr(pre.amount)} on ${holderName(v.a)}. Hold ${ref} placed and the holder told.`, link: `/case/${pre.caseId}` });
     notes.push({ to: "meera", text: `New hold ${ref}: ${inr(pre.amount)} on ${holderName(v.a)}`, link: "/assure" });
     msg = `Approved. Hold ${ref} placed and the account holder notified.`;
   } else if (approved && pre.kind === "RETURN") {
     drafts.push({ at: now, actor: u.id, type: "RETURNED", caseId: pre.caseId, payload: { holdId: pre.holdId!, order: pre.order as unknown as Json, split: (pre.split ?? []) as unknown as Json } });
     const row = fold(chain, now).holds.find((h) => h.hold.id === pre.holdId);
-    if (row) notes.push({ to: `holder:${row.ref}`, text: `Bharat Demo Bank: on ${pre.order?.ref ?? "an order"}, ${inr(pre.amount)} held under ${row.ref} has been returned to the fraud victims. The hold is closed.`, link: "/portal/status" });
+    if (row) notes.push({ to: `holder:${row.ref}`, text: `SDB Bank: on ${pre.order?.ref ?? "an order"}, ${inr(pre.amount)} held under ${row.ref} has been returned to the fraud victims. The hold is closed.`, link: "/portal/status" });
     notes.push({ to: pre.by, text: `${u.name} approved returning ${inr(pre.amount)} from ${holderName(v.a)} to ${pre.split?.length ?? 0} victims.`, link: "/holds" });
     notes.push({ to: "meera", text: `${inr(pre.amount)} returned to victims on ${pre.caseId}`, link: "/assure" });
     msg = `Approved. ${inr(pre.amount)} returned to ${pre.split?.length ?? 0} victims.`;
   } else if (approved && pre.kind === "RELEASE") {
     drafts.push({ at: now, actor: u.id, type: "RELEASED", caseId: pre.caseId, payload: { holdId: pre.holdId!, note: pre.note } });
     const row = fold(chain, now).holds.find((h) => h.hold.id === pre.holdId);
-    if (row) notes.push({ to: `holder:${row.ref}`, text: `Bharat Demo Bank: the hold ${row.ref} on your account has been lifted. Your full balance is available.`, link: "/portal/status" });
+    if (row) notes.push({ to: `holder:${row.ref}`, text: `SDB Bank: the hold ${row.ref} on your account has been lifted. Your full balance is available.`, link: "/portal/status" });
     notes.push({ to: pre.by, text: `${u.name} approved the release on ${holderName(v.a)}.`, link: "/holds" });
     msg = "Approved. Hold released and the holder told.";
   } else {
@@ -924,7 +924,8 @@ export async function callHolder(u: User, caseId: string, account: string, role:
   } else {
     must((HOLDER_ROLES as string[]).includes(role), "Pick who holds the money.");
     const r = role as HolderRole;
-    const ids = new Set([...row.ledger.map((e) => e.id), ...row.facts.map((f) => f.id)]);
+    must(!(cited ?? []).some((x) => row.facts.some((f) => f.id === x && f.disproved)), "That model clue is disproved by the account's own statement: it can't be cited.");
+    const ids = new Set([...row.ledger.map((e) => e.id), ...row.facts.filter((f) => !f.disproved).map((f) => f.id)]);
     const cites = [...new Set((cited ?? []).map(String))].filter((x) => ids.has(x)).slice(0, 6);
     must(cites.length > 0, "Click the statement row or fact that convinced you.");
     must(r !== "mule" || cites.some((x) => row.ledger.some((e) => e.id === x)), "A mule call raises the hold: cite at least one statement row.");
@@ -1040,7 +1041,7 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
     // (For any other call the draft is the fair share as the case now stands: a few rupees moved by her calls on other
     // accounts are not a change she made here.)
     const draft = { choice: r.choice, amount: r.choice === "HOLD" ? (c.role === "mule" ? r.draft : r.amount) : null };
-    const note = [c.role === "mule" && r.amount !== r.draft ? `Mule call: own money counted as spent first (fair share ${inr(r.draft)} + top-up ${inr(r.amount - r.draft)})` : "", c.finding, c.reason].filter(Boolean).join(" · ");
+    const note = [c.role === "mule" && r.amount !== r.draft ? `Mule call: own money counted as spent first (fair share ${inr(r.draft)} + top-up ${inr(shownDiff(r.amount, r.draft))})` : "", c.finding, c.reason].filter(Boolean).join(" · ");
     await decideAccount(u, r.account, r.choice, ROLE_REASON[c.role], note, r.choice === "HOLD" ? r.amount : null, draft,
       { draft, reviewed: (c.scalpel && c.scalpel !== c.role) || (r.choice === "HOLD" && r.amount !== draft.amount) ? "change" : "agree", flagged: (r.flag !== null && !(r.model?.disagree && r.flag.startsWith(r.model.disagree))) || c.check?.ok === false, spot: r.spot, draftWrong: false, caught: false,
         holderCall: c as unknown as Json, method: c.role === "mule" ? "own money first" : "fair share", draftAmount: r.draft }, true);
@@ -1103,7 +1104,7 @@ export async function askTelco(u: User, caseId: string, kind: TelcoAsk["kind"], 
     const d = fold(c, now);
     must(!d.asks.some((a) => !a.done && a.kind === kind && a.value === value), "Already asked; Telco-A has it.");
   });
-  await s.notify([{ at: now, to: "imran", text: `${u.name} (Bharat Demo Bank) asks Telco-A to look at ${kind === "IMEI" ? "handset" : kind === "ROUTE" ? "route" : "number"} ${value} (${caseId})`, link: "/telco" }]);
+  await s.notify([{ at: now, to: "imran", text: `${u.name} (SDB Bank) asks Telco-A to look at ${kind === "IMEI" ? "handset" : kind === "ROUTE" ? "route" : "number"} ${value} (${caseId})`, link: "/telco" }]);
   return { message: "Sent to Telco-A." };
 }
 
@@ -1406,7 +1407,7 @@ export async function handoffReply(u: User, hid: string, caseId: string, reply: 
   must(h && h.links.some((l) => l.caseId === caseId), "No Telco-A handoff on this case.");
   must(!h.replies[caseId], "Already answered.");
   await s.append([{ at: now, actor: u.id, type: "HANDOFF_REPLY", caseId, payload: { hid, caseId, reply, late: now > h.due } }]);
-  await s.notify([{ at: now, to: h.by, text: `Bharat Demo Bank on ${caseId}: ${HANDOFF_LABEL[reply as HandoffReply]}${now > h.due ? " (after the 2-hour clock)" : ""}.`, link: `/telco/${h.alert}` }]);
+  await s.notify([{ at: now, to: h.by, text: `SDB Bank on ${caseId}: ${HANDOFF_LABEL[reply as HandoffReply]}${now > h.due ? " (after the 2-hour clock)" : ""}.`, link: `/telco/${h.alert}` }]);
   return { message: `Sent to Telco-A: ${HANDOFF_LABEL[reply as HandoffReply]}.` };
 }
 
@@ -1568,7 +1569,7 @@ export async function moveClock(u: User, days: number): Promise<ActionResult> {
   await s.setClock({ ...c, offsetMs: c.offsetMs + days * DAY });
   const now = await demoNow(s);
   await s.append([{ at: now, actor: u.id, type: "CLOCK_MOVED", caseId: "ADMIN", payload: { days } }]);
-  for (const to of ["priya", "vikram", "meera", "imran"]) await s.notify([{ at: now, to, text: `Demo clock moved forward ${days} day${days > 1 ? "s" : ""}.`, link: "/holds" }]);
+  for (const to of ["priya", "vikram", "meera", "imran"]) await s.notify([{ at: now, to, text: `The clock moved forward ${days} day${days > 1 ? "s" : ""}.`, link: "/holds" }]);
   return { message: `Clock moved forward ${days} day${days > 1 ? "s" : ""}.` };
 }
 
@@ -1791,7 +1792,7 @@ async function seedPlaced() {
     .sort((a, b) => b.traced - a.traced || a.a.id.localeCompare(b.a.id))[0];
   if (!v) return;
   const caseId = m.caseOfAccount.get(v.a.id)!;
-  await saveTrail(priya, caseId, seedCasePins(caseId), {}, "Traced before the demo.");
+  await saveTrail(priya, caseId, seedCasePins(caseId), {}, "Traced at setup.");
   await decideAccount(priya, v.a.id, "HOLD", REASONS[0], "", null, null);
   const pid = (await fresh()).pendingByAccount.get(v.a.id)?.pid;
   if (!pid) return;
@@ -1808,7 +1809,7 @@ async function seedSignoff() {
   if (!r) return;
   const pins: PinRef[] = [{ kind: "number", ref: GATEWAY.pilot, label: GATEWAY.pilot }, { kind: "spoof", ref: GATEWAY.pilot, label: GATEWAY.pilot }, { kind: "stats", ref: `${GATEWAY.pilot}||`, label: "Call statistics" }, { kind: "route", ref: r.id, label: r.id }, { kind: "police", ref: GATEWAY.pilot, label: "Police letter" }];
   try {
-    await saveTrace(imran, "GW-1", pins, [], "Prepared at demo reset.");
+    await saveTrace(imran, "GW-1", pins, [], "Prepared at setup.");
     const top = traceLinks(alertById("GW-1")!).find((l) => l.paid);
     if (top) await reviewLink(imran, "GW-1", top.key, "kept", "");
     const m = checkTrace("GW-1", pins).pins;
@@ -1834,19 +1835,19 @@ async function seedHolds(s: Store, rotation: number) {
   const plan = seedPlan();
   const order = trapOrder(rotation);
   const now = await demoNow(s);
-  const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [{ at: now - (order.length + 1) * 7 * 60_000, actor: "system", type: "SEED_HOLDS", caseId: "DEMO", payload: { rotation, order, note: "Demo seed: four holds placed for the supervisor's review." } }];
+  const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [{ at: now - (order.length + 1) * 7 * 60_000, actor: "system", type: "SEED_HOLDS", caseId: "SETUP", payload: { rotation, order, note: "Setup: four holds placed for the supervisor's review." } }];
   order.forEach((trap, i) => {
     const x = plan.find((y) => y.trap === trap);
     if (!x) return;
     const at = now - (order.length - i) * 7 * 60_000;
-    drafts.push({ at, actor: "system:seed", type: "TRAIL_SAVED", caseId: x.caseId, payload: { caseId: x.caseId, version: 1, hash: trailHash(x.pins, { [x.account]: x.amount }), pins: x.pins, holds: { [x.account]: x.amount }, note: "Traced before the demo.", reached: checkTrail(x.caseId, x.pins, {}).reached } });
+    drafts.push({ at, actor: "system:seed", type: "TRAIL_SAVED", caseId: x.caseId, payload: { caseId: x.caseId, version: 1, hash: trailHash(x.pins, { [x.account]: x.amount }), pins: x.pins, holds: { [x.account]: x.amount }, note: "Traced at setup.", reached: checkTrail(x.caseId, x.pins, {}).reached } });
     drafts.push({ at, actor: "system:seed", type: "PROPOSE", caseId: x.caseId, payload: { pid: `P-SEED-${i + 1}`, kind: "HOLD", account: x.account, amount: x.amount, note: "Hold proposed from the trail.", seed: trap } });
   });
   await s.append(drafts);
 }
 
 export async function resetDemo(u: User, opts: { seeds?: boolean } = {}): Promise<ActionResult> {
-  must(u.role === "admin", "Only the admin resets the demo.");
+  must(u.role === "admin", "Only the admin resets the environment.");
   const before = fold(await (await store()).chain(), await demoNow());
   const rotation = ((before.seedRotation ?? -1) + 1) % TRAPS.length;
   await (await store()).reset();
@@ -1863,7 +1864,7 @@ export async function resetDemo(u: User, opts: { seeds?: boolean } = {}): Promis
     } finally { seedShift = 0; }
     await seedHolds(s, rotation);                     // four holds proposed in the last half hour
   }
-  return { message: opts.seeds ? `Demo reset: clock back to the start, and four demo-seed holds waiting for the supervisor (order ${rotation + 1} of ${TRAPS.length}).` : "Demo reset: no holds, no messages, clock back to the start." };
+  return { message: opts.seeds ? `Environment reset: clock back to the start, and four setup holds waiting for the supervisor (order ${rotation + 1} of ${TRAPS.length}).` : "Environment reset: no holds, no messages, clock back to the start." };
 }
 
 export type { AccountView };

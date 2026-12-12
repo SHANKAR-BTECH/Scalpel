@@ -3,7 +3,7 @@ import { count, inrShort } from "@/lib/format";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { model, holderName, exitLabel, W, GATEWAY } from "@/lib/server/world";
-import { muleClues } from "@/lib/server/judge";
+import { muleClues, clueClashes } from "@/lib/server/judge";
 import { MuleBoard, type MuleRow, type Link as Flow } from "@/components/MuleBoard";
 import { CountUp } from "@/components/CountUp";
 import { How } from "@/components/How";
@@ -50,6 +50,11 @@ export default async function Mules() {
     }
   }
   rows.sort((a, b) => b.traced - a.traced);
+  // Score bands: 80/100 and up reads as rented out; between 50 and 80 the model is unsure, so those accounts are
+  // listed apart, for the officer's own call, never under "rented out". A clue its statement disproves does the same.
+  const unsure = rows.filter((r) => r.score < 0.8 || clueClashes(m.accounts.get(r.id)!).length > 0);
+  const sure = rows.filter((r) => !unsure.includes(r));
+  rows.length = 0; rows.push(...sure);
   const still = rows.reduce((s, r) => s + r.traced, 0);
   const through = rows.reduce((s, r) => s + r.received, 0);
   const cases = new Set(rows.map((r) => r.caseId)).size;
@@ -58,7 +63,7 @@ export default async function Mules() {
   return (
     <div>
       <h1>{count(rows.length, "accounts")} that look rented out to pass scam money</h1>
-      <p className="mt-1 max-w-[860px] muted">Accounts that score above 50/100 on the mule-score model, across every case. Victims&apos; money still at this bank in all accounts is {inrShort(all)}; the other {inrShort(Math.max(0, all - still))} sits in accounts that don&apos;t look rented out.</p>
+      <p className="mt-1 max-w-[860px] muted">Accounts that score 80/100 or more on the mule-score model, across every case, where no clue disagrees with the account&apos;s own statement. What the model adds is its reasons, which you check against the statement; at ranking which money to hold first it only just beats a simple rule (amount times how fast money moves). Victims&apos; money still at this bank in all accounts is {inrShort(all)}; the other {inrShort(Math.max(0, all - still))} sits in accounts that don&apos;t look rented out.</p>
       <div className="card stats mt-4">
         <div className="stat"><p className="label">Likely mule accounts</p><p className="money text-[24px]"><CountUp value={rows.length} /></p></div>
         <div className="stat"><p className="label">Victims&apos; money received, every hop</p><p className="money text-[24px]"><CountUp value={through} format="inrShort" /></p><p className="text-[12px] muted" data-testid="through-note"><How v="Counted at each account" how={`Money that passed through 3 of these accounts is counted 3 times. Victims lost ${inrShort(lost)} in all.`} /></p></div>
@@ -66,6 +71,18 @@ export default async function Mules() {
         <div className="stat"><p className="label">Cases they appear in</p><p className="money text-[24px]"><CountUp value={cases} /></p></div>
       </div>
       <div className="mt-5"><MuleBoard rows={rows} /></div>
+      {unsure.length > 0 && (
+        <section className="card mt-6 p-4" data-testid="mules-unsure">
+          <h2>{count(unsure.length, "accounts")} the model is unsure about</h2>
+          <p className="mt-1 text-[13px] muted">Scored between 50 and 80, or a model clue disagrees with the account&apos;s own statement. The officer makes the call on each one from the statement.</p>
+          <ul className="mt-2 space-y-1.5 text-[13.5px]">
+            {unsure.map((r) => {
+              const clash = clueClashes(m.accounts.get(r.id)!)[0];
+              return <li key={r.id} data-testid="mule-unsure"><b>{r.name}</b> <span className="muted">· {r.caseId} · {Math.round(r.score * 100)}/100 · {inr(r.traced)} still here</span>{clash && <span className="block text-[12.5px]"><s className="muted">Model read: {clash.clue.charAt(0).toLowerCase()}{clash.clue.slice(1)}</s> <span className="text-[var(--warn)]">{clash.fact}</span></span>}</li>;
+            })}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

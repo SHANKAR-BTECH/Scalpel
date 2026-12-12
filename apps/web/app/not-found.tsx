@@ -6,7 +6,7 @@ export default function NotFound() {
     <div className="mx-auto max-w-[640px] py-10" data-testid="not-found">
       <p className="label">Not found</p>
       <h1 className="mt-1">There&apos;s nothing at this address</h1>
-      <p className="mt-2 muted">The case, hold or alert may have a different number, or the demo was reset.</p>
+      <p className="mt-2 muted">The case, hold or alert may have a different number, or the environment was reset.</p>
       <Link href="/" className="btn btn-sm mt-5">Home</Link>
     </div>
   );

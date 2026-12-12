@@ -1403,3 +1403,37 @@ describe("Imran works the evidence before he agrees with the AI", () => {
     expect((await telcoPrecheck(imran, "GW-1", "SUSPEND_TRUNK")).missing).toEqual([]);
   });
 });
+
+import { clueClash, clueClashes, statementDwell } from "@/lib/server/judge";
+import { shownDiff, inr as fmtInr } from "@/lib/format";
+describe("The AI never contradicts the account's own record", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("a clue its statement disproves is caught: Geeta Khan's money 'stays a long time' but left within the hour", () => {
+    const gk = model().accounts.get("P00157")!;
+    expect(statementDwell("P00157").every((x) => x < 60)).toBe(true);
+    const c = clueClashes(gk);
+    expect(c.map((x) => x.clue).join(" ")).toMatch(/stays a long time/);
+    expect(c[0]!.fact).toMatch(/^Statement: money left after 39 min/);
+    // A clue the statement backs is left alone.
+    expect(clueClash("P00034", "Money left within 19 minutes of arriving")).toBeNull();
+  });
+  it("on the case, the disproved clue is struck through, can't be cited, and the account goes to her own call", async () => {
+    const caseId = model().caseOfAccount.get("P00157")!;
+    await traceIt(priya, caseId);
+    const row = draftPlan(await desk(), caseId, (x) => x).find((r) => r.account === "P00157");
+    expect(row).toBeTruthy();
+    if (!row) return;
+    const f = row.facts.find((x) => x.disproved)!;
+    expect(f.label).toMatch(/^Model read:/);
+    expect(f.dir).toBeNull();
+    expect(row.group).toBe("call");
+    const { callHolder } = await import("@/lib/server/desk");
+    await expect(callHolder(priya, caseId, row.account, "innocent", [f.id], "Checked the statement and the holder's history", null, "")).rejects.toThrow(/can't be cited/);
+  });
+  it("top-ups add up on screen to the rupee", () => {
+    const a = 3_000_00 + 40, b = 1_000_00 + 70;
+    expect(fmtInr(b)).toBe("₹1,000");
+    expect(fmtInr(shownDiff(a, b))).toBe("₹2,000");
+    expect(fmtInr(a - b)).toBe("₹1,999");
+  });
+});

@@ -1,7 +1,7 @@
 "use client";
 /** The list of likely mules with filters, and a live mini-network for the one you pick. */
 import { useMemo, useState } from "react";
-import { inr, inrShort } from "@/lib/format";
+import { inr, inrShort, shownDiff } from "@/lib/format";
 import { CountUp } from "./CountUp";
 
 export interface Link { label: string; kind: "victim" | "account" | "mule" | "exit"; amount: number }
@@ -92,7 +92,7 @@ export function MuleBoard({ rows }: { rows: MuleRow[] }) {
               <div className="panel p-3"><dt className="text-[12px] muted">Victims&apos; money here</dt><dd className="money text-[18px] text-[var(--accent)]"><CountUp value={cur.traced} format="inrShort" ms={800} /></dd></div>
               <div className="panel p-3"><dt className="text-[12px] muted">Balance today</dt><dd className="money text-[18px]"><CountUp value={cur.balance} format="inrShort" ms={800} /></dd></div>
             </dl>
-            {cur.call && <p className="mt-2 text-[13px]" data-testid="mule-call-detail">Signed on the case: <b>{cur.call.label}</b>, hold <b className="money">{inr(cur.call.hold)}</b>{cur.call.hold !== cur.traced ? <span className="muted"> ({inr(cur.traced)} fair share{cur.call.hold > cur.traced ? ` + ${inr(cur.call.hold - cur.traced)} because her own money is counted as spent first` : ""})</span> : null}.</p>}
+            {cur.call && <p className="mt-2 text-[13px]" data-testid="mule-call-detail">Signed on the case: <b>{cur.call.label}</b>, hold <b className="money">{inr(cur.call.hold)}</b>{cur.call.hold !== cur.traced ? <span className="muted"> ({inr(cur.traced)} fair share{cur.call.hold > cur.traced ? ` + ${inr(shownDiff(cur.call.hold, cur.traced))} because her own money is counted as spent first` : ""})</span> : null}.</p>}
             <p className="mt-4 text-[13px] font-semibold">Where the money came from and where it went next</p>
             <MiniNet r={cur} />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">

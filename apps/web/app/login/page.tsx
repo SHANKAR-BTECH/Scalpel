@@ -6,7 +6,7 @@ import { USERS } from "@/lib/users";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/server/auth";
 
-const ORGS = ["Bharat Demo Bank", "Telco-A", "Scalpel demo"];
+const ORGS = ["SDB Bank", "Telco-A", "Scalpel"];
 
 export default async function Login({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
   // A signed-in victim never sees the staff sign-in list.

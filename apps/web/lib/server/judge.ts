@@ -66,9 +66,40 @@ export function networkRules(v: AccountView, now: number): NamedRule[] {
 
 /** The mule-score model's clues, hiding any the account itself contradicts (a "business current account" clue on
  *  a savings account, "opened only 577 days ago" on an account over a year old). */
+/** Minutes the money stayed after each payment into the account, from its own statement (in order). */
+export function statementDwell(account: string): number[] {
+  const ins = W.txns.filter((t) => t.to === account).sort((a, b) => a.at - b.at);
+  const outs = W.txns.filter((t) => t.from === account).sort((a, b) => a.at - b.at);
+  return ins.map((t) => outs.find((o) => o.at >= t.at)).map((o, i) => (o ? Math.round((o.at - ins[i]!.at) / 60_000) : null)).filter((x): x is number => x !== null);
+}
+const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]!; };
+const minsList = (xs: number[]) => { const s = xs.slice(0, 4).map((x) => (x >= 120 ? `${Math.round(x / 60)} h` : `${x} min`)); return s.length > 1 ? `${s.slice(0, -1).join(", ")} and ${s.at(-1)}` : s[0] ?? ""; };
+/**
+ * A model clue checked against the account's own statement before it is shown. Returns what the statement shows
+ * when it disproves the clue, or null. A disproved clue is shown struck through, can't be cited, and the account
+ * goes to her own call whatever its score (the model read a different window than the statement she sees).
+ */
+export function clueClash(account: string, clue: string): string | null {
+  const stays = clue.match(/stays a long time \((\d+) minutes or more\)/i);
+  const leaves = clue.match(/left within (\d+) minutes of arriving/i);
+  if (!stays && !leaves) return null;
+  const dw = statementDwell(account);
+  if (!dw.length) return null;
+  const med = median(dw);
+  if (stays && med < Number(stays[1])) return `Statement: money left after ${minsList(dw)}${dw.length > 4 ? ` (half within ${med >= 120 ? `${Math.round(med / 60)} h` : `${med} min`})` : ""}.`;
+  if (leaves && med > 2 * Number(leaves[1])) return `Statement: money stayed ${minsList(dw)}${dw.length > 4 ? ` (half over ${med >= 120 ? `${Math.round(med / 60)} h` : `${med} min`})` : ""}.`;
+  return null;
+}
+/** Every model clue on an account that its own statement disproves, with what the statement shows. */
+export function clueClashes(v: AccountView): { clue: string; fact: string }[] {
+  const all = [...new Set([...(v.a.score?.reasons ?? []), ...(v.a.score?.why ?? []).map((w) => w.clue)])];
+  return all.map((clue) => ({ clue, fact: clueClash(v.a.id, clue) })).filter((x): x is { clue: string; fact: string } => x.fact !== null);
+}
+
 export function muleClues(v: AccountView, now: number): string[] {
   const age = (now - v.a.openedAt) / 86_400_000;
   return (v.a.score?.reasons ?? []).filter((r) => {
+    if (clueClash(v.a.id, r)) return false;
     if (/current account/i.test(r) && v.a.type !== "CURRENT") return false;
     if (/salary account/i.test(r) && v.a.type !== "SALARY") return false;
     const only = r.match(/opened only (\d+) days/i);

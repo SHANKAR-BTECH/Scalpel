@@ -9,7 +9,7 @@ import type { DraftRow, Evidence, Read } from "@/lib/server/coworker";
 import type { CutView } from "./CaseWork";
 import { ActForm } from "./ActForm";
 import { holderCallAction, cutArrowAction, sendPlanAction, openAccountAction, batchCallAction } from "@/app/actions";
-import { inr, when, count } from "@/lib/format";
+import { inr, when, count, shownDiff } from "@/lib/format";
 import { ArrowDown, ArrowUp, Bot, Check, Shuffle, X } from "lucide-react";
 
 type Role = "mule" | "innocent" | "takeover" | "unsure";
@@ -161,17 +161,18 @@ function Group({ title, rows, kind, open, setOpen, caseId, opened }: { title: st
       <p className="text-[14.5px] font-bold">{title} <span className="muted">({rows.length})</span></p>
       <ul className="mt-1 divide-y divide-[var(--line)]">
         {rows.map((r) => {
+          const clash = r.facts.find((f) => f.disproved);
           const down = r.facts.find((f) => f.dir === "down" && f.id.startsWith("fact:clue"))?.label ?? r.facts.find((f) => f.dir === "down")?.label;
           const up = r.facts.find((f) => f.dir === "up" && f.id.startsWith("fact:clue"))?.label;
           const signedNow = r.call && !r.stale;
           // An unsigned mule row shows what a Sign records: the fair share and the top-up her mule call adds.
-          const topUp = kind === "mule" && !signedNow && r.choice === "HOLD" ? r.ifMule - r.amount : 0;
+          const topUp = kind === "mule" && !signedNow && r.choice === "HOLD" ? shownDiff(r.ifMule, r.amount) : 0;
           return (
             <li key={r.account} className={`flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[13.5px] ${open === r.account ? "bg-[var(--surface-2,#f7f8fa)]" : ""}`} data-testid="plan-row" data-account={r.account} data-group={kind} data-spot={r.spot ? "yes" : "no"} data-signed={signedNow ? "yes" : "no"} data-draft={r.choice}>
               <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen(r.account)} data-testid="open-row">
                 <span className="font-semibold">{r.name}</span>
                 <span className="ml-2 mono text-[12px] muted">{score(r)}</span>
-                <span className="block truncate text-[12.5px] muted">{kind === "call" && r.read === "takeover" ? "SIM swapped just before the money came: account may be taken over" : kind === "call" && hardFlag(r) ? hardFlag(r) : kind === "call" && r.read === null && r.score !== null ? `The mule-score model is unsure (${Math.round(r.score * 100)}/100). Check the payments.` : up && (kind === "mule" || r.read !== "innocent") ? `▲ ${up}` : down ? `▼ ${down}` : r.why1}</span>
+                <span className="block truncate text-[12.5px] muted">{kind === "call" && clash ? `A model clue doesn't match the statement: ${clash.disproved}` : kind === "call" && r.read === "takeover" ? "SIM swapped just before the money came: account may be taken over" : kind === "call" && hardFlag(r) ? hardFlag(r) : kind === "call" && r.read === null && r.score !== null ? `The mule-score model is unsure (${Math.round(r.score * 100)}/100). Check the payments.` : up && (kind === "mule" || r.read !== "innocent") ? `▲ ${up}` : down ? `▼ ${down}` : r.why1}</span>
               </button>
               <span className="money" data-testid="draft-chip">{r.emptied ? <span className="muted">Nothing left</span> : r.choice === "HOLD" ? <>{inr(r.amount)}{topUp >= 100 && <span className="text-[var(--bad)]"> + {inr(topUp).replace("₹", "")}</span>}</> : r.choice === "SEND_BACK" ? "Send back" : "No hold"}</span>
               {signedNow ? <span className="chip chip-good" data-testid="row-status"><Check size={11} aria-hidden />{r.call!.role === "mule" ? "Mule" : r.call!.role === "innocent" ? "Innocent" : r.call!.role === "takeover" ? "Taken over" : "Can't tell"}</span>
@@ -298,6 +299,11 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
           <div className={`mt-3 flex flex-wrap gap-1.5 ${red("cite")}`} data-testid="facts">
             {r.facts.map((f) => {
               const on = d.cited.includes(f.id);
+              if (f.disproved) return (
+                <span key={f.id} className="inline-flex flex-wrap items-baseline gap-x-1.5 rounded border border-[var(--warn)] bg-[var(--warn-tint)] px-2 py-1 text-[12.5px]" data-testid="fact-disproved" title="Disproved by the account's own statement: it can't be cited">
+                  <s className="muted">{f.label}</s><span className="text-[var(--warn)]">{f.disproved}</span>
+                </span>
+              );
               return (
                 <button key={f.id} type="button" onClick={() => cite(f.id)} data-testid="fact" data-id={f.id} data-cited={on ? "yes" : "no"}
                   className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[12.5px] ${on ? "border-[var(--fg)] bg-[var(--hi)]" : "border-[var(--line-strong)] bg-white"}`}>

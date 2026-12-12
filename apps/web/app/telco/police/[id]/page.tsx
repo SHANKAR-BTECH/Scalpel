@@ -89,7 +89,7 @@ export default async function PoliceRequest({ params }: { params: Promise<{ id: 
             <h2 className="flex items-center gap-2"><Bot size={17} className="text-[var(--phone)]" aria-hidden />Telco-A assistant (rule-based)</h2>
             <p className="mt-0.5 text-[12.5px] muted">It reads the letter only and sets it against the checklist. It does not decide.</p>
             <ul className="mt-3 space-y-1.5 text-[13.5px]">{leaPreRead(r).map((x) => <li key={x} className="flex gap-2"><span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-[var(--phone)]" />{x}</li>)}</ul>
-            <p className="mt-3 text-[11.5px] muted">Rank rule: Superintendent of Police or above, as reported of a 2019 MHA/DoT tightening (the order itself is not checked). The {LEA_MAX_DAYS}-day line is Telco-A&apos;s own policy in this demo.</p>
+            <p className="mt-3 text-[11.5px] muted">Rank rule: Superintendent of Police or above, as reported of a 2019 MHA/DoT tightening (the order itself is not checked). The {LEA_MAX_DAYS}-day line is Telco-A&apos;s own policy.</p>
           </section>
           <section className="card p-5" data-testid="lea-decide-panel">
             <h2>Your answer</h2>

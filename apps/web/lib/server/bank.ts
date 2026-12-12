@@ -1,4 +1,4 @@
-/** Bharat Demo Bank's own records, as an officer looks them up: a payment by its UTR, an account's statement for
+/** SDB Bank's own records, as an officer looks them up: a payment by its UTR, an account's statement for
  *  a window, and the account's KYC card. Nothing here marks money as the victims': she works that out herself. */
 import { W, model, holderName, exitLabel, type WTxn } from "./world";
 
@@ -52,7 +52,7 @@ export function payment(q: string) {
 /** One account's statement for a window (IST days, both inclusive). Opening balance is worked out for the window. */
 export function statement(acct: string, from: string | null, to: string | null) {
   const a = acctById.get(acct.trim().toUpperCase());
-  if (!a) return { found: false as const, note: "Not an account at Bharat Demo Bank. Account IDs look like P00157." };
+  if (!a) return { found: false as const, note: "Not an account at SDB Bank. Account IDs look like P00157." };
   const lo = from ? istDay(from) : -Infinity, hi = to ? istDay(to) + DAY - 1 : Infinity;
   let bal = a.opening, opening = a.opening;
   const rows: StatementRow[] = [];
@@ -73,7 +73,7 @@ export function statement(acct: string, from: string | null, to: string | null) 
 /** The account's KYC card: what the bank knows about the holder, the phone, and the police request on it. */
 export function kyc(acct: string) {
   const a = acctById.get(acct.trim().toUpperCase());
-  if (!a) return { found: false as const, note: "Not an account at Bharat Demo Bank." };
+  if (!a) return { found: false as const, note: "Not an account at SDB Bank." };
   const v = model().accounts.get(a.id)!;
   const r = v.request;
   const before = (a as typeof a & { before?: { kind: string; text: string; monthly?: number } }).before ?? null;

@@ -30,7 +30,7 @@ describe("audit", () => {
   });
   it("evidence pack verifies; tampering, dropping or certificate edits are caught", async () => {
     const c = await chainOf(7);
-    const pack = await buildEvidencePack("C1", c, Date.UTC(2026, 11, 20), { name: "Bharat Demo Bank", system: "Scalpel" });
+    const pack = await buildEvidencePack("C1", c, Date.UTC(2026, 11, 20), { name: "SDB Bank", system: "Scalpel" });
     expect(await verifyEvidencePack(pack)).toEqual({ ok: true, problems: [] });
     const t1 = structuredClone(pack); (t1.entries[1]!.payload as any).amount = 1;
     expect((await verifyEvidencePack(t1)).problems[0]).toMatch(/changed/);
@@ -41,7 +41,7 @@ describe("audit", () => {
   });
   it("dropping a record and rebuilding the fingerprints is still caught by the links", async () => {
     const c = await chainOf(7);
-    const pack = await buildEvidencePack("C1", c, Date.UTC(2026, 11, 20), { name: "Bharat Demo Bank", system: "Scalpel" });
+    const pack = await buildEvidencePack("C1", c, Date.UTC(2026, 11, 20), { name: "SDB Bank", system: "Scalpel" });
     for (const tidy of [false, true]) {
       const t = structuredClone(pack);
       const [gone] = t.entries.splice(2, 1);

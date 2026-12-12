@@ -1,4 +1,4 @@
-/** Top bar: the Scalpel mark, the pages this person can use, the demo clock, the bell and who is signed in. */
+/** Top bar: the Scalpel mark, the pages this person can use, the clock, the bell and who is signed in. */
 import Link from "next/link";
 import { currentUser, holderRef } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
@@ -9,6 +9,7 @@ import { leaRequests } from "@/lib/server/lea";
 import { logout } from "@/app/actions";
 import { LiveBell } from "./Live";
 import { NavLinks } from "./NavLinks";
+import { HomeLink } from "./HomeLink";
 import { StaffSignIn } from "./StaffSignIn";
 import { when } from "@/lib/format";
 import type { Role } from "@/lib/users";
@@ -45,14 +46,10 @@ export async function Header() {
   return (
     <header className="topbar sticky top-0 z-40 no-print">
       <div className="mx-auto flex w-full max-w-[1760px] flex-wrap items-center gap-x-8 gap-y-1 px-4 py-2.5 sm:px-6 lg:px-10">
-        <Link href={u ? u.home : "/"} className="flex items-center gap-2" aria-label="Scalpel home">
-          <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden><rect width="32" height="32" fill="#0d0d0d" /><path d="M8 22 L22 8 L24 10 L12 22 Z" fill="var(--hi)" /></svg>
-          <span className="title text-[15px]">Scalpel</span>
-        </Link>
-        <span className="demo-tag -ml-5" title="Fictional people, banks and numbers. Not legal advice." data-testid="demo-tag">Demo</span>
+        <HomeLink />
         <NavLinks links={links} />
         <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2.5">
-          {d && <span className="hidden items-center gap-1.5 text-[12.5px] muted md:flex" title="Demo clock" data-testid="demo-clock"><span className="live-dot" />{when(d.now)}</span>}
+          {d && <span className="hidden items-center gap-1.5 text-[12.5px] muted md:flex" title="Clock" data-testid="demo-clock"><span className="live-dot" />{when(d.now)}</span>}
           {s.kind === "memory" && u?.role === "admin" && <span className="chip chip-warn">Memory store</span>}
           {(u || !ref) && <LiveBell signedIn={Boolean(u)} />}
           {u ? (

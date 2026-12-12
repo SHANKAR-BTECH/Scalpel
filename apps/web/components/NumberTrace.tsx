@@ -244,7 +244,7 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
               : <p className="mt-3 text-[13px] muted"><Lock size={13} className="mr-1 inline" aria-hidden />After you save a trace.</p>}
           </section>
         )}
-        <p className="text-[12px] muted">Demo clock {when(now)}</p>
+        <p className="text-[12px] muted">Clock {when(now)}</p>
       </aside>
     </div>
   );
