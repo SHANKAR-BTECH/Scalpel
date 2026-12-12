@@ -6,6 +6,7 @@ import { desk } from "@/lib/server/desk";
 import { allHere } from "@/lib/server/money";
 import { inr } from "@/lib/format";
 import { CountUp } from "@/components/CountUp";
+import { Orbit } from "@/components/Orbit";
 
 export default async function Home() {
   // The victim stays on her own page; the staff landing is not for her.
@@ -32,6 +33,7 @@ export default async function Home() {
             <Link href="/victim" className="btn btn-ghost" data-testid="home-victim">I lost money to a fraud</Link>
             <Link href="/verify" className="btn btn-ghost">Verify an evidence file</Link>
           </div>
+          <Orbit />
         </div>
         <div className="card p-5">
           <h2>Right now at Bharat Demo Bank</h2>

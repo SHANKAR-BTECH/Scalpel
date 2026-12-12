@@ -973,7 +973,12 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await expect(imran.getByTestId("auto-check")).toHaveCount(4, { timeout: 15_000 });
   await expect(imran.getByTestId("desk-opt-KEEP_LIVE")).toContainText("Needs: a police letter");
   // The trace is on top, drawn before he decides: who was called, who paid, what the bank can still hold.
-  await expect(imran.getByTestId("telco-trace").getByTestId("trace-graph")).toBeVisible();
+  // The graph waits behind a button: the AI's analysis graph opens in a panel and closes again.
+  await expect(imran.getByTestId("telco-trace").getByTestId("trace-graph")).toHaveCount(0);
+  await imran.getByTestId("open-graph").click();
+  await expect(imran.getByTestId("graph-panel").getByTestId("trace-graph")).toBeVisible();
+  await imran.getByTestId("graph-close").click();
+  await expect(imran.getByTestId("graph-panel")).toHaveCount(0);
   await expect(imran.getByTestId("trace-link").first()).toHaveAttribute("data-paid", "yes");
   await expect(imran.getByTestId("trace-ai-note")).toContainText("Suspending trunk");
   await keepLink(imran, "GW-1");

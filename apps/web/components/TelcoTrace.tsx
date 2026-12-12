@@ -9,7 +9,8 @@ import { Bot, Check, ChevronDown, Undo2, X } from "lucide-react";
 import { ActForm } from "./ActForm";
 import { openLinkAction, reviewLinkAction } from "@/app/actions";
 import { inr, when } from "@/lib/format";
-import { Graph } from "./NumberTrace";
+import { GraphButton } from "./GraphPanel";
+import { CountUp } from "./CountUp";
 import type { TraceView } from "@/lib/server/telco";
 
 export interface TraceRow {
@@ -39,17 +40,18 @@ export function TelcoTrace(p: TelcoTraceProps) {
     <section className="card p-4" data-testid="telco-trace">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2>The trace</h2>
-        <p className="flex items-center gap-1.5 text-[12.5px] muted"><Bot size={13} aria-hidden />Drawn by Telco-A&apos;s AI from the call records. You keep or rule out each link.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="flex items-center gap-1.5 text-[12.5px] muted"><Bot size={13} aria-hidden />Drawn by Telco-A&apos;s AI from the call records. You keep or rule out each link.</p>
+          <GraphButton view={p.view} title={p.device.label} out={new Set(p.links.filter((l) => l.review?.verdict === "ruled-out").map((l) => l.key))} />
+        </div>
       </div>
-
-      <Graph view={p.view} step={7} out={new Set(p.links.filter((l) => l.review?.verdict === "ruled-out").map((l) => l.key))} />
 
       <ol className="mt-3 grid gap-2 text-[13px] sm:grid-cols-5" data-testid="trace-chain">
         <li className="rounded-xl bg-[var(--phone-tint,#eef4ff)] px-3 py-2"><span className="label block">Device</span><b className="block">{p.device.label}</b><span className="block mono text-[11.5px] muted">{p.device.sub}</span></li>
         <li className="rounded-xl bg-white/70 px-3 py-2"><span className="label block">SIMs</span><b className="block">{p.simCount || "one line"}</b></li>
         <li className="rounded-xl bg-white/70 px-3 py-2" data-testid="trace-people"><span className="label block">People called</span><b className="block">{k.people}</b>{p.ruledOut > 0 && <span className="block text-[11.5px] muted">{p.ruledOut} ruled out</span>}</li>
-        <li className="rounded-xl bg-white/70 px-3 py-2" data-testid="trace-paid"><span className="label block">Paid after a call</span><b className="block">{k.paidLinks ? `${inr(k.paid)} · ${k.paidLinks} people` : "nobody"}</b></li>
-        <li className="rounded-xl bg-[var(--good-tint,#eaf7ef)] px-3 py-2" data-testid="trace-here"><span className="label block">Bank can still hold</span><b className="block">{k.paidLinks ? inr(k.here) : "–"}</b>{k.paidLinks > 0 && <span className="block text-[11.5px] muted">{inr(Math.max(0, k.paid - k.here))} already gone</span>}</li>
+        <li className="rounded-xl bg-white/70 px-3 py-2" data-testid="trace-paid"><span className="label block">Paid after a call</span><b className="block">{k.paidLinks ? <><CountUp value={k.paid} format="inr" /> · {k.paidLinks} people</> : "nobody"}</b></li>
+        <li className="rounded-xl bg-[var(--good-tint,#eaf7ef)] px-3 py-2" data-testid="trace-here"><span className="label block">Bank can still hold</span><b className="block">{k.paidLinks ? <CountUp value={k.here} format="inr" /> : "–"}</b>{k.paidLinks > 0 && <span className="block text-[11.5px] muted">{inr(Math.max(0, k.paid - k.here))} already gone</span>}</li>
       </ol>
 
       <p className="mt-3 text-[13px]" data-testid="trace-ai-note"><b>AI:</b> {p.aiNote}{p.smallest && <> {p.smallest}</>}</p>

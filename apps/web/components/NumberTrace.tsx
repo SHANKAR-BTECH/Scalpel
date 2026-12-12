@@ -268,7 +268,9 @@ function BlastLine({ b, action }: { b?: BlastView; action: TAction }) {
 }
 
 /** Four columns joined by threads. Columns appear as the trace reaches them. */
-export function Graph({ view, step, out }: { view: TraceView; step: number; out?: Set<string> }) {
+export function Graph({ view, step, out, glow }: { view: TraceView; step: number; out?: Set<string>;
+  /** Money paths shine and flow toward the bank (the AI's analysis graph). */
+  glow?: boolean }) {
   const cols: { title: string; nodes: TNode[]; more: number; at: number }[] = [
     { title: "SIMs", nodes: view.sims, more: view.simsMore, at: 2 },
     { title: "People called", nodes: view.people, more: view.peopleMore, at: 4 },
@@ -287,6 +289,9 @@ export function Graph({ view, step, out }: { view: TraceView; step: number; out?
   return (
     <div className="mt-4 overflow-x-auto" data-testid="trace-graph">
       <svg viewBox={`0 0 ${W} ${H}`} className="min-w-[760px]" role="img" aria-label="Trace from the handset to its SIMs, the people called and the bank complaints">
+        <defs>
+          <filter id="money-glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.4" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+        </defs>
         {cols.map((c, ci) => <text key={c.title} x={xs[ci + 1]} y={14} fontSize={12} fill="var(--muted)" opacity={step >= c.at ? 1 : 0} style={{ transition: "opacity .4s" }} fontFamily="var(--font-mono)" letterSpacing=".06em">{c.title.toUpperCase()}</text>)}
         <text x={xs[0]} y={14} fontSize={12} fill="var(--muted)" opacity={step >= 1 ? 1 : 0} fontFamily="var(--font-mono)" letterSpacing=".06em">DEVICE</text>
         {/* device → SIMs */}
@@ -296,7 +301,8 @@ export function Graph({ view, step, out }: { view: TraceView; step: number; out?
           if (!a || !b) return null;
           const late = t.startsWith("b:");
           const cut = out?.has(f) || out?.has(t);
-          return <path key={i} d={curve(a.x + a.w, a.y + 18, b.x, b.y + 18)} fill="none" stroke={cut ? "#bbb" : late ? "var(--accent)" : "var(--bad)"} strokeDasharray={cut ? "4 4" : undefined} strokeWidth={1.2} opacity={step >= (late ? 6 : 4) ? (cut ? 0.6 : 0.4) : 0} style={{ transition: `opacity .6s ${i * 40}ms` }} />;
+          return <path key={i} d={curve(a.x + a.w, a.y + 18, b.x, b.y + 18)} fill="none" stroke={cut ? "#bbb" : late ? "var(--accent)" : "var(--bad)"} strokeDasharray={cut ? "4 4" : undefined} strokeWidth={glow && !cut ? 1.8 : 1.2} opacity={step >= (late ? 6 : 4) ? (cut ? 0.6 : glow ? 0.85 : 0.4) : 0}
+            className={glow && !cut ? "flow" : undefined} filter={glow && !cut ? "url(#money-glow)" : undefined} style={{ transition: `opacity .6s ${i * 40}ms` }} />;
         })}
         <Node x={dev.x} y={dev.y} w={dev.w} label={view.device.label} sub={view.device.sub} color="var(--phone)" on={step >= 1} strong />
         {cols.map((c, ci) => {
@@ -316,7 +322,7 @@ export function Graph({ view, step, out }: { view: TraceView; step: number; out?
 function Node({ x, y, w, label, sub, color, on, delay = 0, strong, struck }: { x: number; y: number; w: number; label: string; sub: string; color: string; on: boolean; delay?: number; strong?: boolean; struck?: boolean }) {
   // Waiting nodes stay readable (grey edge); when the trace reaches them they spring in with their colour.
   return (
-    <motion.g initial={false} animate={{ opacity: on ? 1 : 0, scale: on ? 1 : 0.9, x: on ? 0 : -12 }} transition={{ type: "spring", stiffness: 420, damping: 26, delay: on ? delay / 1000 : 0 }} style={{ transformOrigin: `${x + w / 2}px ${y + 19}px` }}>
+    <motion.g initial={false} animate={{ opacity: on ? 1 : 0, scale: on ? 1 : 0.9, x: on ? 0 : -12, y: on ? 0 : 10 }} transition={{ type: "spring", stiffness: 420, damping: 26, delay: on ? delay / 1000 : 0 }} style={{ transformOrigin: `${x + w / 2}px ${y + 19}px` }}>
       <rect x={x} y={y} width={w} height={38} rx={4} fill="#fff" stroke={on ? color : "#d4d4d4"} strokeWidth={on && strong ? 1.6 : 1} />
       <rect x={x} y={y + 8} width={3} height={22} fill={on ? color : "#c8c8c8"} />
       <text x={x + 11} y={y + 16} fontSize={12.5} fontWeight={600} fill={struck ? "var(--muted)" : "var(--fg)"} textDecoration={struck ? "line-through" : undefined} fontFamily={label.startsWith("+") || /^\d/.test(label) ? "var(--font-mono)" : undefined}>{clip(label, Math.floor(w / 7.4))}</text>
