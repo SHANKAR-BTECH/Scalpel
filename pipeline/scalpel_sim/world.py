@@ -1,4 +1,4 @@
-"""Fake world generator: the fictional "Aranya Bank" over 30 days.
+"""Fake world generator: the fictional "SDB Bank" over 30 days.
 
 Scam campaigns: victims pay first-hop mules; money hops on through mule chains and
 leaves as cash, crypto or gold. Mules also spend a little at shops, which is how
