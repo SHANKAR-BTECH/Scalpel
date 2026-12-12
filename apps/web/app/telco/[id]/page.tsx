@@ -11,11 +11,17 @@ import { NumberTrace } from "@/components/NumberTrace";
 import { userById } from "@/lib/users";
 import { checkTrace, autoChecks, aiDraftTrace, pinKey } from "@/lib/server/tracecheck";
 import { TelcoTrace } from "@/components/TelcoTrace";
+import { TelcoEvidence } from "@/components/TelcoEvidence";
+import { TelcoAfter } from "@/components/TelcoAfter";
+import { alertEvidence } from "@/lib/server/telcoevidence";
+import { alerts } from "@/lib/server/telco";
+import { I, norm as tnorm } from "@/lib/server/telcodata";
+import { callRecords } from "@/lib/server/lookup";
 import { alertTrace } from "@/lib/server/telcotrace";
 import { TelcoHandoffStatus } from "@/components/TelcoHandoff";
 import { AlertDesk } from "@/components/AlertDesk";
 import { highImpact } from "@/lib/server/desk";
-import { inr, when } from "@/lib/format";
+import { ago, inr, when } from "@/lib/format";
 import { blast, sisters, shopDocCount } from "@/lib/server/telcogroup";
 import { GROUP_LABEL } from "@/lib/server/desk";
 import { T, norm } from "@/lib/server/telcodata";
@@ -66,6 +72,14 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
           linked={lk ? { why: lk.why, docs: lk.docs.length, towers: lk.towers.length, shops: lk.shops.length } : null} /></div>;
       })()}
       {(() => {
+        const opened = d.evidenceOpened.get(a.id);
+        const counts = d.telcoCounts.get(a.id) ?? [];
+        const ok = counts.find((c) => c.ok && c.by === me.id) ?? counts.find((c) => c.ok);
+        return <div className="mt-5"><TelcoEvidence alert={a.id} ev={alertEvidence(a)} locked={Boolean(t)}
+          opened={Object.fromEntries([...(opened?.entries() ?? [])].map(([k, v]) => [k, `${userById(v.by)?.name.split(" ")[0] ?? v.by}, ${when(v.at)}`]))}
+          count={{ ok: Boolean(ok), typed: ok?.typed ?? null, wrong: counts.filter((c) => !c.ok && (!ok || c.at < ok.at)).length }} /></div>;
+      })()}
+      {(() => {
         const at = alertTrace(d, a);
         const pend = d.telcoPending.find((x) => x.alert === a.id && x.status === "pending");
         const ai = new Set((aiDraftTrace(a.id)?.pins ?? []).map(pinKey)), auto = new Set(autoChecks(a.id).pins.map(pinKey));
@@ -105,6 +119,16 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
             decided={t ? ACTION_LABEL[t.action] : null} />;
         })()}
       </div>
+      {t && (() => {
+        const { byImei, byNumber } = I();
+        const mine = (a.kind === "IMEI" ? byImei.get(a.value) : byNumber.get(tnorm(a.value))) ?? [];
+        const after = mine.filter((c) => c.at > t.at && c.at <= d.now);
+        const st = callRecords(a.value, null, null).stats;
+        const cut = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"].includes(t.action);
+        const follow = alerts().filter((x) => x.after?.alert === a.id && alertShown(x, d.telcoByAlert)).map((x) => ({ id: x.id, title: x.title, rule: x.rule, decided: d.telcoByAlert.get(x.id) ? ACTION_LABEL[d.telcoByAlert.get(x.id)!.action] : null }));
+        return <div className="mt-5"><TelcoAfter action={ACTION_LABEL[t.action]} cut={cut} ago={ago(t.at, d.now)} since={{ calls: after.length, last: after.length ? ago(after.at(-1)!.at, d.now) : null }}
+          before={{ calls: mine.filter((c) => c.at <= t.at).length, perDay: st.perDay }} follow={follow} /></div>;
+      })()}
       <details className="mt-5" open={Boolean(more) || Boolean(t)} data-testid="investigate">
         <summary className="cursor-pointer text-[14px] font-medium">More tools: the workbench, the call-by-call replay, numbers shown on screens, and the police packet</summary>
       <div className="mt-3">
