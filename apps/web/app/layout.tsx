@@ -1,3 +1,4 @@
+import { Updates } from "@/components/Updates";
 import type { Metadata } from "next";
 import "./globals.css";
 import "./surfaces.css";
@@ -23,6 +24,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <footer className="mx-auto w-full max-w-[1760px] px-4 pb-6 text-[12px] muted sm:px-6 lg:px-10 no-print"><span aria-hidden className="footer-mark" />Fictional people, banks and numbers. Not legal advice. <a className="link" href="/legal">The law behind the demo</a>.</footer>
         <Flash />
         <Depth />
+        <Updates />
         </Motion>
       </body>
     </html>

@@ -127,7 +127,7 @@ export function HoldReview({ pid, r, brief, saved, priya, ask }: { pid: string; 
           </ActForm>
         </div>
       </div>
-      <p className="text-[12px] muted">Time on this hold: {secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`}. Compliance sees Scalpel&apos;s brief, your answers and any changes.</p>
+      <p className="text-[12px] muted">Time on this hold: <span className="timer">{secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`}</span>. Compliance sees Scalpel&apos;s brief, your answers and any changes.</p>
     </div>
   );
 }

@@ -35,7 +35,7 @@ export default async function Holds() {
       <p className="mt-2 max-w-[820px] text-[13px] muted">Send the holder&apos;s explanation to the police within 7 days. The bank reviews each hold at 90 days.</p>
       <div>
       </div>
-      {rows.length === 0 && <p className="mt-6 sheet p-5 muted">No holds yet. The officer decides them on a case with the AI; the supervisor approves.</p>}
+      {rows.length === 0 && <p className="mt-6 sheet p-5 muted empty">No holds yet. The officer decides them on a case with the AI; the supervisor approves.</p>}
       <div className={`mt-5 overflow-x-auto ${rows.length === 0 ? "hidden" : ""}`}>
         <table className="table min-w-[860px]" data-testid="holds-table">
           <thead><tr><th>Hold</th><th>Account</th><th>Amount</th><th>Placed</th><th>Holder&apos;s explanation</th><th>Next deadline</th><th></th></tr></thead>

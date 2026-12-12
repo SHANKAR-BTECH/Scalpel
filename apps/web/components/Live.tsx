@@ -47,6 +47,19 @@ export function LiveBell({ signedIn }: { signedIn: boolean }) {
     return () => { alive = false; clearInterval(t); };
   }, [router]);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); } }, [toast]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const outside = (e: PointerEvent) => {
+      if (e.target instanceof Element && !e.target.closest('[data-testid="bell"],[data-testid="bell-list"]')) setOpen(false);
+    };
+    document.addEventListener("keydown", close);
+    document.addEventListener("pointerdown", outside);
+    return () => {
+      document.removeEventListener("keydown", close);
+      document.removeEventListener("pointerdown", outside);
+    };
+  }, [open]);
   if (!signedIn) return null;
   const unread = notes.filter((n) => !n.read).length;
   return (

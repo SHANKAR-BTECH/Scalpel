@@ -1,4 +1,5 @@
 "use client";
+import { ToolTabs } from "./ToolTabs";
 /**
  * Priya's money trail workbench. No one-click answer: she starts from a victim's payment (its UTR), reads the
  * receiving account's statement, and pins the payments that carry the victims' money on. A payment to another of
@@ -150,9 +151,7 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
         </section>
 
         <section className="card p-4" data-testid="tools">
-          <div className="flex flex-wrap gap-1 border-b border-[var(--line)] pb-2" role="tablist">
-            {TOOLS.map(([t, label]) => <button key={t} type="button" role="tab" aria-selected={tool === t} onClick={() => setTool(t)} className={`btn btn-sm ${tool === t ? "btn-primary" : "btn-ghost"}`} data-testid={`tool-${t}`}>{label}</button>)}
-          </div>
+          <ToolTabs tools={TOOLS} tool={tool} select={setTool} />
           <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); run(tool); }}>
             <label className="min-w-[200px] flex-1"><span className="label">{cur[2]}</span>
               <input className="input mono mt-1" value={q[tool]} onChange={(e) => setQ((x) => ({ ...x, [tool]: e.target.value }))} data-testid="tool-input" />
