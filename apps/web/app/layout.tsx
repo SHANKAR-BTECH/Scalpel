@@ -2,6 +2,7 @@ import { Updates } from "@/components/Updates";
 import type { Metadata } from "next";
 import "./globals.css";
 import "./surfaces.css";
+import "./sharp.css";
 import { Header } from "@/components/Header";
 import { Flash } from "@/components/Flash";
 import { Motion } from "@/components/Motion";

@@ -1,0 +1,61 @@
+/*
+ * Sharp edges, the original Scalpel look (Shankar, 12 Dec): square boxes, square buttons, mono capitals on buttons
+ * and tabs, thin lines and a plain white page. Loaded last, so it wins over the rounded glow-up styles. The 3D and
+ * the motion stay: card tilt, page tip-in, the graph panel, the landing scene. Dots and planets stay round.
+ */
+:root {
+  --radius-xs: 0; --radius-sm: 0; --radius-md: 0; --radius-lg: 0; --radius-xl: 0; --radius-2xl: 0; --radius-3xl: 0;
+  --r1: 0; --r2: 0; --r3: 0;
+}
+
+/* Every box, button, field, chip, panel and pop-up is square. */
+.card, .glass, .sheet, .panel, .queue-item, .btn, .input, .glass-round, .chip, .switch, .switch::before, .tab-badge,
+.skeleton, .network-space, .network-node, .focus-shade aside, .step, .art, .waypoint, .planet-note, .demo-tag,
+[role=tab].btn, [role=dialog], select, textarea, input:not([type=radio]):not([type=checkbox]), button:not(.rounded-full),
+form[data-outcome=ok] > button[type=submit]::after, .card.tilting::after {
+  border-radius: 0 !important;
+}
+
+/* Surfaces: white boxes, one hairline, a short soft shadow (the original). */
+.card, .glass {
+  border: 1px solid rgba(13,13,13,.09);
+  box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(13,13,13,.04), 0 14px 32px -20px rgba(13,13,13,.22);
+}
+.sheet { border: 1px solid rgba(13,13,13,.08); box-shadow: none; }
+.queue-item { box-shadow: inset 0 1px 0 #fff, 0 10px 24px -18px rgba(13,13,13,.25); }
+.queue-item-on { border-color: #0d0d0d; box-shadow: inset 4px 0 0 var(--hi); }
+.card.tilting:not(:has(button,input,textarea,select)), .lift.tilting:not(:has(button,input,textarea,select)) {
+  box-shadow: inset 0 1px 0 #fff, 0 2px 4px rgba(13,13,13,.05), var(--sx, 0px) var(--sy, 26px) 46px -24px rgba(13,13,13,.32);
+}
+
+/* Buttons: sharp, mono capitals; the main action is signal yellow. */
+.btn {
+  font-family: var(--font-mono); font-size: 12.5px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase;
+  padding: 8px 16px; border: 1px solid #0d0d0d;
+}
+.btn-sm { min-height: 30px; padding: 4px 11px; font-size: 11.5px; }
+.btn-ghost { border-color: var(--line-strong); }
+.btn-primary, .btn-phone { border-color: var(--hi); box-shadow: none; }
+.btn-danger { border-color: currentColor; }
+/* A press sinks into the page (3D), instead of shrinking. */
+.btn:active:not(:disabled) { transform: perspective(400px) translateY(1px) translateZ(-14px); box-shadow: inset 0 2px 4px rgba(13,13,13,.18); }
+[role=tab][aria-selected=true].btn { background: #0d0d0d; border-color: #0d0d0d; color: #fff; }
+
+/* Top bar: mono capitals; the yellow marker is a bar under the open page. */
+.topbar { background: #fff; backdrop-filter: none; border-bottom: 1px solid rgba(13,13,13,.08); }
+.tabbar { gap: 22px; }
+.tab { padding: 8px 0; font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; }
+.tab:hover, .tab-on { color: #0d0d0d; }
+.tab::after { display: none; }
+.tab-marker { inset: auto 0 -1px 0; height: 3px; z-index: 0; border-radius: 0 !important; background: var(--hi); }
+
+/* Chips: small mono tags with square corners. */
+.chip { border-radius: 0 !important; }
+
+/* Fields: square, a yellow ring on focus. */
+.input:focus { box-shadow: 0 0 0 3px #ffe14d88; }
+
+/* Plain white page: no glow, no dot grid, no grain. */
+body { background: #fff; }
+body::before { display: none; }
+h1 { letter-spacing: -0.035em; }
