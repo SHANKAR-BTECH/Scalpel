@@ -10,7 +10,9 @@ import { Bot, Check, Users, X } from "lucide-react";
 import type { TAction } from "@/lib/server/telco";
 import { VERDICT_LABEL, type AutoCheck, type CallCheck, type PinMeaning } from "@/lib/server/tracecheck";
 import { ActForm } from "./ActForm";
-import { callCheckAction, runChecksAction, telcoBlindAction, telcoDecideAction, telcoSignoffAction } from "@/app/actions";
+import { callCheckAction, runChecksAction, telcoBlindAction, telcoDecideAction, telcoPrecheckAction, telcoSignoffAction } from "@/app/actions";
+
+type Precheck = Awaited<ReturnType<typeof telcoPrecheckAction>>;
 
 export interface AlertDeskProps {
   alert: string; title: string; labels: Record<TAction, string>; reasons: readonly string[];
@@ -33,6 +35,14 @@ export function AlertDesk(p: AlertDeskProps) {
   const [reason, setReason] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [check, setCheck] = useState<CallCheck | null>(null);
+  const [pre, setPre] = useState<Precheck | null>(null);
+  // The pre-send check is read again whenever something on the page is saved or a piece of evidence is opened.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const bump = () => setTick((t) => t + 1);
+    window.addEventListener("scalpel-flash", bump); window.addEventListener("scalpel-evidence", bump);
+    return () => { window.removeEventListener("scalpel-flash", bump); window.removeEventListener("scalpel-evidence", bump); };
+  }, []);
   // His choices survive a trip to the workbench ("Find it") and back.
   useEffect(() => {
     try { const s = JSON.parse(sessionStorage.getItem(store) ?? "null"); if (s) { setAct(s.act ?? null); setReason(s.reason ?? ""); setAnswers(s.answers ?? {}); } } catch { /* storage blocked */ }
@@ -43,24 +53,27 @@ export function AlertDesk(p: AlertDeskProps) {
   useEffect(() => {
     if (!act) { setCheck(null); return; }
     let live = true;
-    const t = setTimeout(() => { callCheckAction(p.alert, act, cite, answers).then((c) => { if (live) setCheck(c); }).catch(() => {}); }, 150);
+    const t = setTimeout(() => {
+      callCheckAction(p.alert, act, cite, answers).then((c) => { if (live) setCheck(c); }).catch(() => {});
+      telcoPrecheckAction(p.alert, act).then((c) => { if (live) setPre(c); }).catch(() => {});
+    }, 150);
     return () => { live = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, p.alert]);
+  }, [key, p.alert, tick]);
   const h = act ? p.hurt.find((x) => x.action === act) : null;
   const against = check?.against ?? [];
   const needsSecond = Boolean(act && (h?.second || h?.high || against.length > 0));
-  const blockers = !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : (check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins"));
+  const blockers = !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : [...(check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins")), ...(pre?.missing ?? [])];
   const ready = Boolean(act && reason && check && blockers.length === 0);
 
   if (p.decided) return null;
   return (
     <section className="card p-4" data-testid="alert-desk">
-      <h2>Decide this alert</h2>
+      <h2>3 · Decide</h2>
 
       <div className="mt-3 grid gap-4 lg:grid-cols-3">
         <div data-testid="hurt">
-          <p className="label flex items-center gap-1.5"><Users size={12} aria-hidden />1 · Who gets hurt</p>
+          <p className="label flex items-center gap-1.5"><Users size={12} aria-hidden />Who gets hurt</p>
           <ul className="mt-1.5 space-y-1.5 text-[13px]">
             {p.hurt.map((x) => (
               <li key={x.action}><b>{p.labels[x.action]}</b>: {x.line}{x.genuine > 0 && <span className="text-[var(--warn)]"> {x.genuine} genuine line{x.genuine === 1 ? "" : "s"} cut.</span>}</li>
@@ -68,7 +81,7 @@ export function AlertDesk(p: AlertDeskProps) {
           </ul>
         </div>
         <div data-testid="auto-checks">
-          <p className="label">2 · The checks</p>
+          <p className="label">The checks</p>
           {p.checks ? (
             <ul className="mt-1.5 space-y-1.5 text-[13px]">
               {p.checks.map((c) => (
@@ -86,7 +99,7 @@ export function AlertDesk(p: AlertDeskProps) {
           )}
         </div>
         <div data-testid="ai-suggests">
-          <p className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />3 · Telco-A&apos;s AI suggests</p>
+          <p className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />Telco-A&apos;s AI suggests</p>
           <p className="mt-1.5 text-[13.5px] font-semibold">{p.labels[p.ai.suggest]} <span className="font-normal muted">(scorecard {Math.round(p.ai.confidence * 100)}/100, network signals only)</span></p>
           <ul className="mt-1 list-disc pl-5 text-[12.5px] muted">{p.ai.drivers.map((d) => <li key={d}>{d}</li>)}</ul>
           <p className="mt-1 text-[12px] muted">The scorecard counts network signals. It does not read the checks or the trace links you rule out. The call is yours.</p>
@@ -131,8 +144,9 @@ export function AlertDesk(p: AlertDeskProps) {
           )}
         </div>
       ) : p.checks && (
-        <ActForm action={telcoDecideAction} hidden={{ alert: p.alert }} label={needsSecond ? "Ask Ravi (shift lead) to sign" : "Record decision"} variant="phone" testid="desk-decide" className="mt-4 space-y-3" disabled={!ready}>
-          <p className="label">4 · Decide</p>
+        <ActForm action={telcoDecideAction} hidden={{ alert: p.alert }} label={needsSecond ? "Ask Ravi (shift lead) to sign" : "Record decision"} variant="phone" testid="desk-decide" className="mt-4 space-y-3" blocked={ready ? null : blockers[0] ?? "Checking…"}
+          onBlocked={() => document.querySelector(blockers[0]?.startsWith("Open the evidence") || blockers[0]?.startsWith("Count it") ? "[data-testid=telco-evidence]" : "[data-testid=desk-decide]")?.scrollIntoView({ block: "start", behavior: "smooth" })}>
+          <p className="label">Your call</p>
           {p.sentBack && <p className="rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13px] text-[var(--warn)]">{p.sentBack.by} sent {p.sentBack.mine ? "your" : `${p.sentBack.to}'s`} last call back: &ldquo;{p.sentBack.note}&rdquo;</p>}
           <fieldset className="grid gap-1.5 sm:grid-cols-2">
             {p.options.map((o) => (
@@ -167,6 +181,19 @@ export function AlertDesk(p: AlertDeskProps) {
               <span>Report the linked phones to DoT ({p.linked.join(", ")}). The report states only what your trace shows.</span></label>
           )}
           {needsSecond && <p className="text-[12.5px]" data-testid="desk-second">Ravi Menon, the shift lead, signs this on his own login, because {[h?.high && "it is high impact", h?.second && "it cuts off genuine lines", against.length > 0 && "you overrule a red check"].filter(Boolean).join(" and ")}.</p>}
+          {act && pre && (
+            <div className="rounded-xl border border-[var(--line-strong)] p-3" data-testid="precheck">
+              <p className="label">Before it goes out: read it back</p>
+              <dl className="mt-1.5 grid gap-x-4 gap-y-1 text-[13px] sm:grid-cols-[150px_1fr]">
+                {pre.lines.map((x) => (
+                  <div key={x.label} className="contents" data-testid="precheck-line" data-tone={x.tone}>
+                    <dt className="font-medium">{x.label}</dt>
+                    <dd className={x.tone === "bad" ? "text-[var(--bad)]" : x.tone === "warn" ? "text-[var(--warn)]" : x.tone === "good" ? "text-[var(--good,#1a7f4b)]" : ""}>{x.text}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
           {!ready && <p className="text-[12.5px] text-[var(--warn)]" data-testid="desk-why-not">{blockers[0] ?? "Checking…"}</p>}
         </ActForm>
       )}

@@ -130,6 +130,16 @@ export async function reviewLinkAction(_: Result | null, f: FormData) {
 export async function openLinkAction(alert: string, link: string) {
   try { await D.reviewLink(await me(), String(alert), String(link), "opened", ""); } catch { /* logging only */ }
 }
+/** Logs that he opened one piece of an alert's evidence. No page refresh: it only adds a line to the record. */
+export async function openEvidenceAction(alert: string, piece: string) {
+  try { await D.openEvidence(await me(), String(alert), String(piece)); } catch { /* logging only */ }
+}
+export async function telcoCountAction(_: Result | null, f: FormData) {
+  return run(async () => D.telcoCount(await me(), str(f, "alert"), str(f, "count")));
+}
+export async function telcoPrecheckAction(alert: string, action: string) {
+  return D.telcoPrecheck(await me(), String(alert), String(action));
+}
 export async function telcoBlindAction(_: Result | null, f: FormData) {
   return run(async () => D.telcoBlind(await me(), str(f, "sid"), str(f, "action"), str(f, "note")));
 }

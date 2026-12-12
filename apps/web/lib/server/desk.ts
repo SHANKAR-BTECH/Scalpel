@@ -26,6 +26,7 @@ import type { Json } from "@scalpel/engine";
 import { REVIEW_CHECKS, SEND_BACK_CODES, holdReview } from "./review";
 import { cleanFindings, findsProblem, recordView, recordProblem, trapOrder, TRAPS, type Findings, type Trap } from "./findings";
 import { sisters, protectedReason, shopAbuse, shopDocCount, blast } from "./telcogroup";
+import { alertEvidence, countAnswer, pieceKeys, PIECE_TITLE, type PieceKey } from "./telcoevidence";
 import { caseProof, pickAnswer, MATCH } from "./proof";
 import { movedPast, draftPlan, AGREE_REASONS, vikramBrief, aiWrong, BRIEF_KEYS, lessonsOf, type BriefKey } from "./coworker";
 import { norm as tnorm, T } from "./telcodata";
@@ -98,6 +99,8 @@ export interface TelcoPending { sid: string; alert: string; by: string; at: numb
   /** The shift lead's own call, recorded before he sees the analyst's. */
   blind?: { by: string; action: TAction; note: string; at: number } }
 /** Imran's word on one link of the trace (a person the line called): kept, or ruled out in his own words. */
+/** One count Imran typed from the evidence before agreeing with the AI: the figure, and whether it matched the records. */
+export interface TelcoCount { alert: string; typed: number; ok: boolean; by: string; at: number }
 export interface LinkReview { alert: string; link: string; verdict: "kept" | "ruled-out"; reason: string; by: string; at: number }
 /** After a line is cut, the bank hears which of its cases' payments followed calls on that line, with a clock to reply. */
 export interface Handoff { hid: string; alert: string; action: TAction; by: string; at: number; due: number;
@@ -168,6 +171,10 @@ export interface Desk {
   traces: Map<string, SavedTrace>;
   /** Alert -> link -> his latest review; alert -> links he opened. */
   linkReviews: Map<string, Map<string, LinkReview>>; linkOpened: Map<string, Set<string>>; reviewLog: LinkReview[];
+  /** Alert -> evidence piece -> who opened it first, and when (Imran opens each piece before he relies on it). */
+  evidenceOpened: Map<string, Map<string, { by: string; at: number }>>;
+  /** Alert -> his own counts of one figure from the evidence, oldest first (wrong tries stay in the record). */
+  telcoCounts: Map<string, TelcoCount[]>;
   handoffs: Handoff[];
   groups: TelcoGroup[]; shops: TelcoShop[];
   proofChecks: ProofCheck[]; proofSigned: Map<string, { by: string; at: number; hash: string; issues: number }>;
@@ -216,6 +223,8 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const telcoPending = new Map<string, TelcoPending>();
   const linkReviews = new Map<string, Map<string, LinkReview>>();
   const linkOpened = new Map<string, Set<string>>();
+  const evidenceOpened = new Map<string, Map<string, { by: string; at: number }>>();
+  const telcoCounts = new Map<string, TelcoCount[]>();
   const reviewLog: LinkReview[] = [];
   const handoffs = new Map<string, Handoff>();
   const fri = new Map<string, { band: string; at: number; alert: string }>();
@@ -324,6 +333,16 @@ export function fold(chain: AuditEntry[], now: number): Desk {
       case "TELCO_BLIND": {
         const x = telcoPending.get(p.sid);
         if (x) x.blind = { by: e.actor, action: p.action, note: p.note ?? "", at: e.at };
+        break;
+      }
+      case "EVIDENCE_OPENED": {
+        const m = evidenceOpened.get(p.alert) ?? new Map<string, { by: string; at: number }>();
+        if (!m.has(p.piece)) m.set(p.piece, { by: e.actor, at: e.at });
+        evidenceOpened.set(p.alert, m);
+        break;
+      }
+      case "TELCO_COUNT": {
+        telcoCounts.set(p.alert, [...(telcoCounts.get(p.alert) ?? []), { alert: p.alert, typed: p.typed, ok: Boolean(p.ok), by: e.actor, at: e.at }]);
         break;
       }
       case "TRACE_LINK": {
@@ -438,7 +457,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const linkOf = new Map(links.filter((l) => l.ok).map((l) => [l.alert, l] as const));
   const trailOfAccount = new Map<string, SavedTrail>();
   for (const t of trails.values()) for (const a of t.reached) if (!trailOfAccount.has(a)) trailOfAccount.set(a, t);
-  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, linkReviews, linkOpened, reviewLog, handoffs: [...handoffs.values()], groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed, intakes, taken, policeAsks, handovers, opened };
+  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, linkReviews, linkOpened, evidenceOpened, telcoCounts, reviewLog, handoffs: [...handoffs.values()], groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed, intakes, taken, policeAsks, handovers, opened };
 }
 
 /** Read once per page render: the header and the page share it instead of each asking the database. */
@@ -1158,6 +1177,8 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   const call = checkCall(a.id, tr.pins, act, opts.cite ?? [], opts.answers ?? {});
   must(call.ready, call.problems.join(" "));
   must(humanTouch(dk, a.id, u.id), "Check at least one link of the trace yourself first: keep it or rule it out. The AI drew the trace; the call rests on your own check.");
+  const gaps = evidenceGaps(dk, a.id, u.id);
+  must(!gaps.length, gaps.join(" "));
   const radius = blast(a, act);
   const paidOut = traceLinks(a).filter((l) => l.paid && dk.linkReviews.get(a.id)?.get(l.key)?.verdict === "ruled-out");
   // A second Telco-A analyst signs, on their own login, whenever: a red check was overruled (in his own words), the
@@ -1269,8 +1290,92 @@ export async function reviewLink(u: User, alertId: string, link: string, verdict
   must(verdict !== "ruled-out" || ownWords(reason), "Say in your own words why this link doesn't belong (at least 6 words).");
   const prev = d.linkReviews.get(a.id)?.get(link);
   must(!prev || prev.verdict !== verdict || verdict === "ruled-out", verdict === "kept" ? "Already kept." : "Already ruled out.");
+  // He relies on a link only after reading its evidence: the call times, the number shown, the payment.
+  must(verdict !== "kept" || l.calls === 0 || prev?.verdict === "ruled-out" || d.linkOpened.get(a.id)?.has(link), `Open ${l.who}'s evidence first: the calls, the number shown and the payment. Then keep the link.`);
   await s.append([{ at: now, actor: u.id, type: "TRACE_LINK", caseId: l.caseId ?? a.cases[0] ?? "TELCO", payload: { alert: a.id, link, verdict, reason: verdict === "ruled-out" ? reason.trim().slice(0, 300) : prev?.verdict === "ruled-out" ? "Put back" : "" } }]);
   return { message: verdict === "kept" ? (prev?.verdict === "ruled-out" ? `Put back: ${l.who}.` : `Kept: ${l.who}.`) : `Ruled out: ${l.who}.${l.paid ? " A paid link: the shift lead signs your call." : ""}` };
+}
+
+/** What still stands between him and sending a call on an alert: evidence he hasn't opened, and his own count. */
+export function evidenceGaps(d: Pick<Desk, "evidenceOpened" | "telcoCounts">, alertId: string, uid: string): string[] {
+  const a = alertById(alertId);
+  if (!a) return [];
+  const opened = d.evidenceOpened.get(a.id);
+  const missing = pieceKeys(a).filter((k) => !opened?.has(k));
+  const out: string[] = [];
+  if (missing.length) out.push(`Open the evidence first: ${missing.map((k) => PIECE_TITLE[k].toLowerCase().replace(/\bsim\b/, "SIM")).join(", ")}.`);
+  if (!d.telcoCounts.get(a.id)?.some((c) => c.ok && c.by === uid)) out.push(`Count it yourself: ${alertEvidence(a).count.q.toLowerCase().replace(/\?$/, "")}.`);
+  return out;
+}
+
+/** Logs that he opened one piece of an alert's evidence (once per piece). */
+export async function openEvidence(u: User, alertId: string, piece: string): Promise<ActionResult> {
+  must(u.role === "telco", "Only Telco-A staff read call records.");
+  const a = alertById(alertId);
+  must(a, "Unknown alert.");
+  must(pieceKeys(a).includes(piece as PieceKey), "That is not part of this alert's evidence.");
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  if (d.evidenceOpened.get(a.id)?.has(piece)) return { message: "" };
+  await s.append([{ at: now, actor: u.id, type: "EVIDENCE_OPENED", caseId: a.cases[0] ?? "TELCO", payload: { alert: a.id, piece } }]);
+  return { message: "" };
+}
+
+/** His own count of one figure from the evidence. It must match Telco-A's records; every try stays in the record. */
+export async function telcoCount(u: User, alertId: string, typed: string): Promise<ActionResult> {
+  must(u.role === "telco", "Only Telco-A staff count from call records.");
+  const a = alertById(alertId);
+  must(a, "Unknown alert.");
+  const n = Number(String(typed).trim());
+  must(String(typed).trim() !== "" && Number.isInteger(n) && n >= 0 && n < 100_000, "Type a whole number.");
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  must(!d.telcoByAlert.has(a.id), "This alert is already decided.");
+  const ev = alertEvidence(a);
+  must(d.evidenceOpened.get(a.id)?.has(ev.count.piece), `Open the ${PIECE_TITLE[ev.count.piece].toLowerCase().replace(/\bsim\b/, "SIM")} first: the figure is in there.`);
+  const ok = n === countAnswer(a);
+  await s.append([{ at: now, actor: u.id, type: "TELCO_COUNT", caseId: a.cases[0] ?? "TELCO", payload: { alert: a.id, typed: n, ok } }]);
+  if (!ok) throw new DeskError(`${n} doesn't match the ${PIECE_TITLE[ev.count.piece].toLowerCase().replace(/\bsim\b/, "SIM")}. Count again from the rows; this try stays in the record.`);
+  return { message: `Your count matches the records: ${n} ${ev.count.unit}.` };
+}
+
+export interface PrecheckLine { label: string; text: string; tone: "bad" | "warn" | "good" | "plain" }
+/** The pre-send check: everything his call will do, read back from the record before it goes out. */
+export async function telcoPrecheck(u: User, alertId: string, action: string): Promise<{ lines: PrecheckLine[]; missing: string[]; ravi: string[] }> {
+  must(u.role === "telco", "Only the Telco-A analyst decides alerts.");
+  const a = alertById(alertId);
+  must(a && (a.options as string[]).includes(action), "Pick one of the actions.");
+  const act = action as TAction;
+  const s = await store();
+  const d = fold(await s.chain(), await demoNow(s));
+  const { alertTrace } = await import("./telcotrace");
+  const at = alertTrace(d, a);
+  const opened = d.evidenceOpened.get(a.id);
+  const keys = pieceKeys(a);
+  const radius = blast(a, act);
+  const cutsLine = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"].includes(act);
+  const hand = cutsLine ? at.links.filter((l) => l.paid && l.caseId && l.review?.verdict !== "ruled-out") : [];
+  const cases = [...new Set(hand.map((l) => l.caseId!))];
+  const paidOut = at.links.filter((l) => l.paid && l.review?.verdict === "ruled-out");
+  const mine = d.telcoCounts.get(a.id)?.filter((c) => c.by === u.id) ?? [];
+  const ravi = [
+    ...(radius.second ? [`it cuts off ${radius.genuine} line${radius.genuine === 1 ? "" : "s"} that look genuine`] : []),
+    ...(highImpact(a, act) ? [act === "BLOCK_ROUTE" ? "it blocks a whole gateway" : `it bars a handset ${a.sims.length} SIMs have used`] : []),
+    ...(paidOut.length ? [`you ruled out ${paidOut.length} paid link${paidOut.length === 1 ? "" : "s"}`] : []),
+  ];
+  const lines: PrecheckLine[] = [
+    { label: "Your call", text: `${ACTION_LABEL[act]}${act === a.ai.suggest ? " (the AI suggests the same)" : ` (the AI suggested ${lc(ACTION_LABEL[a.ai.suggest])})`}.`, tone: "plain" },
+    { label: "Evidence", text: `You opened ${keys.filter((k) => opened?.has(k)).length} of ${keys.length} pieces.`, tone: keys.every((k) => opened?.has(k)) ? "good" : "bad" },
+    { label: "Your count", text: mine.some((c) => c.ok) ? `Matches the records${mine.length > 1 ? ` (after ${mine.length - 1} wrong tr${mine.length === 2 ? "y" : "ies"}, kept in the record)` : ""}.` : "Not done yet.", tone: mine.some((c) => c.ok) ? "good" : "bad" },
+    { label: "Trace", text: `${at.kept.people} people kept, ${at.ruledOut} ruled out${at.kept.paidLinks ? `; ${at.kept.paidLinks} paid ${inr(at.kept.paid)} after a call` : ""}.`, tone: "plain" },
+    { label: "Who gets cut off", text: `${radius.lines[0] ?? "Nobody else."}${radius.genuine ? ` ${radius.genuine} genuine line${radius.genuine === 1 ? "" : "s"}.` : ""}`, tone: radius.genuine ? "warn" : "good" },
+    ...(cutsLine && hand.length ? [{ label: "The bank hears", text: `${hand.length} payment${hand.length === 1 ? "" : "s"} on ${cases.join(", ")} followed calls on this line; it can still hold ${inr(hand.reduce((t, l) => t + (l.stillHere ?? 0), 0))}. The bank has 2 hours to say whether it held the money. It never sees the call records.`, tone: "plain" as const }] : []),
+    ...(a.reportable && a.linked.length && ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT", "KEEP_LIVE", "REVERIFY"].includes(act) ? [{ label: "DoT report", text: `${a.linked.length} linked phone${a.linked.length === 1 ? "" : "s"} can be reported (you choose below).`, tone: "plain" as const }] : []),
+    { label: "Sign-off", text: ravi.length ? `Ravi Menon signs it on his own login, because ${ravi.join(" and ")}. Nothing changes on the network until he does.` : "Takes effect when you record it.", tone: ravi.length ? "warn" : "plain" },
+  ];
+  return { lines, missing: evidenceGaps(d, a.id, u.id), ravi };
 }
 
 /** The shift lead's own call on a waiting alert, made before the analyst's call is shown to him. */

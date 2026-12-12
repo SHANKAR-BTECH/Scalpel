@@ -174,7 +174,8 @@ describe("person and AI decide together", () => {
   });
 });
 
-import { telcoDecide, telcoSignoff, telcoBlind, reviewLink, handoffReply, highImpact, policePacket, saveTrace } from "@/lib/server/desk";
+import { telcoDecide, telcoSignoff, telcoBlind, reviewLink, handoffReply, highImpact, policePacket, saveTrace, openEvidence, telcoCount, telcoPrecheck, evidenceGaps } from "@/lib/server/desk";
+import { pieceKeys, countAnswer, alertEvidence } from "@/lib/server/telcoevidence";
 import { alerts, alertById, traceView, traceLinks } from "@/lib/server/telco";
 import { T } from "@/lib/server/telcodata";
 import { checkTrace, checkCall, pinKey } from "@/lib/server/tracecheck";
@@ -200,9 +201,18 @@ const td = async (...args: Parameters<typeof telcoDecide>) => {
 };
 /** The analyst's own hand on the trace: he keeps the first link the AI drew (the server needs at least one). */
 const keepOne = async (u: Parameters<typeof telcoDecide>[0], alert: string) => {
+  await readEvidence(u, alert);
   const l = traceLinks(alertById(alert)!)[0];
   if (u.role !== "telco" || !l || (await desk()).linkReviews.get(alert)?.has(l.key)) return;
+  await reviewLink(u, alert, l.key, "opened", "").catch(() => {});
   await reviewLink(u, alert, l.key, "kept", "").catch(() => {});
+};
+/** The analyst opens every piece of the alert's evidence and counts the figure it asks for. */
+const readEvidence = async (u: Parameters<typeof telcoDecide>[0], alert: string) => {
+  const a = alertById(alert);
+  if (u.role !== "telco" || !a) return;
+  for (const k of pieceKeys(a)) await openEvidence(u, alert, k).catch(() => {});
+  if (!(await desk()).telcoCounts.get(alert)?.some((c) => c.ok && c.by === u.id)) await telcoCount(u, alert, String(countAnswer(a))).catch(() => {});
 };
 import type { PinRef } from "@/lib/pins";
 
@@ -1156,7 +1166,13 @@ describe("Imran's one alert page: the checks run by themselves", () => {
     await expect(telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} })).rejects.toThrow(/Check at least one link/);
     const links = traceLinks(alertById("GW-1")!);
     expect(links[0]!.paid).toBeGreaterThan(0); // biggest payment first
+    // He relies on a link only after opening its evidence.
+    await expect(reviewLink(imran, "GW-1", links[0]!.key, "kept", "")).rejects.toThrow(/Open .*evidence first/);
+    await reviewLink(imran, "GW-1", links[0]!.key, "opened", "");
     await reviewLink(imran, "GW-1", links[0]!.key, "kept", "");
+    // Then he opens every piece of the alert's evidence and counts the figure himself.
+    await expect(telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} })).rejects.toThrow(/Open the evidence first/);
+    await readEvidence(imran, "GW-1");
     const r = await telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} });
     expect(r.message).toMatch(/^Recorded/);
     // The bank hears which of its cases' payments followed calls on the cut line, with a 2-hour clock.
@@ -1192,6 +1208,10 @@ describe("Imran's one alert page: the checks run by themselves", () => {
     const tr = d0.traces.get("GW-1")!;
     const m = checkTrace("GW-1", tr.pins).pins;
     const cite = m.filter((x) => !x.against.includes("SUSPEND_TRUNK")).map((x) => x.key);
+    await readEvidence(imran, "GW-1");
+    const pre = await telcoPrecheck(imran, "GW-1", "SUSPEND_TRUNK");
+    expect(pre.missing).toEqual([]);
+    expect(pre.ravi.join(" ")).toMatch(/ruled out 1 paid link/);
     const sent = await telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} });
     expect(sent.message).toMatch(/for sign-off/);
     const x = (await desk()).telcoPending.at(-1)!;
@@ -1327,5 +1347,59 @@ describe("every screen uses the officer's live trace", () => {
     }
     expect(caseProof(d, id)!.totals.ruledOut).toBe(ruledOutMoney(lv3));
     await expect(cutArrow(priya, id, arrow.from, arrow.to, "", true)).rejects.toThrow(/plan for this case is sent/);
+  });
+});
+
+describe("Imran works the evidence before he agrees with the AI", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("every alert has its evidence: the alert's counters next to the records, exceptions first, pieces to open", () => {
+    for (const a of alerts()) {
+      const ev = alertEvidence(a);
+      expect(ev.claims.length).toBe(a.gauges.length);
+      // Counters that don't look like fraud come first.
+      const firstClean = ev.claims.findIndex((c) => !c.exception);
+      expect(ev.claims.slice(firstClean).every((c) => !c.exception)).toBe(true);
+      expect(ev.pieces.map((p) => p.key)).toEqual(expect.arrayContaining(["calls", "papers", "towers"]));
+      for (const c of ev.claims) expect(ev.pieces.some((p) => p.key === c.piece)).toBe(true);
+      // The figure he counts comes from rows in a piece he opens, never from the alert's own counters.
+      expect(a.gauges.some((g) => ev.count.q.toLowerCase().includes(g.label.toLowerCase()))).toBe(false);
+      expect(ev.pieces.find((p) => p.key === ev.count.piece)!.rows.length).toBeGreaterThan(0);
+    }
+    expect(new Set(alerts().map((a) => countAnswer(a))).size).toBeGreaterThan(5);
+    const gw = alertEvidence(alertById("GW-1")!);
+    expect(gw.pieces.find((p) => p.key === "switch")!.summary).toMatch(/18 of 18 calls carried a caller ID/);
+    expect(gw.exceptions.map((x) => x.text).join(" ")).toMatch(/registered business lines share the same gateway/);
+    const sim2 = alertEvidence(alertById("SIM-2")!);
+    expect(sim2.exceptions[0]!.text).toMatch(/long-time owner/);
+  });
+  it("his count must match the records, after he opened the piece it comes from; wrong tries stay in the record", async () => {
+    const a = alertById("RIG-2")!;
+    await expect(telcoCount(imran, a.id, "3")).rejects.toThrow(/Open the victims' side first/);
+    await openEvidence(imran, a.id, "victims");
+    await expect(openEvidence(imran, a.id, "nope")).rejects.toThrow(/not part/);
+    await expect(telcoCount(imran, a.id, "abc")).rejects.toThrow(/whole number/);
+    const right = countAnswer(a);
+    await expect(telcoCount(imran, a.id, String(right + 1))).rejects.toThrow(/doesn't match/);
+    const r = await telcoCount(imran, a.id, String(right));
+    expect(r.message).toMatch(/matches/);
+    const d = await desk();
+    expect(d.telcoCounts.get(a.id)!.map((c) => c.ok)).toEqual([false, true]);
+    expect(d.evidenceOpened.get(a.id)!.get("victims")!.by).toBe("imran");
+    expect(evidenceGaps(d, a.id, "imran")[0]).toMatch(/Open the evidence first/);
+    expect(evidenceGaps(d, a.id, "imran").join(" ")).not.toMatch(/Count it yourself/);
+    expect(evidenceGaps(d, a.id, "ravi").join(" ")).toMatch(/Count it yourself/);
+    await expect(telcoCount(priya, a.id, String(right))).rejects.toThrow(/Telco-A/);
+  });
+  it("the pre-send check reads back what the call will do, and what is still missing", async () => {
+    const pre = await telcoPrecheck(imran, "GW-1", "BLOCK_ROUTE");
+    expect(pre.missing.length).toBe(2);
+    const text = pre.lines.map((l) => `${l.label}: ${l.text}`).join("\n");
+    expect(text).toMatch(/Evidence: You opened 0 of 5 pieces/);
+    expect(text).toMatch(/Your count: Not done yet/);
+    expect(text).toMatch(/Who gets cut off/);
+    expect(text).toMatch(/The bank hears: \d+ payments? on CASE-/);
+    expect(pre.ravi.join(" ")).toMatch(/whole gateway/);
+    await readEvidence(imran, "GW-1");
+    expect((await telcoPrecheck(imran, "GW-1", "SUSPEND_TRUNK")).missing).toEqual([]);
   });
 });

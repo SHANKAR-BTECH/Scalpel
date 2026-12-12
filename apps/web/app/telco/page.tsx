@@ -15,6 +15,9 @@ import { ActForm } from "@/components/ActForm";
 import { simCheckAction, telcoActAction } from "@/app/actions";
 import { ago, count, inr } from "@/lib/format";
 import { userById } from "@/lib/users";
+import { ShiftDesk, type FeedCall, type FollowUp } from "@/components/ShiftDesk";
+import { leaRequests } from "@/lib/server/lea";
+import { pieceKeys } from "@/lib/server/telcoevidence";
 
 export default async function Telco() {
   const me = await requireUser("telco");
@@ -89,6 +92,31 @@ export default async function Telco() {
           </section>
         );
       })()}
+      {(() => {
+        // The shift: 06:00, 14:00 and 22:00 India time.
+        const IST = 19_800_000, H = 3_600_000, DAY = 86_400_000;
+        const ist = d.now + IST, day = Math.floor(ist / DAY) * DAY, hr = (ist - day) / H;
+        const startH = hr >= 22 ? 22 : hr >= 14 ? 14 : hr >= 6 ? 6 : -2;
+        const start = day + startH * H - IST;
+        const label = startH === 6 ? "Morning shift" : startH === 14 ? "Afternoon shift" : "Night shift";
+        const feed: FeedCall[] = list.flatMap((a) => a.calls.filter((c) => c.at <= d.now).map((c) => ({ id: c.id, at: c.at, line: a.id, alert: a.id, to: c.toName ?? c.to, shown: c.shownKind === "own" ? null : c.shown, seconds: c.seconds, paid: c.paid })))
+          .sort((x, y) => y.at - x.at).slice(0, 8);
+        const follow: FollowUp[] = [];
+        for (const h of d.handoffs) for (const cid of [...new Set(h.links.map((l) => l.caseId))]) {
+          const r = h.replies[cid];
+          follow.push(r ? { key: `${h.hid}:${cid}`, text: `${cid}: the bank replied "${r.reply === "HELD" ? "Held" : r.reply === "TOO_LATE" ? "Too late" : "Not ours"}" on ${h.alert}`, href: `/telco/${h.alert}`, due: null, tone: r.reply === "HELD" ? "good" : "warn" }
+            : { key: `${h.hid}:${cid}`, text: `${cid}: waiting for the bank to say if it held the money (${h.alert})`, href: `/telco/${h.alert}`, due: h.due, tone: "plain" });
+        }
+        for (const x of d.telcoPending.filter((y) => y.status === "sent-back" && y.by === me.id && !d.telcoByAlert.has(y.alert)))
+          follow.push({ key: x.sid, text: `Ravi sent back your call on ${x.alert}: "${x.signNote ?? ""}"`, href: `/telco/${x.alert}`, due: null, tone: "bad" });
+        for (const x of waiting.filter((y) => y.by === me.id)) follow.push({ key: x.sid, text: `Waiting for Ravi to sign ${x.alert}`, href: `/telco/${x.alert}`, due: null, tone: "plain" });
+        const lea = leaRequests().filter((r) => !d.leaByReq.has(r.id));
+        if (lea.length) follow.push({ key: "lea", text: `${count(lea.length, "record requests")} from the police to check`, href: "/telco/police", due: null, tone: "plain" });
+        for (const a of openAsks) follow.push({ key: a.aid, text: `Bank request on ${a.value} (${a.caseId})`, href: "#asks", due: a.at + ASK_CLOCK, tone: "plain" });
+        const replies = d.handoffs.reduce((t, h) => t + [...new Set(h.links.map((l) => l.caseId))].filter((c) => !h.replies[c]).length, 0) + openAsks.length + toSign.length;
+        return <ShiftDesk now={d.now} start={start} label={label} feed={feed} follow={follow.slice(0, 8)}
+          stats={{ open: open.length, atRisk: open.reduce((t, a) => t + (hereOf.get(a.id) ?? 0), 0), replies, decided: d.telco.filter((t) => t.at >= start).length }} />;
+      })()}
       <p className="mt-3 text-[14px]" data-testid="telco-need">{open.length + openAsks.length + backOpen.length + toSign.length} need you: {count(open.length, "alerts")} to decide, {count(openAsks.length, "bank requests")}, {count(backOpen.length, "numbers")} coming back{toSign.length ? `, ${count(toSign.length, "calls")} to sign off` : ""}.{waiting.length - toSign.length > 0 ? ` ${count(waiting.length - toSign.length, "calls")} waiting for Ravi to sign.` : ""}</p>
       <section className="card board mt-5" data-testid="alerts">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line-strong)] px-4 py-3">
@@ -125,6 +153,11 @@ export default async function Telco() {
                       : tr ? <span className="chip chip-grey">In progress</span>
                       : <span className="chip chip-phone">New</span>}
                     {t && <span className="mt-1 block text-[12px] muted">{userById(t.by)?.name.split(" ")[0]} · {ago(t.at, d.now)}</span>}
+                    {!t && (() => {
+                      const keys = pieceKeys(a), op = d.evidenceOpened.get(a.id), n = keys.filter((k) => op?.has(k)).length;
+                      const counted = d.telcoCounts.get(a.id)?.some((c) => c.ok);
+                      return n > 0 ? <span className="mt-1 block text-[12px] muted" data-testid="alert-evidence">Evidence {n}/{keys.length}{counted ? " · counted" : ""}</span> : null;
+                    })()}
                     {!t && (hereOf.get(a.id) ?? 0) > 0 && (() => {
                       const last = Math.max(0, ...[...new Set(traceLinks(a).map((l) => l.caseId).filter(Boolean) as string[])].map((c) => caseMoney(d, c)?.lastMoveAt ?? 0));
                       return <span className="mt-1 block text-[12px]" data-testid="alert-here"><b>{inr(hereOf.get(a.id)!)}</b> the bank can still hold{last ? <span className="muted"> · money last moved {ago(last, d.now)}</span> : null}</span>;
@@ -163,7 +196,7 @@ export default async function Telco() {
       <section className="mt-7">
         <h2>Requests from banks {openAsks.length > 0 && <span className="chip chip-blue ml-1 align-middle">{openAsks.length} new</span>}</h2>
         {openAsks.length === 0 && <p className="mt-2 text-[14px] muted">No open requests. Bharat Demo Bank&apos;s officer can send one from any case.</p>}
-        <ul className="mt-2 space-y-2" data-testid="asks">
+        <ul className="mt-2 space-y-2" id="asks" data-testid="asks">
           {openAsks.map((a) => {
             const t = phoneTarget(a.kind, a.value, d.now, d.checks);
             return (

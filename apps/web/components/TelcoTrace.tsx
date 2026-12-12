@@ -34,12 +34,20 @@ const mmss = (s: number) => (s >= 120 ? `${Math.round(s / 60)} min` : `${s} s`);
 export function TelcoTrace(p: TelcoTraceProps) {
   const [all, setAll] = useState(false);
   const [ruling, setRuling] = useState<string | null>(null);
+  // Links whose evidence is open on screen, and links he opened this visit (the record has the rest).
+  const [ev, setEv] = useState<Set<string>>(new Set());
+  const [seen, setSeen] = useState<Set<string>>(new Set());
+  const read = (l: TraceRow) => l.opened || seen.has(l.key);
+  const openLink = (l: TraceRow, on = true) => {
+    setEv((x) => { const y = new Set(x); if (on) y.add(l.key); else y.delete(l.key); return y; });
+    if (on && !read(l)) { setSeen((x) => new Set(x).add(l.key)); void openLinkAction(p.alert, l.key); }
+  };
   const rows = all ? p.links : p.links.slice(0, 8);
   const k = p.kept;
   return (
     <section className="card p-4" data-testid="telco-trace">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2>The trace</h2>
+        <h2>2 · The trace</h2>
         <div className="flex flex-wrap items-center gap-3">
           <p className="flex items-center gap-1.5 text-[12.5px] muted"><Bot size={13} aria-hidden />Drawn by Telco-A&apos;s AI from the call records. You keep or rule out each link.</p>
           <GraphButton view={p.view} title={p.device.label} out={new Set(p.links.filter((l) => l.review?.verdict === "ruled-out").map((l) => l.key))} />
@@ -69,7 +77,8 @@ export function TelcoTrace(p: TelcoTraceProps) {
                 <span className={out ? "line-through muted" : ""}>{l.caseId ? <><span className="mono">{l.caseId}</span>{l.stillHere !== null && <span className="block text-[12px]">{l.stillHere > 0 ? <>bank still holds <b>{inr(l.stillHere)}</b></> : <span className="text-[var(--bad)]">all gone</span>}</span>}</> : <span className="muted">no bank case</span>}</span>
                 <span className="flex flex-wrap items-center gap-1.5 md:justify-end">
                   {l.review?.verdict === "kept" && <span className="chip chip-good" data-testid="link-kept"><Check size={11} aria-hidden />Kept</span>}
-                  {!p.locked && !out && l.review?.verdict !== "kept" && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label="Keep" variant="ghost" size="sm" testid="link-keep" />}
+                  {!p.locked && !out && l.review?.verdict !== "kept" && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label="Keep" variant="ghost" size="sm" testid="link-keep"
+                    blocked={l.calls > 0 && !read(l) ? "Open the evidence first: the calls, the number shown, the payment." : null} onBlocked={() => openLink(l)} />}
                   {!p.locked && !out && ruling !== l.key && <button type="button" className="btn btn-ghost btn-sm" data-testid="link-rule-out" onClick={() => setRuling(l.key)}><X size={12} aria-hidden />Rule out</button>}
                   {!p.locked && out && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label={<><Undo2 size={12} aria-hidden />Put back</>} variant="ghost" size="sm" testid="link-put-back" />}
                 </span>
@@ -81,8 +90,8 @@ export function TelcoTrace(p: TelcoTraceProps) {
                 </ActForm>
               )}
               {l.calls > 0 && (
-                <details className="mt-1 text-[12.5px]" onToggle={(e) => { if ((e.target as HTMLDetailsElement).open && !l.opened) void openLinkAction(p.alert, l.key); }} data-testid="link-evidence">
-                  <summary className="cursor-pointer muted">Evidence</summary>
+                <details className="mt-1 text-[12.5px]" open={ev.has(l.key)} onToggle={(e) => { const on = (e.target as HTMLDetailsElement).open; if (on !== ev.has(l.key)) openLink(l, on); }} data-testid="link-evidence" data-read={read(l) ? "yes" : "no"}>
+                  <summary className="cursor-pointer"><span className={read(l) ? "muted" : "font-medium text-[var(--warn)]"}>{read(l) ? "Evidence (read)" : "Evidence: open before you keep it"}</span></summary>
                   <ul className="mt-1 list-disc pl-5">
                     <li>{l.calls} call{l.calls === 1 ? "" : "s"} to {l.phone} from {l.sims.join(", ")}, {mmss(l.seconds)} in all.</li>
                     {l.shown.length > 0 && <li>Number shown on their screen: {l.shown.join(", ")} (someone else&apos;s number).</li>}
