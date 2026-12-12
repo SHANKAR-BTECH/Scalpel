@@ -16,7 +16,7 @@ import type { TraceView } from "@/lib/server/telco";
 export interface TraceRow {
   key: string; who: string; phone: string; sims: string[]; calls: number; firstAt: number | null; seconds: number; shown: string[];
   paid: number | null; paidAt: number | null; mins: number | null; caseId: string | null; stillHere: number | null; opened: boolean;
-  review: { verdict: "kept" | "ruled-out"; reason: string; by: string; at: string } | null;
+  review: { verdict: "kept" | "ruled-out"; reason: string; by: string; at: string; code?: string | null } | null;
   /** This payment is counted on another alert (that line called last before it). */
   alsoOn: string | null;
 }
@@ -31,6 +31,8 @@ export interface TelcoTraceProps {
   locked: string | null;
   /** The shift lead reads the analyst's trace (and opens its evidence) but never keeps or rules out a link. */
   lead?: { analyst: string } | null;
+  /** The reasons a paid link can be ruled out for, which the server checks against the link's records. */
+  codes?: Record<string, string>;
 }
 
 const mmss = (s: number) => (s >= 120 ? `${Math.round(s / 60)} min` : `${s} s`);
@@ -49,6 +51,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
   const rows = all ? p.links : p.links.slice(0, 8);
   const k = p.kept;
   const edit = !p.locked && !p.lead;
+  const [code, setCode] = useState("");
   const paidHere = p.links.filter((l) => l.paid && !l.alsoOn);
   const reviewedPaid = paidHere.filter((l) => l.review).length;
   const bulk = p.links.filter((l) => read(l) && !l.review).length;
@@ -73,7 +76,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
       <p className="mt-3 text-[13px]" data-testid="trace-ai-note"><b>AI:</b> {p.aiNote}{p.smallest && <> {p.smallest}</>}</p>
       {p.locked && <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-testid="trace-locked">{p.locked}</p>}
       {p.lead && <p className="mt-1 text-[12.5px]" data-testid="trace-read-only"><b>{p.lead.analyst}&apos;s trace, read only.</b> Open any link&apos;s evidence to check it yourself; your opens are in the record.</p>}
-      {paidHere.length > 0 && (
+      {paidHere.length > 0 && !p.lead && (
         <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px]" data-testid="trace-reviewed">
           <span className={reviewedPaid === paidHere.length ? "text-[var(--good,#1a7f4b)]" : ""}>Reviewed <b>{reviewedPaid} of {paidHere.length}</b> paid links. Every paid link needs a verdict before a line is cut.</span>
           {edit && <ActForm action={keepOpenedAction} hidden={{ alert: p.alert }} label={`Keep every link I opened${bulk ? ` (${bulk})` : ""}`} variant="ghost" size="sm" testid="keep-opened"
@@ -84,8 +87,9 @@ export function TelcoTrace(p: TelcoTraceProps) {
       <ul className="mt-3 divide-y divide-[var(--line)] border-y border-[var(--line)]">
         {rows.map((l) => {
           const out = l.review?.verdict === "ruled-out";
+          const mine = edit && !l.alsoOn;
           return (
-            <li key={l.key} className="py-2.5" data-testid="trace-link" data-link={l.key} data-out={out ? "yes" : "no"} data-paid={l.paid ? "yes" : "no"}>
+            <li key={l.key} className={`py-2.5 ${l.alsoOn ? "opacity-60" : ""}`} data-testid="trace-link" data-link={l.key} data-out={out ? "yes" : "no"} data-paid={l.paid ? "yes" : "no"}>
               <div className="grid items-start gap-x-4 gap-y-1 text-[13px] md:grid-cols-[minmax(140px,0.9fr)_minmax(170px,1.1fr)_minmax(150px,1fr)_minmax(160px,1fr)_190px]">
                 <span className={`mono text-[12px] ${out ? "line-through muted" : ""}`}>{l.sims.length ? l.sims.slice(0, 2).join(", ") : "–"}{l.sims.length > 2 ? ` +${l.sims.length - 2}` : ""}</span>
                 <span className={out ? "line-through muted" : ""}><b>{l.who}</b>{l.calls > 0 && <span className="block text-[12px] muted">{l.calls} call{l.calls === 1 ? "" : "s"}, {mmss(l.seconds)}{l.firstAt ? ` · first ${when(l.firstAt)}` : ""}</span>}{!l.calls && <span className="block text-[12px] muted">{l.phone}</span>}</span>
@@ -93,27 +97,31 @@ export function TelcoTrace(p: TelcoTraceProps) {
                 <span className={out ? "line-through muted" : ""}>{l.caseId ? <><span className="mono">{l.caseId}</span>{l.stillHere !== null && <span className="block text-[12px]">{l.stillHere > 0 ? <>bank still holds <b>{inr(l.stillHere)}</b></> : <span className="text-[var(--bad)]">all gone</span>}</span>}</> : <span className="muted">no bank case</span>}</span>
                 <span className="flex flex-wrap items-center gap-1.5 md:justify-end">
                   {l.review?.verdict === "kept" && <span className="chip chip-good" data-testid="link-kept"><Check size={11} aria-hidden />Kept</span>}
-                  {edit && !out && l.review?.verdict !== "kept" && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label="Keep" variant="ghost" size="sm" testid="link-keep"
+                  {mine && !out && l.review?.verdict !== "kept" && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label="Keep" variant="ghost" size="sm" testid="link-keep"
                     blocked={l.calls > 0 && !read(l) ? "Open the evidence first: the calls, the number shown, the payment." : null} onBlocked={() => openLink(l)} />}
-                  {edit && !out && ruling !== l.key && <button type="button" className="btn btn-ghost btn-sm" data-testid="link-rule-out" onClick={() => setRuling(l.key)}><X size={12} aria-hidden />Rule out</button>}
-                  {edit && out && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label={<><Undo2 size={12} aria-hidden />Put back</>} variant="ghost" size="sm" testid="link-put-back" />}
+                  {mine && !out && ruling !== l.key && <button type="button" className="btn btn-ghost btn-sm" data-testid="link-rule-out" onClick={() => { setRuling(l.key); setCode(""); }}><X size={12} aria-hidden />Rule out</button>}
+                  {mine && out && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label={<><Undo2 size={12} aria-hidden />Put back</>} variant="ghost" size="sm" testid="link-put-back" />}
                 </span>
               </div>
-              {out && <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-testid="link-ruled">Ruled out by {l.review!.by}, {l.review!.at}: &ldquo;{l.review!.reason}&rdquo;</p>}
+              {out && <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-testid="link-ruled">Ruled out by {l.review!.by}, {l.review!.at}{l.review!.code && p.codes?.[l.review!.code] ? <> · <b>{p.codes[l.review!.code]}</b></> : null}: &ldquo;{l.review!.reason}&rdquo;</p>}
               {ruling === l.key && (
-                <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "ruled-out" }} label="Rule it out" variant="danger" size="sm" testid="link-rule-confirm" className="mt-2 flex flex-wrap items-start gap-2" onDone={() => setRuling(null)}>
+                <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "ruled-out" }} label="Rule it out" variant="danger" size="sm" testid="link-rule-confirm" className="mt-2 flex flex-wrap items-start gap-2" onDone={() => setRuling(null)}
+                  blocked={l.paid && p.codes && !code ? "Pick the reason the records can check." : null}>
+                  {l.paid && p.codes && <select name="code" value={code} onChange={(e) => setCode(e.target.value)} className="input py-1.5" data-testid="link-code">
+                    <option value="">Why? The records check it</option>
+                    {Object.entries(p.codes).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>}
                   <input name="reason" placeholder="Why this person doesn't belong to this line (your words)" className="input min-w-[260px] flex-1 py-1.5" data-testid="link-reason" />
                 </ActForm>
               )}
               {l.calls > 0 && (
                 <details className="mt-1 text-[12.5px]" open={ev.has(l.key)} onToggle={(e) => { const on = (e.target as HTMLDetailsElement).open; if (on !== ev.has(l.key)) openLink(l, on); }} data-testid="link-evidence" data-read={read(l) ? "yes" : "no"}>
                   <summary className="cursor-pointer"><span className={read(l) ? "muted" : "font-medium text-[var(--warn)]"}>{read(l) ? "Evidence (read)" : p.lead ? "Evidence: open to check it" : "Evidence: open before you keep it"}</span></summary>
-                  <ul className="mt-1 list-disc pl-5">
-                    <li>{l.calls} call{l.calls === 1 ? "" : "s"} to {l.phone} from {l.sims.join(", ")}, {mmss(l.seconds)} in all.</li>
-                    {l.shown.length > 0 && <li>Number shown on their screen: {l.shown.join(", ")} (someone else&apos;s number).</li>}
-                    {l.paid && l.paidAt && <li>Paid {inr(l.paid)} at {when(l.paidAt)}, {l.mins} min after the call ended{l.caseId ? `, reported on ${l.caseId}` : ""}.</li>}
-                    <li className="muted">Call records stay at Telco-A. The bank sees only the money link.</li>
-                  </ul>
+                  <p className="mt-1" data-testid="link-evidence-line">
+                    {l.phone} · {l.calls} call{l.calls === 1 ? "" : "s"} from {l.sims.slice(0, 2).join(", ")}{l.sims.length > 2 ? ` +${l.sims.length - 2}` : ""}, {mmss(l.seconds)}
+                    {" · "}{l.shown.length ? <>showed <b>{l.shown.join(", ")}</b> (someone else&apos;s number)</> : "showed the line's own number"}
+                    {l.paid && l.paidAt ? <> · paid <b>{inr(l.paid)}</b> {when(l.paidAt)}, {l.mins} min after</> : " · no payment"}
+                  </p>
                 </details>
               )}
             </li>

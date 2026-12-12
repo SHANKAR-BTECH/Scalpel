@@ -171,6 +171,9 @@ async function leadCall(ravi: Page, action: string, note: string) {
   await expect(ravi.getByTestId("ai-hidden")).toBeVisible();
   await expect(ravi.getByTestId("trace-read-only")).toBeVisible();
   await expect(ravi.getByTestId("link-keep")).toHaveCount(0);
+  // Truly blind: no AI suggestion, no smallest-cut hint and none of the analyst's verdicts on the trace.
+  await expect(ravi.getByTestId("trace-ai-note")).not.toContainText("suggests");
+  await expect(ravi.getByTestId("link-kept")).toHaveCount(0);
   const tabs = ravi.getByTestId("evidence-pieces").locator("button");
   for (let i = 0; i < 2; i++) { await tabs.nth(i).click(); await expect(tabs.nth(i)).toHaveAttribute("data-opened", "yes"); }
   const piece = (await tabs.nth(0).getAttribute("data-testid"))!.replace(/^piece-/, "");
@@ -193,6 +196,11 @@ async function raviSigns(browser: Browser, alert: string, action: string) {
   await leadCall(ravi, action, "I read the trace and the checks myself before seeing his call");
   await expect(ravi.getByTestId("blind-result")).toContainText("matched", { timeout: 10_000 });
   await expect(ravi.getByTestId("what-analyst-did")).toBeVisible();
+  // Imran kept links in bulk within a minute, so the page names links Ravi must open himself before he signs.
+  if (alert === "RIG-1") await expect(ravi.getByTestId("signoff-needs")).toContainText("in bulk");
+  if (await ravi.getByTestId("trace-show-all").count() && (await ravi.getByTestId("trace-show-all").innerText()).includes("Show all")) await ravi.getByTestId("trace-show-all").click();
+  const ev = ravi.getByTestId("link-evidence");
+  for (let i = 0; i < await ev.count(); i++) if ((await ev.nth(i).getAttribute("data-read")) !== "yes") { await ev.nth(i).locator("summary").click(); await expect(ev.nth(i)).toHaveAttribute("data-read", "yes"); }
   // He signs in his own words, every time.
   await ravi.getByTestId("signoff-why").fill("I checked the record myself and agree with this call");
   await ravi.getByTestId("signoff-sign").click();
@@ -1035,10 +1043,21 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await imran.getByTestId("piece-switch").click();
   await expect(imran.getByTestId("evidence-piece")).toContainText("18 of 18 calls carried a caller ID");
   // A link is kept only after its evidence is opened: the first click on Keep opens it.
-  await expect(imran.getByTestId("trace-link").first().getByTestId("link-evidence")).toHaveAttribute("data-read", "no");
-  await imran.getByTestId("trace-link").first().getByTestId("link-keep").click();
-  await expect(imran.getByTestId("trace-link").first().getByTestId("link-kept")).toHaveCount(0);
-  await expect(imran.getByTestId("trace-link").first().getByTestId("link-evidence")).toHaveAttribute("data-read", "yes");
+  // A payment counted on another alert is greyed out here, with no Keep or Rule out.
+  await expect(imran.getByTestId("trace-link").filter({ has: imran.getByTestId("link-also-on") }).first().getByTestId("link-keep")).toHaveCount(0);
+  const own = imran.getByTestId("trace-link").filter({ hasNot: imran.getByTestId("link-also-on") }).first();
+  await expect(own.getByTestId("link-evidence")).toHaveAttribute("data-read", "no");
+  await own.getByTestId("link-keep").click();
+  await expect(own.getByTestId("link-kept")).toHaveCount(0);
+  await expect(own.getByTestId("link-evidence")).toHaveAttribute("data-read", "yes");
+  // A paid link is ruled out only for a reason the records can check: the records disagree here.
+  await own.getByTestId("link-rule-out").click();
+  await own.getByTestId("link-rule-confirm").click();
+  await expect(own.getByTestId("link-rule-confirm-missing")).toContainText("Pick the reason");
+  await own.getByTestId("link-code").selectOption("PAID_BEFORE");
+  await own.getByTestId("link-reason").fill("The payment was made before this line ever called");
+  await own.getByTestId("link-rule-confirm").click();
+  await expect(imran.getByTestId("flash")).toContainText("records disagree", { timeout: 10_000 });
   // One line says what to do next, from the same gates the server checks.
   await expect(imran.getByTestId("next-step")).toContainText("Open the evidence first");
   // The decision form is there from the start; a click says the checks come first.

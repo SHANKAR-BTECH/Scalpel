@@ -24,7 +24,9 @@ export interface AlertDeskProps {
   reportable: boolean; linked: string[];
   pending: { sid: string; by: string; mine: boolean; action: string; why: string[]; at: string; overrules: boolean;
     /** The shift lead's own call, made before he sees the analyst's (null until he makes it). */
-    blind: { action: string; note: string; same: boolean } | null } | null;
+    blind: { action: string; note: string; same: boolean } | null;
+    /** What the shift lead must still open before the server lets him sign (shown up front). */
+    needs?: string[] } | null;
   sentBack: { by: string; note: string; to: string; mine: boolean } | null;
   decided: string | null;
   /** Signed in as the shift lead: he never decides; he makes his own call on an ask, then signs or sends it back. */
@@ -157,6 +159,11 @@ export function AlertDesk(p: AlertDeskProps) {
               {p.pending.blind && <p className={`mt-1.5 rounded-xl px-3 py-2 text-[13px] ${p.pending.blind.same ? "bg-[var(--good-tint)]" : "bg-[var(--warn-tint)] text-[var(--warn)]"}`} data-testid="blind-result">
                 {p.pending.blind.same ? "The shift lead's own call matched: " : "The shift lead's own call was different: "}{p.pending.blind.action}. &ldquo;{p.pending.blind.note}&rdquo;</p>}
               <ul className="mt-1.5 list-disc pl-5 text-[13px]">{p.pending.why.map((w) => <li key={w}>{w}</li>)}</ul>
+              {!p.pending.mine && (p.pending.needs?.length ?? 0) > 0 && (
+                <div className="mt-2 border-l-[3px] border-[var(--warn)] px-3 py-1.5 text-[13px]" data-testid="signoff-needs"><b>Before you sign:</b>
+                  <ul className="list-disc pl-5">{p.pending.needs!.map((n) => <li key={n}>{n}</li>)}</ul>
+                  <p className="text-[12px] muted">Opened something just now? It counts at once; this list updates when the page reloads.</p></div>
+              )}
               {!p.pending.mine && (
                 <div className="mt-3 flex flex-wrap items-start gap-3">
                   <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "yes" }} label="Sign it off" variant="phone" testid="signoff-sign" className="flex min-w-[260px] flex-1 items-center gap-2">

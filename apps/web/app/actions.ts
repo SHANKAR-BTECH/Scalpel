@@ -124,7 +124,7 @@ export async function telcoSignoffAction(_: Result | null, f: FormData) {
   return run(async () => D.telcoSignoff(await me(), str(f, "sid"), str(f, "approve") === "yes", str(f, "note")));
 }
 export async function reviewLinkAction(_: Result | null, f: FormData) {
-  return run(async () => D.reviewLink(await me(), str(f, "alert"), str(f, "link"), str(f, "verdict"), str(f, "reason")));
+  return run(async () => D.reviewLink(await me(), str(f, "alert"), str(f, "link"), str(f, "verdict"), str(f, "reason"), str(f, "code")));
 }
 /** Logs that he opened a link's evidence. No page refresh: it only adds a line to the record. */
 export async function openLinkAction(alert: string, link: string) {
@@ -342,6 +342,9 @@ export async function keepOpenedAction(_: Result | null, f: FormData) {
 }
 export async function telcoSpotAction(_: Result | null, f: FormData) {
   return run(async () => D.telcoSpot(await me(), str(f, "tid"), str(f, "verdict"), str(f, "note")));
+}
+export async function ruleoutVerdictAction(_: Result | null, f: FormData) {
+  return run(async () => D.ruleoutVerdict(await me(), str(f, "rid"), str(f, "verdict"), str(f, "note")));
 }
 export async function telcoRecheckAction(_: Result | null, f: FormData) {
   return run(async () => D.telcoRecheck(await me(), str(f, "tid"), str(f, "outcome"), str(f, "note")));
