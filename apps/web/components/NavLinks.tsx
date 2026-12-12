@@ -1,5 +1,5 @@
 "use client";
-/** Top-bar pages in mono capitals; a yellow marker slides under the open one. */
+/** Top-bar navigation with a yellow marker slides under the open one. */
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useStill } from "./useStill";

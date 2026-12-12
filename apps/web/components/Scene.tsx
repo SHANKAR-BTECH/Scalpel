@@ -3,13 +3,14 @@
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useStill } from "./useStill";
+import type { OrbitSelection } from "./orbitSteps";
 import type { Graph } from "@/lib/server/graph";
 import type { TraceView } from "@/lib/server/telco";
 
 const Hero = dynamic(() => import("./HeroScene"), { ssr: false });
 const Network = dynamic(() => import("./TraceScene"), { ssr: false });
 
-export type TraceProps = { view: TraceView; out: Set<string>; step: number } | { bank: Graph; step: number };
+export type TraceProps = { view: TraceView; reset?: number; out: Set<string>; step: number } | { bank: Graph; step: number };
 
 class SceneBoundary extends Component<{ children: ReactNode; fallback: ReactNode }> {
   state = { failed: false };
@@ -17,14 +18,14 @@ class SceneBoundary extends Component<{ children: ReactNode; fallback: ReactNode
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
-export function Scene({ trace, children }: { trace?: TraceProps; children: ReactNode }) {
+export function Scene({ trace, children, orbit, flat = false }: { orbit?: OrbitSelection; flat?: boolean; trace?: TraceProps; children: ReactNode }) {
   const still = useStill();
   const frame = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [active, setActive] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (still || !window.WebGL2RenderingContext) { setReady(false); return; }
+    if (flat || still || !window.WebGL2RenderingContext) { setReady(false); return; }
     let visible = false;
     const update = () => setActive(visible && !document.hidden);
     const observer = new IntersectionObserver(([entry]) => {
@@ -38,14 +39,14 @@ export function Scene({ trace, children }: { trace?: TraceProps; children: React
       observer.disconnect();
       document.removeEventListener("visibilitychange", update);
     };
-  }, [still]);
+  }, [still, flat]);
   const props = { active, onReady: () => setReady(true), onLost: () => setReady(false) };
   return (
     <div ref={frame} className={trace ? "trace-stage" : "hero-stage"}>
       <SceneBoundary fallback={children}>
-        {(!ready || still) && children}
-        {!still && loaded && <div className="scene-layer" data-ready={ready}>
-          {trace ? <Network {...props} {...trace} /> : <Hero {...props} />}
+        {(flat || !ready || still) && children}
+        {!flat && !still && loaded && <div className="scene-layer" data-ready={ready}>
+          {trace ? <Network {...props} {...trace} /> : <Hero {...props} orbit={orbit} />}
         </div>}
       </SceneBoundary>
     </div>

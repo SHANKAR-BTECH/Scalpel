@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-const preference = "(prefers-reduced-motion: reduce)";
+const preference = "(prefers-reduced-motion: reduce), (max-width: 767px)";
 function subscribe(update: () => void) {
   const media = matchMedia(preference);
   media.addEventListener("change", update);

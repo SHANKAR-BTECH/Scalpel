@@ -10,7 +10,7 @@ export function Stagger({ as: Tag = "div", className, children, ...rest }: { as?
   useEffect(() => {
     const rows = scope.current ? Array.from(scope.current.children).filter((el) => !el.classList.contains("board-head")) : [];
     if (!rows.length || still) return;
-    const reveal = animate(rows, { opacity: [0, 1], y: [10, 0] }, { duration: 0.42, ease: [0.2, 0.8, 0.2, 1], delay: stagger(0.035) });
+    const reveal = animate(rows, { opacity: [0, 1], y: [12, 0] }, { duration: 0.42, ease: [0.2, 0.8, 0.2, 1], delay: stagger(0.04) });
     return () => reveal.complete();
   }, [animate, scope, still]);
   return Tag === "ul" ? <ul ref={scope} className={className} {...rest}>{children}</ul> : <div ref={scope} className={className} {...rest}>{children}</div>;
