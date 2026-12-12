@@ -26,7 +26,7 @@ export default async function PoliceRequest({ params }: { params: Promise<{ id: 
   const days = Math.round((r.to - r.from) / 86_400_000);
   return (
     <div>
-      <Link href="/telco/police" className="link inline-flex items-center gap-1 text-[13.5px]"><ChevronLeft size={15} aria-hidden />All police requests</Link>
+      <Link href="/telco/police" className="link inline-flex items-center gap-1 text-[13.5px]"><ChevronLeft size={15} aria-hidden />All record requests</Link>
       <h1 className="mt-2">{r.id}: {r.caseRef}</h1>
       <div className="mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="min-w-0 space-y-5">

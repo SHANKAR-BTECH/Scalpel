@@ -1,0 +1,110 @@
+"use client";
+/**
+ * The trace, first thing on an alert: the device, the SIMs, every person they called, what each paid and where that
+ * money is now at the bank. Telco-A's AI draws it from the call records; Imran keeps each link or rules it out in his
+ * own words (a struck-through row, signed and kept in the record). The counts and the AI's note follow what he kept.
+ */
+import { useState } from "react";
+import { Bot, Check, ChevronDown, Undo2, X } from "lucide-react";
+import { ActForm } from "./ActForm";
+import { openLinkAction, reviewLinkAction } from "@/app/actions";
+import { inr, when } from "@/lib/format";
+
+export interface TraceRow {
+  key: string; who: string; phone: string; sims: string[]; calls: number; firstAt: number | null; seconds: number; shown: string[];
+  paid: number | null; paidAt: number | null; mins: number | null; caseId: string | null; stillHere: number | null; opened: boolean;
+  review: { verdict: "kept" | "ruled-out"; reason: string; by: string; at: string } | null;
+}
+type Sum = { people: number; calls: number; paid: number; paidLinks: number; here: number };
+export interface TelcoTraceProps {
+  alert: string; device: { label: string; sub: string }; simCount: number;
+  links: TraceRow[]; all: Sum; kept: Sum; ruledOut: number; aiNote: string; smallest: string | null;
+  pins: { label: string; source: string }[];
+  /** Why links can't change now (decided, or waiting for the shift lead), or null. */
+  locked: string | null;
+}
+
+const mmss = (s: number) => (s >= 120 ? `${Math.round(s / 60)} min` : `${s} s`);
+
+export function TelcoTrace(p: TelcoTraceProps) {
+  const [all, setAll] = useState(false);
+  const [ruling, setRuling] = useState<string | null>(null);
+  const rows = all ? p.links : p.links.slice(0, 8);
+  const k = p.kept;
+  return (
+    <section className="card p-4" data-testid="telco-trace">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2>The trace</h2>
+        <p className="flex items-center gap-1.5 text-[12.5px] muted"><Bot size={13} aria-hidden />Drawn by Telco-A&apos;s AI from the call records. You keep or rule out each link.</p>
+      </div>
+
+      <ol className="mt-3 grid gap-2 text-[13px] sm:grid-cols-5" data-testid="trace-chain">
+        <li className="rounded-xl bg-[var(--phone-tint,#eef4ff)] px-3 py-2"><span className="label block">Device</span><b className="block">{p.device.label}</b><span className="block mono text-[11.5px] muted">{p.device.sub}</span></li>
+        <li className="rounded-xl bg-white/70 px-3 py-2"><span className="label block">SIMs</span><b className="block">{p.simCount || "one line"}</b></li>
+        <li className="rounded-xl bg-white/70 px-3 py-2" data-testid="trace-people"><span className="label block">People called</span><b className="block">{k.people}</b>{p.ruledOut > 0 && <span className="block text-[11.5px] muted">{p.ruledOut} ruled out</span>}</li>
+        <li className="rounded-xl bg-white/70 px-3 py-2" data-testid="trace-paid"><span className="label block">Paid after a call</span><b className="block">{k.paidLinks ? `${inr(k.paid)} · ${k.paidLinks} people` : "nobody"}</b></li>
+        <li className="rounded-xl bg-[var(--good-tint,#eaf7ef)] px-3 py-2" data-testid="trace-here"><span className="label block">Bank can still hold</span><b className="block">{k.paidLinks ? inr(k.here) : "–"}</b>{k.paidLinks > 0 && <span className="block text-[11.5px] muted">{inr(Math.max(0, k.paid - k.here))} already gone</span>}</li>
+      </ol>
+
+      <p className="mt-3 text-[13px]" data-testid="trace-ai-note"><b>AI:</b> {p.aiNote}{p.smallest && <> {p.smallest}</>}</p>
+      {p.locked && <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-testid="trace-locked">{p.locked}</p>}
+
+      <ul className="mt-3 divide-y divide-[var(--line)] border-y border-[var(--line)]">
+        {rows.map((l) => {
+          const out = l.review?.verdict === "ruled-out";
+          return (
+            <li key={l.key} className="py-2.5" data-testid="trace-link" data-link={l.key} data-out={out ? "yes" : "no"} data-paid={l.paid ? "yes" : "no"}>
+              <div className="grid items-start gap-x-4 gap-y-1 text-[13px] md:grid-cols-[minmax(140px,0.9fr)_minmax(170px,1.1fr)_minmax(150px,1fr)_minmax(160px,1fr)_190px]">
+                <span className={`mono text-[12px] ${out ? "line-through muted" : ""}`}>{l.sims.length ? l.sims.slice(0, 2).join(", ") : "–"}{l.sims.length > 2 ? ` +${l.sims.length - 2}` : ""}</span>
+                <span className={out ? "line-through muted" : ""}><b>{l.who}</b>{l.calls > 0 && <span className="block text-[12px] muted">{l.calls} call{l.calls === 1 ? "" : "s"}, {mmss(l.seconds)}{l.firstAt ? ` · first ${when(l.firstAt)}` : ""}</span>}{!l.calls && <span className="block text-[12px] muted">{l.phone}</span>}</span>
+                <span className={out ? "line-through muted" : ""}>{l.paid ? <><b>{inr(l.paid)}</b> paid<span className="block text-[12px] muted">{l.mins} min after the call</span></> : <span className="muted">no payment</span>}</span>
+                <span className={out ? "line-through muted" : ""}>{l.caseId ? <><span className="mono">{l.caseId}</span>{l.stillHere !== null && <span className="block text-[12px]">{l.stillHere > 0 ? <>bank still holds <b>{inr(l.stillHere)}</b></> : <span className="text-[var(--bad)]">all gone</span>}</span>}</> : <span className="muted">no bank case</span>}</span>
+                <span className="flex flex-wrap items-center gap-1.5 md:justify-end">
+                  {l.review?.verdict === "kept" && <span className="chip chip-good" data-testid="link-kept"><Check size={11} aria-hidden />Kept</span>}
+                  {!p.locked && !out && l.review?.verdict !== "kept" && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label="Keep" variant="ghost" size="sm" testid="link-keep" />}
+                  {!p.locked && !out && ruling !== l.key && <button type="button" className="btn btn-ghost btn-sm" data-testid="link-rule-out" onClick={() => setRuling(l.key)}><X size={12} aria-hidden />Rule out</button>}
+                  {!p.locked && out && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label={<><Undo2 size={12} aria-hidden />Put back</>} variant="ghost" size="sm" testid="link-put-back" />}
+                </span>
+              </div>
+              {out && <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-testid="link-ruled">Ruled out by {l.review!.by}, {l.review!.at}: &ldquo;{l.review!.reason}&rdquo;</p>}
+              {ruling === l.key && (
+                <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "ruled-out" }} label="Rule it out" variant="danger" size="sm" testid="link-rule-confirm" className="mt-2 flex flex-wrap items-start gap-2" onDone={() => setRuling(null)}>
+                  <input name="reason" placeholder="Why this person doesn't belong to this line (your words)" className="input min-w-[260px] flex-1 py-1.5" data-testid="link-reason" />
+                </ActForm>
+              )}
+              {l.calls > 0 && (
+                <details className="mt-1 text-[12.5px]" onToggle={(e) => { if ((e.target as HTMLDetailsElement).open && !l.opened) void openLinkAction(p.alert, l.key); }} data-testid="link-evidence">
+                  <summary className="cursor-pointer muted">Evidence</summary>
+                  <ul className="mt-1 list-disc pl-5">
+                    <li>{l.calls} call{l.calls === 1 ? "" : "s"} to {l.phone} from {l.sims.join(", ")}, {mmss(l.seconds)} in all.</li>
+                    {l.shown.length > 0 && <li>Number shown on their screen: {l.shown.join(", ")} (someone else&apos;s number).</li>}
+                    {l.paid && l.paidAt && <li>Paid {inr(l.paid)} at {when(l.paidAt)}, {l.mins} min after the call ended{l.caseId ? `, reported on ${l.caseId}` : ""}.</li>}
+                    <li className="muted">Call records stay at Telco-A. The bank sees only the money link.</li>
+                  </ul>
+                </details>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {p.links.length > 8 && (
+        <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={() => setAll((x) => !x)} data-testid="trace-show-all">
+          <ChevronDown size={13} aria-hidden className={all ? "rotate-180" : ""} />{all ? "Show fewer" : `Show all ${p.links.length} people`}
+        </button>
+      )}
+
+      {p.pins.length > 0 && (() => {
+        const by = new Map<string, number>();
+        for (const x of p.pins) by.set(x.source, (by.get(x.source) ?? 0) + 1);
+        return (
+          <details className="mt-3" data-testid="trace-pins">
+            <summary className="cursor-pointer text-[13px]"><span className="label">Records pinned to this trace ({p.pins.length})</span> <span className="muted">· {[...by.entries()].map(([k, n]) => `${n} ${k === "AI" ? "by the AI" : k === "Automatic" ? "from the automatic checks" : `by ${k}`}`).join(", ")}</span></summary>
+            <ul className="mt-1.5 flex flex-wrap gap-1.5 text-[12px]">
+              {p.pins.map((x, i) => <li key={i} className="chip chip-grey chip-wrap" data-testid="trace-pin" data-source={x.source}><b>{x.source}</b>&nbsp;{x.label}</li>)}
+            </ul>
+          </details>
+        );
+      })()}
+    </section>
+  );
+}
