@@ -59,13 +59,13 @@ export function TelcoWork(p: TelcoWorkProps) {
     const r = l.review;
     return (
       <tr key={l.key} className="border-t border-[var(--line)] align-top" data-testid={kind === "doubt" ? "doubt" : "spot-check"} data-work={l.key} data-done={r ? "yes" : "no"}>
-        <td className="py-2 pr-3"><b className={r?.verdict === "ruled-out" ? "line-through muted" : ""}>{l.who}</b>{kind === "doubt" && <span className="block text-[12px] muted">AI: paid {l.mins} min after</span>}</td>
+        <td className="py-2 pr-3"><b className={r?.verdict === "ruled-out" ? "line-through muted" : ""}>{l.who}</b>{kind === "doubt" && <span className="block text-[12px] muted">{l.mins} min after the call</span>}</td>
         <td className="py-2 pr-3 tabular-nums">{inr(l.paid)}</td>
         <td className="py-2 pr-3 mono text-[12px]">{l.callEnd}</td>
         <td className="py-2 pr-3 mono text-[12px]">{l.paidAt}</td>
         <td className="py-2">
           {r ? (kind === "sample"
-            ? <span className={`chip ${r.verdict === "kept" ? "chip-good" : "chip-bad"}`} data-testid={r.verdict === "kept" ? "work-kept" : "work-out"}>You: {r.blind === "nomatch" || r.verdict === "ruled-out" ? "no match" : "match"} · AI: match</span>
+            ? <span className={`chip ${r.verdict === "kept" ? "chip-good" : "chip-bad"}`} data-testid={r.verdict === "kept" ? "work-kept" : "work-out"}>{r.blind === "nomatch" || r.verdict === "ruled-out" ? "No match · AI said match" : "Match · AI agrees"}</span>
             : <span className={`chip ${r.verdict === "kept" ? "chip-good" : "chip-grey"}`} data-testid={r.verdict === "kept" ? "work-kept" : "work-out"}>{r.verdict === "kept" ? "Tied" : "No tie"}</span>)
             : edit ? (
               <div className="flex flex-wrap items-start gap-1.5">
@@ -91,8 +91,8 @@ export function TelcoWork(p: TelcoWorkProps) {
         <h2>The network</h2>
         <GraphButton view={p.view} title={p.title} out={new Set(p.out)} />
       </div>
-      <p className="mt-1 text-[12.5px]" data-testid="source-line">{p.sourceLine}</p>
-      <p className="text-[12.5px] muted">Not available: {p.unavailable}</p>
+      <p className="mt-1 text-[13px]" data-testid="source-line"><b>AI read:</b> {p.sourceLine}</p>
+      <p className="text-[13px] muted"><b>Not read:</b> {p.unavailable}</p>
 
       {!p.readOnly && p.problems.length > 0 && (
         <ul className="mt-3 grid gap-1.5" data-testid="evidence-exceptions">{p.problems.map((x) => {
@@ -100,7 +100,7 @@ export function TelcoWork(p: TelcoWorkProps) {
           return (
             <li key={x.text} className="border border-[var(--line)] border-l-[3px] border-l-[#e6cf6a] px-3 py-2 text-[13px]" data-testid="exception">
               <details onToggle={(e) => { if ((e.target as HTMLDetailsElement).open && !seen) { setOpened((o) => new Set(o).add(x.piece)); void openEvidenceAction(p.alert, x.piece); } }}>
-                <summary className="cursor-pointer" data-testid="open-piece">{x.text} <span className="muted">· {seen ? `${x.title} ✓` : `open ${x.title.toLowerCase()}`}</span></summary>
+                <summary className="cursor-pointer" data-testid="open-piece"><b>Doesn&apos;t fit the alert:</b> {x.text} · <span className="link">{seen ? `${x.title} opened ✓` : `Open ${x.title}`}</span></summary>
                 <div className="mt-2 overflow-x-auto">
                   <table className="w-full text-[12px]"><thead><tr>{x.cols.map((c) => <th key={c} className="label pr-3 text-left">{c}</th>)}</tr></thead>
                     <tbody>{x.rows.map((r, i) => <tr key={i} className="border-t border-[var(--line)]">{r.map((c, j) => <td key={j} className="py-1 pr-3">{c}</td>)}</tr>)}</tbody></table>
@@ -112,25 +112,25 @@ export function TelcoWork(p: TelcoWorkProps) {
         })}</ul>
       )}
 
-      <div className="mt-3 max-w-[860px]">
+      <div className="mt-3 max-w-[1120px]">
         <Graph view={p.view} step={7} out={new Set(p.out)} mark={p.readOnly ? undefined : mark} onPick={p.readOnly ? undefined : go} calm next={null} />
       </div>
       {p.locked && <p className="mt-2 text-[12.5px] text-[var(--warn)]" data-testid="trace-locked">{p.locked}</p>}
 
       {!p.readOnly && (p.sample.length > 0 || p.doubts.length > 0) && (
         <div className="mt-4" id="crosscheck" data-testid="crosscheck">
-          <h3>Cross-check the AI</h3>
-          <p className="text-[12.5px] muted">{p.sample.length} random links, AI&apos;s answer hidden{p.sampleState.redrawn ? " (1 miss: more drawn)" : ""}{p.doubts.length ? ` · ${p.doubts.length} the AI doubts` : ""}</p>
+          <h3>Check the AI yourself</h3>
+          <p className="text-[13px] muted">Do the call and payment times match? The AI&apos;s answer shows after you save.{p.sampleState.redrawn ? " One miss, so more links were added." : ""}</p>
           <ActForm action={crossCheckAction} hidden={{ alert: p.alert }} label="Save" size="sm" testid="crosscheck-save" className="mt-2"
             disabled={!edit || !todo.length}
             blocked={unset.length ? `Set ${unset.length === todo.length ? "every row" : unset.map((l) => l.who).join(", ")}.` : null}
             onBlocked={() => unset[0] && go(unset[0].key)}>
             <div className="overflow-x-auto">
               <table className="w-full text-[13px]">
-                <thead><tr className="text-left">{["Person", "Paid", "Call ended", "Paid at", ""].map((h) => <th key={h} className="label pb-1 pr-3">{h}</th>)}</tr></thead>
+                <thead><tr className="text-left">{["Person", "Paid", "Call ended", "Paid at", "Your check"].map((h) => <th key={h} className="label pb-1 pr-3">{h}</th>)}</tr></thead>
                 <tbody>
                   {p.sample.map((l) => row(l, "sample"))}
-                  {p.doubts.length > 0 && <tr><td colSpan={5} className="label pt-3">The AI doubts (paid over an hour after the call)</td></tr>}
+                  {p.doubts.length > 0 && <tr><td colSpan={5} className="label pt-3">The AI isn&apos;t sure: paid over an hour after the call</td></tr>}
                   {p.doubts.map((l) => row(l, "doubt"))}
                 </tbody>
               </table>
@@ -141,7 +141,7 @@ export function TelcoWork(p: TelcoWorkProps) {
             ? <p className="mt-1 text-[13px] text-[var(--bad)]" data-testid="ai-missed">The AI missed {p.sampleState.misses.length}: judge the other links in the full record.</p>
             : p.rest.accepted > 0
               ? <p className="mt-1 text-[12.5px] muted" data-testid="accepted-line">{p.rest.accepted} kept on the AI&apos;s rule.</p>
-              : p.rest.left > 0 && <p className="mt-1 text-[12.5px] muted" data-testid="rest-line">{p.rest.left} other links ({inr(p.rest.locks)}) are kept on the AI&apos;s rule when you record, if the sample passes.</p>}
+              : p.rest.left > 0 && <p className="mt-1 text-[12.5px] muted" data-testid="rest-line">The other {p.rest.left} links ({inr(p.rest.locks)}) are kept on the AI&apos;s rule once your check passes.</p>}
         </div>
       )}
     </section>
