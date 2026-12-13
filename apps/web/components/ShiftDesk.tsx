@@ -61,7 +61,7 @@ export function ShiftDesk(p: ShiftDeskProps) {
             <li key={c.id} className="py-1.5" data-testid="feed-call">
               <Link href={`/telco/${c.alert}`} className="grid grid-cols-[78px_1fr] gap-x-2 hover:bg-white/60">
                 <span className="mono text-[12px] muted">{since(now - c.at)}</span>
-                <span><b>{c.line}</b> called <b>{c.to}</b>, {c.seconds} s{c.shown ? <span className="text-[var(--warn)]"> · showed {c.shown}</span> : null}{c.paid ? <span className="text-[var(--bad)]"> · paid {inr(c.paid)} after</span> : null}</span>
+                <span><b>{c.line}</b> called <b>{c.to}</b>, {c.seconds >= 60 ? `${Math.round(c.seconds / 60)} min` : `${c.seconds} s`}{c.shown ? <span className="text-[var(--warn)]"> · showed {c.shown}</span> : null}{c.paid ? <span className="text-[var(--bad)]"> · paid {inr(c.paid)} after</span> : null}</span>
               </Link>
             </li>
           ))}

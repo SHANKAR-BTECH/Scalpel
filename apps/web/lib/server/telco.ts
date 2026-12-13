@@ -427,7 +427,7 @@ export function traceView(a: Alert): TraceView {
     }
     const shown = [...shownMap.values()].sort((x, y) => y.calls - x.calls).slice(0, 6);
     const paidCalls = a.calls.filter((c) => c.paidAt !== null && c.paid !== null);
-    const cash = paidCalls.map((c) => ({ at: c.at, who: c.toName ?? c.to, paidAt: c.paidAt!, amount: c.paid!, mins: Math.max(1, Math.round((c.paidAt! - c.at - c.seconds * 1000) / 60_000)), caseId: c.caseId }))
+    const cash = paidCalls.map((c) => ({ at: c.at, who: c.toName ?? c.to, paidAt: c.paidAt!, amount: c.paid!, mins: Math.max(0, Math.round((c.paidAt! - c.at - c.seconds * 1000) / 60_000)), caseId: c.caseId }))
       .sort((x, y) => y.amount - x.amount);
     const uniqueCash = cash.filter((c, i) => cash.findIndex((d) => d.who === c.who) === i);
     const paid = persons.reduce((s, p) => s + p.paid, 0);
@@ -557,7 +557,7 @@ export function traceLinks(a: Alert): TraceLinkBase[] {
       return {
         key: `p:${to}`, who: cs[0]!.toName ?? to, phone: to, sims: [...new Set(cs.map((c) => c.sim))], calls: cs.length, firstAt: cs[0]!.at,
         seconds: cs.reduce((t, c) => t + c.seconds, 0), shown: [...new Set(cs.filter((c) => c.shownKind !== "own").map((c) => c.shown))],
-        paid: p?.paid ?? null, paidAt: p?.paidAt ?? null, mins: p && before ? Math.max(1, Math.round((p.paidAt! - before.at - before.seconds * 1000) / 60_000)) : null,
+        paid: p?.paid ?? null, paidAt: p?.paidAt ?? null, mins: p && before ? Math.max(0, Math.round((p.paidAt! - before.at - before.seconds * 1000) / 60_000)) : null,
         caseId: cs.find((c) => c.caseId)?.caseId ?? null, victim: cs.find((c) => c.victim)?.victim ?? null,
       };
     }).sort((x, y) => (y.paid ?? 0) - (x.paid ?? 0) || (x.firstAt ?? 0) - (y.firstAt ?? 0));

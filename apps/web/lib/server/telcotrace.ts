@@ -55,13 +55,14 @@ export function alertTrace(d: DeskLike, a: Alert, viewer?: string): AlertTrace {
   const all = sum(links), kept = sum(keptLinks);
   const ruledOut = links.length - keptLinks.length;
   const verb = ACTION_LABEL[a.ai.suggest];
+  const other = links.filter((l) => l.paid && l.alsoOn).length;
   const aiNote = all.paidLinks === 0
     ? `No call on this line led to a payment on a bank case. The AI's suggestion rests on the network signals: ${verb}.`
     : kept.paidLinks === 0
       ? `Every paid link is ruled out, so nothing left on this trace shows money lost. The AI no longer backs a cut on the money: its suggestion (${verb}) now rests on the network signals alone.`
       : ruledOut
         ? `With ${ruledOut} link${ruledOut === 1 ? "" : "s"} ruled out, ${kept.paidLinks} paid link${kept.paidLinks === 1 ? "" : "s"} remain. The AI still suggests: ${verb}.`
-        : `${all.paidLinks} of ${all.people} people paid after a call. The AI suggests: ${verb}.`;
+        : `${all.paidLinks} of ${all.people} people paid after a call and are counted here${other ? ` (${other} more paid, but another line called them last, so they count there)` : ""}. The AI suggests: ${verb}.`;
   return { links, all, kept, ruledOut, reviewed: links.filter((l) => l.review).length, aiNote };
 }
 

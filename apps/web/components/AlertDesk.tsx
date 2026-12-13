@@ -24,7 +24,11 @@ export interface AlertDeskProps {
   reportable: boolean; linked: string[];
   pending: { sid: string; by: string; mine: boolean; action: string; why: string[]; at: string; overrules: boolean;
     /** The shift lead's own call, made before he sees the analyst's (null until he makes it). */
-    blind: { action: string; note: string; same: boolean } | null } | null;
+    blind: { action: string; note: string; same: boolean } | null;
+    /** What the shift lead must still open before the server lets him sign (shown up front). */
+    needs?: string[];
+    /** Paid links the analyst ruled out: the shift lead gives each his own verdict when he signs. */
+    outs?: { key: string; who: string; paid: string; reason: string; code: string; facts: string[]; refused: string[] }[] } | null;
   sentBack: { by: string; note: string; to: string; mine: boolean } | null;
   decided: string | null;
   /** Signed in as the shift lead: he never decides; he makes his own call on an ask, then signs or sends it back. */
@@ -39,6 +43,7 @@ export interface AlertDeskProps {
 
 export function AlertDesk(p: AlertDeskProps) {
   const store = `scalpel-alert:${p.alert}`;
+  const [outV, setOutV] = useState<Record<string, string>>({});
   const [act, setAct] = useState<TAction | null>(null);
   const [reason, setReason] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -88,9 +93,6 @@ export function AlertDesk(p: AlertDeskProps) {
           <ul className="mt-1 list-disc pl-5">{p.did.rows.map((r) => <li key={r}>{r}</li>)}</ul>
         </details>
       )}
-      {p.hideAi ? (
-        <p className="mt-3 rounded-xl border border-[var(--line)] p-3 text-[13px]" data-testid="ai-hidden">Telco-A&apos;s AI suggestion, who gets hurt and {p.pending?.by.split(" ")[0] ?? "the analyst"}&apos;s call stay hidden until you record your own call. Read the evidence and the trace above first.</p>
-      ) : (
       <div className="mt-3 grid gap-4 lg:grid-cols-3">
         <div data-testid="hurt">
           <p className="label flex items-center gap-1.5"><Users size={12} aria-hidden />Who gets hurt</p>
@@ -118,14 +120,17 @@ export function AlertDesk(p: AlertDeskProps) {
             </div>
           )}
         </div>
+        {p.hideAi ? (
+          <p className="border border-[var(--line)] p-3 text-[13px]" data-testid="ai-hidden">Telco-A&apos;s AI suggestion and {p.pending?.by.split(" ")[0] ?? "the analyst"}&apos;s call stay hidden until you record your own call. Who gets hurt and the checks are facts from the records: use them.</p>
+        ) : (
         <div data-testid="ai-suggests">
           <p className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />Telco-A&apos;s AI suggests</p>
           <p className="mt-1.5 text-[13.5px] font-semibold">{p.labels[p.ai.suggest]} <span className="font-normal muted">(scorecard {Math.round(p.ai.confidence * 100)}/100, network signals only)</span></p>
           <ul className="mt-1 list-disc pl-5 text-[12.5px] muted">{p.ai.drivers.map((d) => <li key={d}>{d}</li>)}</ul>
           <p className="mt-1 text-[12px] muted">The scorecard counts network signals. It does not read the checks or the trace links you rule out. The call is yours.</p>
         </div>
+        )}
       </div>
-      )}
 
       {p.pending ? (
         <div id="signoff" className="mt-4 rounded-xl border border-[var(--line)] p-3" data-testid="pending-signoff">
@@ -157,9 +162,32 @@ export function AlertDesk(p: AlertDeskProps) {
               {p.pending.blind && <p className={`mt-1.5 rounded-xl px-3 py-2 text-[13px] ${p.pending.blind.same ? "bg-[var(--good-tint)]" : "bg-[var(--warn-tint)] text-[var(--warn)]"}`} data-testid="blind-result">
                 {p.pending.blind.same ? "The shift lead's own call matched: " : "The shift lead's own call was different: "}{p.pending.blind.action}. &ldquo;{p.pending.blind.note}&rdquo;</p>}
               <ul className="mt-1.5 list-disc pl-5 text-[13px]">{p.pending.why.map((w) => <li key={w}>{w}</li>)}</ul>
+              {!p.pending.mine && (p.pending.needs?.length ?? 0) > 0 && (
+                <div className="mt-2 border-l-[3px] border-[var(--warn)] px-3 py-1.5 text-[13px]" data-testid="signoff-needs"><b>Before you sign:</b>
+                  <ul className="list-disc pl-5">{p.pending.needs!.map((n) => <li key={n}>{n}</li>)}</ul>
+                  <p className="text-[12px] muted">Opened something just now? It counts at once; this list updates when the page reloads.</p></div>
+              )}
               {!p.pending.mine && (
                 <div className="mt-3 flex flex-wrap items-start gap-3">
-                  <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "yes" }} label="Sign it off" variant="phone" testid="signoff-sign" className="flex min-w-[260px] flex-1 items-center gap-2">
+                  <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "yes" }} label="Sign it off" variant="phone" testid="signoff-sign" className="flex min-w-[260px] flex-1 flex-wrap items-center gap-2"
+                    blocked={(p.pending.outs ?? []).some((o) => !outV[o.key]) ? "Give your own verdict on each link the analyst ruled out first." : null}>
+                    {(p.pending.outs ?? []).length > 0 && (
+                      <div className="w-full space-y-2 border-l-[3px] border-[var(--warn)] px-3 py-1.5 text-[13px]" data-testid="signoff-outs">
+                        <p><b>Your verdict on each link {p.pending.by.split(" ")[0]} ruled out.</b> Put back sends the payment to the bank with the cut.</p>
+                        {p.pending.outs!.map((o) => (
+                          <div key={o.key} data-testid="signoff-out">
+                            <p><b>{o.who}</b> paid {o.paid} · {o.code}: &ldquo;{o.reason}&rdquo;</p>
+                            {o.refused.length > 0 && <p className="text-[var(--warn)]" data-testid="out-refused">Tried first and refused by the records: {o.refused.join("; ")}.</p>}
+                            <ul className="list-disc pl-5 muted" data-testid="out-facts">{o.facts.map((f) => <li key={f}>{f}</li>)}</ul>
+                            <select name={`verdict:${o.key}`} value={outV[o.key] ?? ""} onChange={(e) => setOutV((v) => ({ ...v, [o.key]: e.target.value }))} className="input mt-1 py-1.5" data-testid="out-verdict">
+                              <option value="">Your verdict…</option>
+                              <option value="agree">Agree: it doesn&apos;t belong to this line</option>
+                              <option value="putback">Put it back: it belongs to the line</option>
+                            </select>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <input name="note" placeholder={p.pending.overrules ? "Why the red check doesn't change it (your words)" : "Why you sign it (your words)"} className="input flex-1 py-2" data-testid="signoff-why" />
                   </ActForm>
                   <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "no" }} label="Send back" variant="danger" testid="signoff-sendback" className="flex min-w-[260px] flex-1 items-center gap-2">
