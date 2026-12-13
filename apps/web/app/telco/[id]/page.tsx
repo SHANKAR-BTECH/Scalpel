@@ -200,7 +200,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         // The graph's people show what the bank can still hold from each one's payment.
         const here = new Map(at.links.map((l) => [l.key, l]));
         const drawn = { ...view, people: view.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `bank holds ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
-        return <details className="card mt-5 p-4" id="full-record" data-testid="full-record" open={lead || work.failed.length > 0 || undefined}><summary className="cursor-pointer"><h2 className="inline">Full record</h2> <span className="text-[13px] muted">every link the AI drew, the pins, the AI&apos;s note</span></summary><div className="mt-3"><TelcoTrace alert={a.id} device={view.device} simCount={a.sims.length} view={drawn}
+        return <details className="card mt-5 p-4" id="full-record" data-testid="full-record" open={lead || work.failed.length > 0 || undefined}><summary className="cursor-pointer"><h2 className="inline">Full record</h2></summary><div className="mt-3"><TelcoTrace alert={a.id} device={view.device} simCount={a.sims.length} view={drawn}
           links={at.links.map((l) => ({ ...l, review: l.review && !hideAi ? { verdict: l.review.verdict, reason: l.review.reason, by: who(l.review.by), at: when(l.review.at), code: l.review.code ?? null, recordsDisagree: l.review.recordsDisagree,
             facts: l.paid && l.review.verdict === "ruled-out" && (l.review.code ?? "OTHER") === "OTHER" ? factsOf(l.key) : [], refused: l.review.verdict === "ruled-out" || l.review.putBack ? refusedOf(l.key) : [],
             putBack: Boolean(l.review.putBack), was: l.review.putBack ? (() => { const w = [...d.reviewLog].reverse().find((r) => r.alert === a.id && r.link === l.key && r.verdict === "ruled-out"); return w ? `${who(w.by)} had ruled it out (${CODE[w.code ?? "OTHER"] ?? "Other"}): "${w.reason}".` : null; })() : null } : null }))}
@@ -293,7 +293,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
           })() : null} /></div>;
       })()}
       <details className="mt-5" open={Boolean(more) || Boolean(t)} data-testid="investigate">
-        <summary className="cursor-pointer text-[14px] font-medium">More tools: the workbench, the call-by-call replay, numbers shown on screens, and the police packet</summary>
+        <summary className="cursor-pointer text-[14px] font-medium">More tools</summary>
       <div className="mt-3">
         {hideAi ? <p className="text-[13px] muted" data-testid="tools-hidden">The workbench shows the AI&apos;s suggestion and the analyst&apos;s pins: it opens {pendNow ? "after you record your own call" : "when the analyst asks you to sign and you have recorded your own call"}.</p> : <NumberTrace lead={lead}
           a={a} view={traceView(a)} labels={ACTION_LABEL} reasons={TREASONS} now={d.now} trace={trace} needs={checkTrace(a.id, []).actions} packetAt={d.packets.get(a.id) ?? null}

@@ -88,7 +88,7 @@ export function AlertDesk(p: AlertDeskProps) {
   const reasons = [...(pre?.ravi ?? []).filter(Boolean), ...against.map(x => `you overrule the red check on ${x.label}`)];
   const needsSecond = !!act && reasons.length > 0;
   const signoff = needsSecond ? `Ravi Menon must sign. ${reasons.map(r => r[0]!.toUpperCase() + r.slice(1) + ".").join(" ")}` : "";
-  const blockers0 = !p.checks ? ["Run the checks first (in “The checks” above): police letter, company papers, SIM swap, who shares the line."] : !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : reason === "Other" && note.trim().length < 5 ? ["Explain your reason in the note."] : [...(check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins")), ...(pre?.missing ?? []), ...(p.sentBack?.mine && !reply.trim() ? [`Answer ${p.sentBack.by.split(" ")[0]}'s note in a line first.`] : [])];
+  const blockers0 = !p.checks ? ["Run the checks first."] : !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : reason === "Other" && note.trim().length < 5 ? ["Explain your reason in the note."] : [...(check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins")), ...(pre?.missing ?? []), ...(p.sentBack?.mine && !reply.trim() ? [`Answer ${p.sentBack.by.split(" ")[0]}'s note in a line first.`] : [])];
   const blockers = blockers0.length || !act || !citable.length || pickedNow.length ? blockers0 : ["Point at 1 or 2 things your call rests on."];
   // Smallest cut first: the actions in order of genuine lines they cut off.
   const order = [...p.options].sort((x, y) => (p.hurt.find((h) => h.action === x.action)?.genuine ?? 0) - (p.hurt.find((h) => h.action === y.action)?.genuine ?? 0));
@@ -127,8 +127,7 @@ export function AlertDesk(p: AlertDeskProps) {
             </ul>
           ) : p.lead ? <p>Imran runs the checks.</p> : (
             <div className="mt-1.5 text-[13px]">
-              <p className="muted">Police letter, company papers, SIM swap and who shares the line: Telco-A&apos;s system looks each one up and adds the result to your trace.</p>
-              <ActForm action={runChecksAction} hidden={{ alert: p.alert }} label="Run the checks" variant="phone" size="sm" testid="run-checks" className="mt-2" pendingLabel="Checking…" />
+              <ActForm action={runChecksAction} hidden={{ alert: p.alert }} label="Run the checks" variant="phone" size="sm" testid="run-checks" pendingLabel="Checking…" />
             </div>
           )}
         </div>
@@ -235,7 +234,7 @@ export function AlertDesk(p: AlertDeskProps) {
           {cite.map((k) => <input key={k} type="hidden" name="cite" value={k} />)}
           {act && citable.length > 0 && (
             <div data-testid="cite-chips">
-              <p className="text-[13px]"><b>Your call rests on</b> (pick 1 or 2 things you checked):</p>
+              <p className="text-[13px]"><b>Rests on</b> (pick 1 or 2):</p>
               <div className="mt-1 flex flex-wrap gap-1.5">{citable.map((m) => {
                 const on = pickedNow.includes(m.key);
                 return <button key={m.key} type="button" className={`chip chip-wrap ${on ? "chip-good" : "chip-grey"}`} aria-pressed={on} data-testid="cite-chip"
@@ -248,7 +247,7 @@ export function AlertDesk(p: AlertDeskProps) {
               <p className="text-[13px] font-semibold text-[var(--bad)]">Red checks against this call</p>
               {against.map((x) => (
                 <label key={x.key} className="block text-[13px]">
-                  <span><b>{x.label}</b> shows {x.says}. Say in your own words why it doesn&apos;t change the call:</span>
+                  <span><b>{x.label}</b> shows {x.says}. Why doesn&apos;t it change the call?</span>
                   <textarea name={`answer:${x.key}`} rows={2} className="input mt-1" value={answers[x.key] ?? ""} onChange={(e) => setAnswers((a) => ({ ...a, [x.key]: e.target.value }))} data-testid="desk-answer" />
                 </label>
               ))}
@@ -264,7 +263,7 @@ export function AlertDesk(p: AlertDeskProps) {
           </div>
           {p.reportable && p.linked.length > 0 && (
             <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" name="report" defaultChecked className="mt-0.5" data-testid="desk-report" />
-              <span title={p.linked.join(", ")}>Report the {p.linked.length} linked phone{p.linked.length === 1 ? "" : "s"} to DoT. The report states only what your trace shows.</span></label>
+              <span title={p.linked.join(", ")}>Report the {p.linked.length} linked phone{p.linked.length === 1 ? "" : "s"} to DoT.</span></label>
           )}
           {needsSecond && <p className="text-[12.5px]" data-testid="desk-second">{signoff}</p>}
           {act && pre && (
