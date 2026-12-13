@@ -79,7 +79,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
       {paidHere.length > 0 && !p.lead && (
         <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px]" data-testid="trace-reviewed">
           <span className={reviewedPaid === paidHere.length ? "text-[var(--good,#1a7f4b)]" : ""}>Reviewed <b>{reviewedPaid} of {paidHere.length}</b> paid links. Every paid link needs a verdict before a line is cut.</span>
-          {edit && <ActForm action={keepOpenedAction} hidden={{ alert: p.alert }} label={`Keep every link I opened${bulk ? ` (${bulk})` : ""}`} variant="ghost" size="sm" testid="keep-opened"
+          {edit && <ActForm action={keepOpenedAction} hidden={{ alert: p.alert, links: p.links.filter((l) => read(l)).map((l) => l.key).join(",") }} label={`Keep every link I opened${bulk ? ` (${bulk})` : ""}`} variant="ghost" size="sm" testid="keep-opened"
             blocked={bulk ? null : "Open a link's evidence first: only links you opened can be kept."} onBlocked={() => { const l = p.links.find((x) => !x.review && x.calls > 0); if (l) { setAll(true); openLink(l); } }} />}
         </div>
       )}

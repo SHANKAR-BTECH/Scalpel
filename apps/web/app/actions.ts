@@ -338,7 +338,7 @@ export async function draftSignAction(_: Result | null, f: FormData) {
 }
 
 export async function keepOpenedAction(_: Result | null, f: FormData) {
-  return run(async () => D.keepOpened(await me(), str(f, "alert")));
+  return run(async () => D.keepOpened(await me(), str(f, "alert"), str(f, "links").split(",").filter(Boolean)));
 }
 export async function telcoSpotAction(_: Result | null, f: FormData) {
   return run(async () => D.telcoSpot(await me(), str(f, "tid"), str(f, "verdict"), str(f, "note")));

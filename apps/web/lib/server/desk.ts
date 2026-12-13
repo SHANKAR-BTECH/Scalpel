@@ -1592,7 +1592,7 @@ export async function telcoBlind(u: User, sid: string, action: string, note: str
 }
 
 /** "Keep every link I opened": keeps, in one go, the paid and unpaid links he opened himself and hasn't judged yet. */
-export async function keepOpened(u: User, alertId: string): Promise<ActionResult> {
+export async function keepOpened(u: User, alertId: string, seen: string[] = []): Promise<ActionResult> {
   must(u.role === "telco" && !isLead(u), "The trace is the analyst's: the shift lead reads it and signs or sends back the call.");
   const a = alertById(alertId);
   must(a, "Unknown alert.");
@@ -1602,6 +1602,12 @@ export async function keepOpened(u: User, alertId: string): Promise<ActionResult
   must(!d.telcoByAlert.has(a.id), "This alert is already decided, so its trace is locked as the evidence on file.");
   must(!frozen(d, a.id), "This alert waits for the shift lead's sign-off, so the trace is frozen until he signs or sends it back.");
   const opened = myLinks(d, a.id, u.id);
+  // Links he opened on screen whose open log hasn't landed yet (he clicked fast): logged now, then kept.
+  const late = traceLinks(a).filter((l) => seen.includes(l.key) && !opened.has(l.key));
+  if (late.length) {
+    await s.append(late.map((l) => ({ at: now, actor: u.id, type: "TRACE_LINK", caseId: a.cases[0] ?? "TELCO", payload: { alert: a.id, link: l.key, verdict: "opened" } })));
+    for (const l of late) opened.set(l.key, now);
+  }
   const todo = traceLinks(a).filter((l) => opened.has(l.key) && !d.linkReviews.get(a.id)?.get(l.key));
   must(todo.length, opened.size ? "Every link you opened already has your verdict." : "Open a link's evidence first: only links you opened can be kept.");
   await s.append(todo.map((l) => ({ at: now, actor: u.id, type: "TRACE_LINK", caseId: l.caseId ?? a.cases[0] ?? "TELCO", payload: { alert: a.id, link: l.key, verdict: "kept", reason: "", openedAt: opened.get(l.key) ?? null, bulk: true } })));
