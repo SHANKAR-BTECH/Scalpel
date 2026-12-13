@@ -16,7 +16,9 @@ import type { TraceView } from "@/lib/server/telco";
 export interface TraceRow {
   key: string; who: string; phone: string; sims: string[]; calls: number; firstAt: number | null; seconds: number; shown: string[];
   paid: number | null; paidAt: number | null; mins: number | null; caseId: string | null; stillHere: number | null; opened: boolean;
-  review: { verdict: "kept" | "ruled-out"; reason: string; by: string; at: string; code?: string | null } | null;
+  review: { verdict: "kept" | "ruled-out"; reason: string; by: string; at: string; code?: string | null;
+    /** For an "Other" rule-out of a paid link: what the records say for each reason they can test. */
+    facts?: string[]; refused?: string[] } | null;
   /** This payment is counted on another alert (that line called last before it). */
   alsoOn: string | null;
 }
@@ -60,7 +62,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2>2 · The trace</h2>
         <div className="flex flex-wrap items-center gap-3">
-          <p className="flex items-center gap-1.5 text-[12.5px] muted"><Bot size={13} aria-hidden />Drawn by Telco-A&apos;s AI from the call records. You keep or rule out each link.</p>
+          <p className="flex items-center gap-1.5 text-[12.5px] muted"><Bot size={13} aria-hidden />Drawn by Telco-A&apos;s AI from the call records. {p.lead ? `${p.lead.analyst} keeps or rules out each link; you read them.` : "You keep or rule out each link."}</p>
           <GraphButton view={p.view} title={p.device.label} out={new Set(p.links.filter((l) => l.review?.verdict === "ruled-out").map((l) => l.key))} />
         </div>
       </div>
@@ -68,7 +70,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
       <ol className="mt-3 grid gap-2 text-[13px] sm:grid-cols-5" data-testid="trace-chain">
         <li className="rounded-xl bg-[var(--phone-tint,#eef4ff)] px-3 py-2"><span className="label block">Device</span><b className="block">{p.device.label}</b><span className="block mono text-[11.5px] muted">{p.device.sub}</span></li>
         <li className="rounded-xl bg-white/70 px-3 py-2"><span className="label block">SIMs</span><b className="block">{p.simCount || "one line"}</b></li>
-        <li className="rounded-xl bg-white/70 px-3 py-2" data-testid="trace-people"><span className="label block">People called</span><b className="block">{k.people}</b>{p.ruledOut > 0 && <span className="block text-[11.5px] muted">{p.ruledOut} ruled out</span>}</li>
+        <li className="rounded-xl bg-white/70 px-3 py-2" data-testid="trace-people"><span className="label block">People called</span><b className="block">{p.all.people}</b>{p.ruledOut > 0 && <span className="block text-[11.5px] muted">{p.ruledOut} ruled out</span>}</li>
         <li className="rounded-xl bg-white/70 px-3 py-2" data-testid="trace-paid"><span className="label block">Paid after a call</span><b className="block">{k.paidLinks ? <><CountUp value={k.paid} format="inr" /> · {k.paidLinks} people</> : "nobody"}</b></li>
         <li className="rounded-xl bg-[var(--good-tint,#eaf7ef)] px-3 py-2" data-testid="trace-here"><span className="label block">Bank can still hold</span><b className="block">{k.paidLinks ? <CountUp value={k.here} format="inr" /> : "–"}</b>{k.paidLinks > 0 && <span className="block text-[11.5px] muted">{inr(Math.max(0, k.paid - k.here))} already gone</span>}</li>
       </ol>
@@ -93,7 +95,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
               <div className="grid items-start gap-x-4 gap-y-1 text-[13px] md:grid-cols-[minmax(140px,0.9fr)_minmax(170px,1.1fr)_minmax(150px,1fr)_minmax(160px,1fr)_190px]">
                 <span className={`mono text-[12px] ${out ? "line-through muted" : ""}`}>{l.sims.length ? l.sims.slice(0, 2).join(", ") : "–"}{l.sims.length > 2 ? ` +${l.sims.length - 2}` : ""}</span>
                 <span className={out ? "line-through muted" : ""}><b>{l.who}</b>{l.calls > 0 && <span className="block text-[12px] muted">{l.calls} call{l.calls === 1 ? "" : "s"}, {mmss(l.seconds)}{l.firstAt ? ` · first ${when(l.firstAt)}` : ""}</span>}{!l.calls && <span className="block text-[12px] muted">{l.phone}</span>}</span>
-                <span className={out || l.alsoOn ? "muted" : ""}><span className={out ? "line-through" : ""}>{l.paid ? <><b>{inr(l.paid)}</b> paid<span className="block text-[12px] muted">{l.mins} min after the call</span></> : <span className="muted">no payment</span>}</span>{l.alsoOn && <span className="chip chip-grey mt-0.5" data-testid="link-also-on" title="Another line called this person last before the payment, so the payment is counted there.">counted on {l.alsoOn}</span>}</span>
+                <span className={out || l.alsoOn ? "muted" : ""}><span className={out ? "line-through" : ""}>{l.paid ? <><b>{inr(l.paid)}</b> paid<span className="block text-[12px] muted">{l.mins === 0 ? "while the call was on" : `${l.mins} min after the call`}</span></> : <span className="muted">no payment</span>}</span>{l.alsoOn && <span className="chip chip-grey mt-0.5" data-testid="link-also-on" title="Another line called this person last before the payment, so the payment is counted there.">counted on {l.alsoOn}</span>}</span>
                 <span className={out ? "line-through muted" : ""}>{l.caseId ? <><span className="mono">{l.caseId}</span>{l.stillHere !== null && <span className="block text-[12px]">{l.stillHere > 0 ? <>bank still holds <b>{inr(l.stillHere)}</b></> : <span className="text-[var(--bad)]">all gone</span>}</span>}</> : <span className="muted">no bank case</span>}</span>
                 <span className="flex flex-wrap items-center gap-1.5 md:justify-end">
                   {l.review?.verdict === "kept" && <span className="chip chip-good" data-testid="link-kept"><Check size={11} aria-hidden />Kept</span>}
@@ -103,6 +105,8 @@ export function TelcoTrace(p: TelcoTraceProps) {
                   {mine && out && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label={<><Undo2 size={12} aria-hidden />Put back</>} variant="ghost" size="sm" testid="link-put-back" />}
                 </span>
               </div>
+              {out && (l.review!.refused?.length ?? 0) > 0 && <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-testid="link-refused">Tried first, refused by the records: {l.review!.refused!.join("; ")}.</p>}
+              {out && (l.review!.facts?.length ?? 0) > 0 && <ul className="mt-1 list-disc pl-5 text-[12px] muted" data-testid="link-facts"><li className="list-none -ml-5 font-medium">What the records say:</li>{l.review!.facts!.map((f) => <li key={f}>{f}</li>)}</ul>}
               {out && <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-testid="link-ruled">Ruled out by {l.review!.by}, {l.review!.at}{l.review!.code && p.codes?.[l.review!.code] ? <> · <b>{p.codes[l.review!.code]}</b></> : null}: &ldquo;{l.review!.reason}&rdquo;</p>}
               {ruling === l.key && (
                 <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "ruled-out" }} label="Rule it out" variant="danger" size="sm" testid="link-rule-confirm" className="mt-2 flex flex-wrap items-start gap-2" onDone={() => setRuling(null)}
@@ -120,7 +124,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
                   <p className="mt-1" data-testid="link-evidence-line">
                     {l.phone} · {l.calls} call{l.calls === 1 ? "" : "s"} from {l.sims.slice(0, 2).join(", ")}{l.sims.length > 2 ? ` +${l.sims.length - 2}` : ""}, {mmss(l.seconds)}
                     {" · "}{l.shown.length ? <>showed <b>{l.shown.join(", ")}</b> (someone else&apos;s number)</> : "showed the line's own number"}
-                    {l.paid && l.paidAt ? <> · paid <b>{inr(l.paid)}</b> {when(l.paidAt)}, {l.mins} min after</> : " · no payment"}
+                    {l.paid && l.paidAt ? <> · paid <b>{inr(l.paid)}</b> {when(l.paidAt)}, {l.mins === 0 ? "while the call was on" : `${l.mins} min after`}</> : " · no payment"}
                   </p>
                 </details>
               )}

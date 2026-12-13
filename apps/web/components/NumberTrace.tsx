@@ -180,7 +180,7 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
                       <div className="mt-1 flex items-center gap-2 text-[12.5px] muted">
                         <span className="whitespace-nowrap">call {when(c.at)}</span>
                         <span className="h-px flex-1 bg-[var(--phone)] opacity-40" />
-                        <span className="whitespace-nowrap font-medium text-[var(--fg)]">{c.mins} min</span>
+                        <span className="whitespace-nowrap font-medium text-[var(--fg)]">{c.mins === 0 ? "during the call" : `${c.mins} min`}</span>
                         <span className="h-px flex-1 bg-[var(--accent)] opacity-40" />
                         <span className="whitespace-nowrap">paid {c.caseId ?? ""}</span>
                       </div>

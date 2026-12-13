@@ -201,6 +201,9 @@ async function raviSigns(browser: Browser, alert: string, action: string) {
   if (await ravi.getByTestId("trace-show-all").count() && (await ravi.getByTestId("trace-show-all").innerText()).includes("Show all")) await ravi.getByTestId("trace-show-all").click();
   const ev = ravi.getByTestId("link-evidence");
   for (let i = 0; i < await ev.count(); i++) if ((await ev.nth(i).getAttribute("data-read")) !== "yes") { await ev.nth(i).locator("summary").click(); await expect(ev.nth(i)).toHaveAttribute("data-read", "yes"); }
+  // His own verdict on every link Imran ruled out.
+  const outs = ravi.getByTestId("out-verdict");
+  for (let i = 0; i < await outs.count(); i++) await outs.nth(i).selectOption("agree");
   // He signs in his own words, every time.
   await ravi.getByTestId("signoff-why").fill("I checked the record myself and agree with this call");
   await ravi.getByTestId("signoff-sign").click();
@@ -219,7 +222,8 @@ async function keepLink(p: Page, alert: string) {
   for (let i = 0; i < await ev.count(); i++) if ((await ev.nth(i).getAttribute("data-read")) !== "yes") { await ev.nth(i).locator("summary").click(); await expect(ev.nth(i)).toHaveAttribute("data-read", "yes"); }
   if (await p.getByTestId("keep-opened").count()) {
     await p.getByTestId("keep-opened").click();
-    await expect(p.getByTestId("link-kept").first()).toBeVisible({ timeout: 10_000 });
+    // Server actions run one at a time: the keep waits behind the open logs, so allow for a slow machine.
+    await expect(p.getByTestId("link-kept").first()).toBeVisible({ timeout: 30_000 });
   } else {
     const first = p.getByTestId("trace-link").first();
     await first.getByTestId("link-keep").click();

@@ -121,7 +121,8 @@ export async function runChecksAction(_: Result | null, f: FormData) {
   return run(async () => D.runAlertChecks(await me(), str(f, "alert")));
 }
 export async function telcoSignoffAction(_: Result | null, f: FormData) {
-  return run(async () => D.telcoSignoff(await me(), str(f, "sid"), str(f, "approve") === "yes", str(f, "note")));
+  return run(async () => D.telcoSignoff(await me(), str(f, "sid"), str(f, "approve") === "yes", str(f, "note"),
+    Object.fromEntries([...f.keys()].filter((k) => k.startsWith("verdict:")).map((k) => [k.slice(8), str(f, k)]))));
 }
 export async function reviewLinkAction(_: Result | null, f: FormData) {
   return run(async () => D.reviewLink(await me(), str(f, "alert"), str(f, "link"), str(f, "verdict"), str(f, "reason"), str(f, "code")));

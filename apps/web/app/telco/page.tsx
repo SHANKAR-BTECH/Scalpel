@@ -69,7 +69,7 @@ export default async function Telco() {
         <section className="card mt-5 p-4" data-testid="lead-floor">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2>The floor: open alerts</h2>
-            <p className="text-[13px] muted">Money the bank can still hold, freshest first. The AI&apos;s suggestion stays hidden from you until you record your own call on an ask.</p>
+            <p className="text-[13px] muted">Ranked by money the bank can still hold, weighed down by days since the last victim call. The AI&apos;s suggestion stays hidden from you until you record your own call on an ask.</p>
           </div>
           {open.length === 0 ? <p className="mt-2 text-[14px] muted empty">No open alerts.</p> : (
             <ul className="mt-2 divide-y divide-[var(--line)] text-[13.5px]">
@@ -99,7 +99,7 @@ export default async function Telco() {
           return (
             <section className="card mt-5 p-4" data-testid="lead-spots">
               <h2>Spot-checks ({todo.length})</h2>
-              <p className="mt-1 text-[13px] muted">Calls made without your signature: every one that overruled the AI, and 1 in 5 of the rest. Open the alert&apos;s evidence, then agree or flag it.</p>
+              <p className="mt-1 text-[13px] muted">Calls made without your signature: every one that overruled the AI, kept links in bulk within seconds of opening them, or missed the count, and 1 in 5 of the rest. Open the alert&apos;s evidence, then agree or flag it.</p>
               {spots.length === 0 ? <p className="mt-2 text-[14px] muted empty">Nothing to spot-check yet.</p> : (
                 <ul className="mt-2 space-y-2 text-[13.5px]">
                   {spots.map(({ t, why, done }) => (

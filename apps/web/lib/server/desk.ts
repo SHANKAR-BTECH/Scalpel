@@ -117,7 +117,11 @@ export interface DecisionRecord { reviews: string; pieces: { piece: string; at: 
   /** Among the paid links counted on this alert: how many he kept and ruled out; paid links counted on another alert. */
   paidKept?: number; paidRuledOut?: number; otherAlert?: number;
   /** The shift lead's part, when he signed: his own call before seeing the analyst's, and what he opened himself. */
-  lead?: { by: string; action: string; piece: string | null; note: string; pieces: string[]; linksOpened: number; same: boolean } | null }
+  lead?: { by: string; action: string; piece: string | null; note: string; pieces: string[]; linksOpened: number; same: boolean;
+    /** His own verdict on each paid link the analyst ruled out ("putback" links went to the bank with the cut). */
+    verdicts?: Record<string, "agree" | "putback">; counted?: boolean } | null;
+  /** Rule-out reasons the records refused before he settled on one. */
+  refused?: { link: string; code: string }[] }
 /** The shift lead's spot-check of a call the analyst made alone (every overrule of the AI, and 1 in 5 of the rest). */
 export interface TelcoSpot { tid: string; alert: string; verdict: "agree" | "flag"; note: string; by: string; at: number }
 /** The 24-hour re-check Telco-A sets after a line is cut: did the calls stop, or did the gang come back? */
@@ -202,6 +206,8 @@ export interface Desk {
   spots: TelcoSpot[]; rechecks: TelcoRecheck[];
   /** Cuts made at once while the shift lead reviews the paid links ruled out (he agrees, or puts them back). */
   ruleoutReviews: RuleoutReview[];
+  /** Rule-out reasons the records refused: kept so the shift lead sees what was tried before "Other". */
+  ruleoutRefused: { alert: string; link: string; code: string; clash: string; by: string; at: number }[];
   /** Alert -> his own counts of one figure from the evidence, oldest first (wrong tries stay in the record). */
   telcoCounts: Map<string, TelcoCount[]>;
   handoffs: Handoff[];
@@ -258,6 +264,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const spots: TelcoSpot[] = [];
   const rechecks: TelcoRecheck[] = [];
   const ruleoutReviews: RuleoutReview[] = [];
+  const ruleoutRefused: Desk["ruleoutRefused"] = [];
   const mark = (m: Map<string, Map<string, Map<string, number>>>, alert: string, who: string, k: string, at: number) => {
     const a = m.get(alert) ?? new Map<string, Map<string, number>>(); const p = a.get(who) ?? new Map<string, number>();
     if (!p.has(k)) p.set(k, at); a.set(who, p); m.set(alert, a);
@@ -373,6 +380,9 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         break;
       case "RULEOUT_REVIEW":
         ruleoutReviews.push({ rid: p.rid, tid: p.tid, alert: p.alert, links: p.links ?? [], by: e.actor, at: e.at, done: null });
+        break;
+      case "RULEOUT_REFUSED":
+        ruleoutRefused.push({ alert: p.alert, link: p.link, code: p.code, clash: p.clash ?? "", by: e.actor, at: e.at });
         break;
       case "RULEOUT_VERDICT": {
         const r = ruleoutReviews.find((x) => x.rid === p.rid);
@@ -510,7 +520,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const linkOf = new Map(links.filter((l) => l.ok).map((l) => [l.alert, l] as const));
   const trailOfAccount = new Map<string, SavedTrail>();
   for (const t of trails.values()) for (const a of t.reached) if (!trailOfAccount.has(a)) trailOfAccount.set(a, t);
-  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, linkReviews, linkOpened, linkOpenedBy, evidenceOpened, evidenceBy, spots, rechecks, ruleoutReviews, telcoCounts, reviewLog, handoffs: [...handoffs.values()], groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed, intakes, taken, policeAsks, handovers, opened };
+  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, linkReviews, linkOpened, linkOpenedBy, evidenceOpened, evidenceBy, spots, rechecks, ruleoutReviews, ruleoutRefused, telcoCounts, reviewLog, handoffs: [...handoffs.values()], groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed, intakes, taken, policeAsks, handovers, opened };
 }
 
 /** Read once per page render: the header and the page share it instead of each asking the database. */
@@ -1189,33 +1199,37 @@ export interface DecideOpts { ceir?: boolean; second?: string; cite?: string[]; 
   /** Set only by telcoSignoff: the second analyst who signed this call on their own login. */
   signedBy?: string;
   /** His one-line answer to the shift lead's send-back, when there was one. */
-  reply?: string }
+  reply?: string;
+  /** Set only by telcoSignoff: the lead's verdict on each paid link the analyst ruled out. */
+  verdicts?: Record<string, "agree" | "putback"> }
 /** His reply stored on the ask the shift lead is signing (carried into the final record). */
 const waitingReply = (d: Pick<Desk, "telcoPending">, alert: string) => d.telcoPending.find((x) => x.alert === alert && x.status === "pending")?.reply;
 /** What the decision rests on, from his own opens, counts and reviews: written into the record with the decision. */
-async function decisionRecord(d: Desk, a: NonNullable<ReturnType<typeof alertById>>, uid: string, reply?: string, act?: string): Promise<DecisionRecord> {
+async function decisionRecord(d: Desk, a: NonNullable<ReturnType<typeof alertById>>, uid: string, reply?: string, act?: string, verdicts?: Record<string, "agree" | "putback">): Promise<DecisionRecord> {
   const { alertTrace } = await import("./telcotrace");
   const at = alertTrace(d, a, uid);
   const pieces = [...myPieces(d, a.id, uid).entries()].map(([piece, t]) => ({ piece, at: t })).sort((x, y) => x.at - y.at);
   const mine = [...(d.linkReviews.get(a.id)?.values() ?? [])].filter((r) => r.by === uid);
-  const firstOpen = Math.min(...[...myLinks(d, a.id, uid).values()], ...pieces.map((x) => x.at), Infinity);
   const bulk = mine.filter((r) => r.bulk);
+  const fast = bulk.filter((r) => r.openedAt == null || r.at - r.openedAt < FAST_BULK_MS).length;
   return { reviews: reviewsHash(d, a.id), pieces, linksOpened: myLinks(d, a.id, uid).size, paidLinks: at.all.paidLinks,
     kept: mine.filter((r) => r.verdict === "kept").length, ruledOut: mine.filter((r) => r.verdict === "ruled-out").length,
     counts: (d.telcoCounts.get(a.id) ?? []).filter((c) => c.by === uid).map((c) => ({ typed: c.typed, ok: c.ok, at: c.at })),
     countLocked: countLocked(d, a.id, uid), reply: reply?.trim() || null,
-    fastBulk: bulk.length > 0 && Math.max(...bulk.map((r) => r.at)) - firstOpen < FAST_BULK_MS,
+    fastBulk: fast >= 2 && fast * 2 >= bulk.length,
+    refused: d.ruleoutRefused.filter((x) => x.alert === a.id && x.by === uid).map((x) => ({ link: x.link, code: x.code })),
     paidKept: at.links.filter((l) => l.paid && !l.alsoOn && l.review?.verdict === "kept").length,
     paidRuledOut: at.links.filter((l) => l.paid && !l.alsoOn && l.review?.verdict === "ruled-out").length,
     otherAlert: at.links.filter((l) => l.paid && l.alsoOn).length,
-    lead: leadBlock(d, a.id, act) };
+    lead: leadBlock(d, a.id, act, verdicts) };
 }
 /** The shift lead's part of a signed call, from the ask he is signing. */
-function leadBlock(d: Desk, alert: string, act?: string): DecisionRecord["lead"] {
+function leadBlock(d: Desk, alert: string, act?: string, verdicts?: Record<string, "agree" | "putback">): DecisionRecord["lead"] {
   const x = d.telcoPending.find((y) => y.alert === alert && y.status === "pending");
   if (!x?.blind) return null;
   const by = x.blind.by;
-  return { by, action: x.blind.action, piece: x.blind.piece ?? null, note: x.blind.note, pieces: [...myPieces(d, alert, by).keys()], linksOpened: myLinks(d, alert, by).size, same: x.blind.action === (act ?? x.action) };
+  return { by, action: x.blind.action, piece: x.blind.piece ?? null, note: x.blind.note, pieces: [...myPieces(d, alert, by).keys()], linksOpened: myLinks(d, alert, by).size, same: x.blind.action === (act ?? x.action),
+    verdicts: verdicts ?? {}, counted: Boolean(d.telcoCounts.get(alert)?.some((c) => c.by === by && c.ok)) };
 }
 /** What the shift lead must still open before he can sign this ask: every paid link the analyst ruled out, two pieces
  *  of evidence, and when the analyst bulk-kept too fast, two of the bulk-kept paid links (picked by the server). */
@@ -1232,7 +1246,8 @@ export async function signoffNeeds(d: Desk, x: TelcoPending, uid: string): Promi
     .filter((l) => !mine.has(l.key)) : [];
   const missing: string[] = [];
   if (unread.length) missing.push(`Open the paid links the analyst ruled out: ${unread.map((l) => l.who).join(", ")}.`);
-  if (bulk.length) missing.push(`The analyst kept links in bulk within a minute: open ${bulk.map((l) => l.who).join(" and ")} to check them.`);
+  if (bulk.length) missing.push(`The analyst kept links in bulk within seconds of opening them: open ${bulk.map((l) => l.who).join(" and ")} to check them.`);
+  if (countLocked(d, al.id, x.by) && !d.telcoCounts.get(al.id)?.some((c) => c.by === uid && c.ok)) missing.push(`The analyst's count is locked: count it yourself in the ${PIECE_TITLE[alertEvidence(al).count.piece].toLowerCase().replace(/\bsim\b/, "SIM")}.`);
   const n = myPieces(d, al.id, uid).size;
   if (n < 2) missing.push(`Open ${2 - n} more piece${2 - n === 1 ? "" : "s"} of the evidence yourself.`);
   return { missing, links: [...unread, ...bulk].map((l) => l.key) };
@@ -1281,19 +1296,27 @@ export type RuleoutCode = keyof typeof RULEOUT_CODES;
 /** Whether the link's own records allow this reason; a contradiction is named in plain words. */
 export function ruleoutCheck(a: NonNullable<ReturnType<typeof alertById>>, l: ReturnType<typeof traceLinks>[number], code: string): string | null {
   const calls = a.calls.filter((c) => tnorm(c.to) === tnorm(l.phone));
-  if (code === "PAID_BEFORE") return l.paidAt !== null && l.firstAt !== null && l.paidAt >= l.firstAt ? `The records show the payment ${l.mins ?? "some"} min after a call, not before.` : null;
+  if (code !== "OTHER" && (l.paidAt === null || l.firstAt === null || !calls.length)) return "The records for this link are incomplete, so they can't test that reason. Pick Other: the shift lead checks it.";
+  if (code === "PAID_BEFORE") return l.paidAt! >= l.firstAt! ? `The records show the payment ${l.mins ?? "some"} min after a call, not before.` : null;
   if (code === "CALLED_IN") {
     const line = new Set([...a.sims.map((x) => tnorm(x.msisdn)), tnorm(a.value), ...calls.map((c) => tnorm(c.sim))]);
     const inFirst = (I().byNumber.get(tnorm(l.phone)) ?? []).some((c) => tnorm(c.from) === tnorm(l.phone) && line.has(tnorm(c.to)) && (l.firstAt === null || c.at < l.firstAt));
     return inFirst ? null : "The call records show no call from this person to the line before the line called them.";
   }
   if (code === "SHORT") { const long = calls.filter((c) => c.seconds >= 60).length; return long ? `${long} of the calls lasted a minute or more.` : null; }
-  if (code === "LATE") return l.mins !== null && l.mins <= 24 * 60 ? `The payment came ${l.mins} min after the call, within a day.` : null;
+  if (code === "LATE") return l.mins === null || l.mins <= 24 * 60 ? `The payment came ${l.mins ?? "under a day's"} min after the call, within a day.` : null;
   if (code === "OTHER") return null;
   return "Pick a reason the records can check.";
 }
-/** A bulk keep finished within this long of his first open on the alert is flagged to the shift lead as too quick. */
-export const FAST_BULK_MS = 60_000;
+/** What the records say about a link for each reason they can test: shown beside an "Other" rule-out. */
+export function ruleoutFacts(a: NonNullable<ReturnType<typeof alertById>>, l: ReturnType<typeof traceLinks>[number]): { code: string; label: string; fits: boolean; says: string }[] {
+  return (Object.keys(RULEOUT_CODES) as RuleoutCode[]).filter((c) => c !== "OTHER").map((c) => {
+    const clash = ruleoutCheck(a, l, c);
+    return { code: c, label: RULEOUT_CODES[c], fits: !clash, says: clash ?? "The records allow this." };
+  });
+}
+/** A link kept in bulk within this long of its own open was not read: the keep is flagged to the shift lead as too quick. */
+export const FAST_BULK_MS = 20_000;
 
 /** Steps that always need a second Telco-A analyst: blocking a whole gateway, or barring a handset many SIMs used. */
 export function highImpact(a: { kind: string; sims: unknown[] }, act: TAction): boolean {
@@ -1370,7 +1393,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   const caseId = a.cases[0] ?? "TELCO";
   const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [
     { at: now, actor: u.id, type: "TELCO_DECISION", caseId, payload: { tid, alert: a.id, value: a.value, ai: a.ai.suggest === undefined ? null : { suggest: a.ai.suggest, confidence: a.ai.confidence }, action: act, reason, note: note.trim().slice(0, 500), agreed, reported, packet: false, trace: { version: tr.version, hash: tr.hash }, ceir: ceir && act === "BAR_IMEI", cutOff: radius.genuine, second: second || null, cited: call.cited, answers: call.against.map((x) => ({ against: x.key, with: x.answer })), linkedTo: dk.linkOf.get(a.id)?.to ?? null,
-      record: JSON.parse(JSON.stringify(await decisionRecord(dk, a, u.id, opts.reply ?? waitingReply(dk, a.id), act))) } },
+      record: JSON.parse(JSON.stringify(await decisionRecord(dk, a, u.id, opts.reply ?? waitingReply(dk, a.id), act, opts.verdicts))) } },
   ];
   if (ceir && act === "BAR_IMEI") drafts.push({ at: now, actor: u.id, type: "CEIR_REQUEST", caseId, payload: { alert: a.id, imei: a.value, to: "DoT (CEIR)", basis: `Telco-A trace v${tr.version}` } });
   // Any bank request on this phone is answered by this decision, so the bank's case shows what Telco-A did.
@@ -1381,7 +1404,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   // The bank hears which of its cases' payments followed calls on the line he cut (money links only, never call
   // records), with a clock to say whether it held the money. Links he ruled out are left off.
   const { alertTrace } = await import("./telcotrace");
-  const handLinks = cutsLine ? alertTrace(dk, a).links.filter((l) => l.paid && l.paidAt && l.caseId && !l.alsoOn && l.review?.verdict === "kept")
+  const handLinks = cutsLine ? alertTrace(dk, a).links.filter((l) => l.paid && l.paidAt && l.caseId && !l.alsoOn && (l.review?.verdict === "kept" || opts.verdicts?.[l.key] === "putback"))
     .map((l) => ({ caseId: l.caseId!, who: l.who, paid: l.paid!, paidAt: l.paidAt!, stillHere: l.stillHere ?? 0 })) : [];
   const hid = id("HO");
   if (handLinks.length) drafts.push({ at: now, actor: u.id, type: "TELCO_HANDOFF", caseId, payload: { hid, alert: a.id, action: act, due: now + HANDOFF_CLOCK, links: handLinks } });
@@ -1404,7 +1427,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
 }
 
 /** The second Telco-A analyst signs a waiting call (it then takes effect, recorded with both names) or sends it back. */
-export async function telcoSignoff(u: User, sid: string, approved: boolean, note: string): Promise<ActionResult> {
+export async function telcoSignoff(u: User, sid: string, approved: boolean, note: string, verdicts: Record<string, string> = {}): Promise<ActionResult> {
   must(u.role === "telco" && isLead(u), "Only the shift lead signs off.");
   const s = await store();
   const now = await demoNow(s);
@@ -1425,6 +1448,12 @@ export async function telcoSignoff(u: User, sid: string, approved: boolean, note
     // He signs only what he read: every paid link the analyst ruled out, and the evidence behind an overruled check.
     const need = await signoffNeeds(d0, x, u.id);
     must(!need.missing.length, need.missing.join(" "));
+    // His own verdict on every paid link the analyst ruled out: agree, or put it back (the bank then hears about it).
+    const al0 = alertById(x.alert)!;
+    const { alertTrace: at0 } = await import("./telcotrace");
+    const outs = at0(d0, al0).links.filter((l) => l.paid && !l.alsoOn && l.review?.verdict === "ruled-out");
+    const none = outs.filter((l) => verdicts[l.key] !== "agree" && verdicts[l.key] !== "putback");
+    must(!none.length, `Give your own verdict on each link the analyst ruled out: agree or put it back (${none.map((l) => l.who).join(", ")}).`);
   }
   const { userById } = await import("@/lib/users");
   const a = alertById(x.alert)!;
@@ -1432,9 +1461,13 @@ export async function telcoSignoff(u: User, sid: string, approved: boolean, note
   if (approved) {
     const by = userById(x.by);
     must(by, "The analyst who asked is not on file.");
-    done = (await telcoDecide(by, x.alert, x.action, x.reason, x.note, x.report, { ceir: x.ceir, cite: x.cite, answers: x.answers, signedBy: u.id })).message;
+    const v = Object.fromEntries(Object.entries(verdicts).filter(([, w]) => w === "agree" || w === "putback")) as Record<string, "agree" | "putback">;
+    done = (await telcoDecide(by, x.alert, x.action, x.reason, x.note, x.report, { ceir: x.ceir, cite: x.cite, answers: x.answers, signedBy: u.id, verdicts: v })).message;
   }
   await s.append([{ at: now, actor: u.id, type: "TELCO_SIGNOFF", caseId: a.cases[0] ?? "TELCO", payload: { sid, approved, note: note.trim().slice(0, 500), blind: x.blind ? { action: x.blind.action, same: x.blind.action === x.action, piece: x.blind.piece ?? null } : null } }]);
+  if (approved && x.blind && x.blind.action !== x.action) await s.notify([{ at: now, to: "meera", text: `${u.name} (Telco-A shift lead) signed ${lc(ACTION_LABEL[x.action])} on ${a.title} although his own call was to ${lc(ACTION_LABEL[x.blind.action])}: "${note.trim()}"`, link: "/assure" }]);
+  const back = approved ? Object.entries(verdicts).filter(([, w]) => w === "putback").length : 0;
+  if (back) await s.notify([{ at: now, to: x.by, text: `${u.name} put back ${back} link${back === 1 ? "" : "s"} you ruled out on ${a.title}; the bank was told.`, link: `/telco/${a.id}` }]);
   await s.notify([{ at: now, to: x.by, text: approved ? `${u.name} signed off ${lc(ACTION_LABEL[x.action])} on ${a.title}. It is done.` : `${u.name} sent back ${lc(ACTION_LABEL[x.action])} on ${a.title}: "${note.trim()}"`, link: `/telco/${a.id}` }]);
   return { message: approved ? `Signed: ${lc(ACTION_LABEL[x.action])} on ${a.title} is recorded with both names. ${done}` : `Sent back to ${userById(x.by)?.name ?? x.by}.` };
 }
@@ -1458,11 +1491,19 @@ export async function reviewLink(u: User, alertId: string, link: string, verdict
   must(!isLead(u), "The trace is the analyst's: the shift lead reads it and signs or sends back the call.");
   must(!d.telcoByAlert.has(a.id), "This alert is already decided, so its trace is locked as the evidence on file.");
   must(!frozen(d, a.id), "This alert waits for the shift lead's sign-off, so the trace is frozen until he signs or sends it back.");
+  must(!(l.paid && l.paidAt && (paymentOwner(l.phone, l.paidAt) ?? a.id) !== a.id), "This payment is counted on another alert: judge it there.");
   const { ownWords } = await import("./tracecheck");
   must(verdict !== "ruled-out" || ownWords(reason), "Say in your own words why this link doesn't belong (at least 6 words).");
   // A paid link is ruled out for a reason the records can test, and the server tests it.
   const ruleCode = verdict === "ruled-out" && l.paid ? (code || "OTHER") : null;
-  if (ruleCode) { const clash = ruleoutCheck(a, l, ruleCode); must(!clash, `The records disagree: ${clash} Pick the reason that fits, or Other for the shift lead to check.`); }
+  if (ruleCode) {
+    const clash = ruleoutCheck(a, l, ruleCode);
+    if (clash) {
+      // The refused try stays in the record: the shift lead sees what he tried before "Other".
+      await s.append([{ at: now, actor: u.id, type: "RULEOUT_REFUSED", caseId: l.caseId ?? a.cases[0] ?? "TELCO", payload: { alert: a.id, link, code: ruleCode, clash } }]);
+      must(false, `The records disagree: ${clash} Pick the reason that fits, or Other for the shift lead to check.`);
+    }
+  }
   const prev = d.linkReviews.get(a.id)?.get(link);
   must(!prev || prev.verdict !== verdict || verdict === "ruled-out", verdict === "kept" ? "Already kept." : "Already ruled out.");
   // He relies on a link only after reading its evidence: the call times, the number shown, the payment.
@@ -1511,7 +1552,8 @@ export async function telcoCount(u: User, alertId: string, typed: string): Promi
   const d = fold(await s.chain(), now);
   must(!d.telcoByAlert.has(a.id), "This alert is already decided.");
   const ev = alertEvidence(a);
-  must(!isLead(u), "The count is the analyst's own check.");
+  const lockedAsk = d.telcoPending.find((x) => x.alert === a.id && x.status === "pending" && countLocked(d, a.id, x.by));
+  must(!isLead(u) || lockedAsk, "The count is the analyst's own check. You count only when his count is locked.");
   must(myPieces(d, a.id, u.id).has(ev.count.piece), `Open the ${PIECE_TITLE[ev.count.piece].toLowerCase().replace(/\bsim\b/, "SIM")} first: the figure is in there.`);
   must(!d.telcoCounts.get(a.id)?.some((c) => c.ok && c.by === u.id), "Your count already matches the records.");
   must(!countLocked(d, a.id, u.id), `Your count is locked after ${COUNT_TRIES} wrong tries. Your call now goes to the shift lead, who checks the evidence.`);
@@ -1546,14 +1588,18 @@ export async function telcoPrecheck(u: User, alertId: string, action: string): P
   const cutsLine = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"].includes(act);
   const hand = cutsLine ? at.links.filter((l) => l.paid && l.caseId && !l.alsoOn && l.review?.verdict === "kept") : [];
   const cases = [...new Set(hand.map((l) => l.caseId!))];
-  const paidOut = at.links.filter((l) => l.paid && l.review?.verdict === "ruled-out");
+  const paidOut = at.links.filter((l) => l.paid && !l.alsoOn && l.review?.verdict === "ruled-out");
+  const checked = paidOut.filter((l) => l.review?.code && l.review.code !== "OTHER");
+  const other = paidOut.filter((l) => !checked.includes(l));
   const mine = d.telcoCounts.get(a.id)?.filter((c) => c.by === u.id) ?? [];
   const ravi = [
     ...(radius.second ? [`it cuts off ${radius.genuine} line${radius.genuine === 1 ? "" : "s"} that look genuine`] : []),
     ...(highImpact(a, act) ? [act === "BLOCK_ROUTE" ? "it blocks a whole gateway" : `it bars a handset ${a.sims.length} SIMs have used`] : []),
-    ...(paidOut.length ? [`you ruled out ${paidOut.length} paid link${paidOut.length === 1 ? "" : "s"}`] : []),
+    ...(other.length ? [`you ruled out ${other.length} paid link${other.length === 1 ? "" : "s"} for "Other"`] : []),
     ...(locked ? [`your count missed ${COUNT_TRIES} times`] : []),
   ];
+  // The records confirmed every other rule-out: with nothing else to sign, the line is cut now and Ravi reviews after.
+  if (!ravi.length && checked.length && cutsLine) ravi.push("");
   const lines: PrecheckLine[] = [
     { label: "Your call", text: `${ACTION_LABEL[act]}${act === a.ai.suggest ? " (the AI suggests the same)" : ` (the AI suggested ${lc(ACTION_LABEL[a.ai.suggest])})`}.`, tone: "plain" },
     { label: "Evidence", text: `You opened ${keys.filter((k) => opened?.has(k)).length} of ${keys.length} pieces.`, tone: keys.every((k) => opened?.has(k)) ? "good" : "bad" },
@@ -1564,10 +1610,10 @@ export async function telcoPrecheck(u: User, alertId: string, action: string): P
     { label: "Who gets cut off", text: `${radius.lines[0] ?? "Nobody else."}${radius.genuine ? ` ${radius.genuine} genuine line${radius.genuine === 1 ? "" : "s"}.` : ""}`, tone: radius.genuine ? "warn" : "good" },
     ...(cutsLine && hand.length ? [{ label: "The bank hears", text: `${hand.length} payment${hand.length === 1 ? "" : "s"} on ${cases.join(", ")} followed calls on this line; it can still hold ${inr(hand.reduce((t, l) => t + (l.stillHere ?? 0), 0))}. The bank has 2 hours to say whether it held the money. It never sees the call records.`, tone: "plain" as const }] : []),
     ...(a.reportable && a.linked.length && ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT", "KEEP_LIVE", "REVERIFY"].includes(act) ? [{ label: "DoT report", text: `${a.linked.length} linked phone${a.linked.length === 1 ? "" : "s"} can be reported (you choose below).`, tone: "plain" as const }] : []),
-    { label: "Sign-off", text: ravi.length ? `Ravi Menon signs it on his own login, because ${ravi.join(" and ")}. Nothing changes on the network until he does.` : "Takes effect when you record it.", tone: ravi.length ? "warn" : "plain" },
+    { label: "Sign-off", text: ravi.length === 1 && ravi[0] === "" ? `Takes effect now. Ravi Menon reviews the ${checked.length} rule-out${checked.length === 1 ? "" : "s"} the records confirmed afterwards; if he puts ${checked.length === 1 ? "it" : "them"} back, the bank is told.` : ravi.length ? `Ravi Menon signs it on his own login, because ${ravi.join(" and ")}. Nothing changes on the network until he does.` : "Takes effect when you record it.", tone: ravi.length ? "warn" : "plain" },
   ];
   const open = cutsLine ? paidAll.filter((l) => !l.review) : [];
-  return { lines, missing: [...evidenceGaps(d, a.id, u.id), ...(open.length ? [`Give every paid link a verdict before cutting the line: ${open.length} left.`] : [])], ravi };
+  return { lines, missing: [...evidenceGaps(d, a.id, u.id), ...(open.length ? [`Give every paid link a verdict before cutting the line: ${open.length} left.`] : [])], ravi: ravi.filter(Boolean) };
 }
 
 /** The shift lead's own call on a waiting alert, made before the analyst's call is shown to him. */
@@ -1608,7 +1654,8 @@ export async function keepOpened(u: User, alertId: string, seen: string[] = []):
     await s.append(late.map((l) => ({ at: now, actor: u.id, type: "TRACE_LINK", caseId: a.cases[0] ?? "TELCO", payload: { alert: a.id, link: l.key, verdict: "opened" } })));
     for (const l of late) opened.set(l.key, now);
   }
-  const todo = traceLinks(a).filter((l) => opened.has(l.key) && !d.linkReviews.get(a.id)?.get(l.key));
+  const here = (l: ReturnType<typeof traceLinks>[number]) => !(l.paid && l.paidAt && (paymentOwner(l.phone, l.paidAt) ?? a.id) !== a.id);
+  const todo = traceLinks(a).filter((l) => here(l) && opened.has(l.key) && !d.linkReviews.get(a.id)?.get(l.key));
   must(todo.length, opened.size ? "Every link you opened already has your verdict." : "Open a link's evidence first: only links you opened can be kept.");
   await s.append(todo.map((l) => ({ at: now, actor: u.id, type: "TRACE_LINK", caseId: l.caseId ?? a.cases[0] ?? "TELCO", payload: { alert: a.id, link: l.key, verdict: "kept", reason: "", openedAt: opened.get(l.key) ?? null, bulk: true } })));
   return { message: `Kept ${todo.length} link${todo.length === 1 ? "" : "s"} you opened.` };
@@ -1617,7 +1664,7 @@ export async function keepOpened(u: User, alertId: string, seen: string[] = []):
 /** Calls the analyst made alone that the shift lead spot-checks: every one that overruled the AI, and 1 in 5 of the rest. */
 export function spotCandidates(d: Pick<Desk, "telco" | "spots">) {
   const pick = (tid: string) => parseInt(createHash("sha256").update(tid).digest("hex").slice(0, 6), 16) % 5 === 0;
-  const why = (t: TelcoDecision) => !t.agreed ? "overruled the AI" : t.record?.fastBulk ? "kept links in bulk within a minute"
+  const why = (t: TelcoDecision) => !t.agreed ? "overruled the AI" : t.record?.fastBulk ? "kept links in bulk within seconds of opening them"
     : t.record?.countLocked ? "his count missed 3 times" : t.record?.counts.some((c) => !c.ok) ? "his count missed before it matched" : pick(t.tid) ? "random 1 in 5" : "";
   return d.telco.filter((t) => !t.second && !isLead({ id: t.by }) && why(t))
     .map((t) => ({ t, why: why(t), done: d.spots.find((x) => x.tid === t.tid) ?? null }));
