@@ -46,6 +46,7 @@ export function TelcoWork(p: TelcoWorkProps) {
   for (const l of p.spots) mark[l.key] = l.review ? "done" : "spot";
   const pick = (id: string) => { const el = document.querySelector(`[data-work="${CSS.escape(id)}"]`); if (el) { el.scrollIntoView({ behavior: "smooth", block: "center" }); (el.querySelector("details") as HTMLDetailsElement | null)?.setAttribute("open", ""); } };
   const edit = !p.locked && !p.readOnly;
+  const nextL = p.locked ? undefined : [...p.doubts, ...p.spots].find((l) => !l.review);
   const spotsDone = p.spots.every((l) => l.review?.verdict === "kept");
   const doubtsDone = p.doubts.every((l) => l.review);
 
@@ -101,10 +102,16 @@ export function TelcoWork(p: TelcoWorkProps) {
         <h2>The network</h2>
         <GraphButton view={p.view} title={p.title} out={new Set(p.out)} />
       </div>
-      <Graph view={p.view} step={7} out={new Set(p.out)} mark={p.readOnly ? undefined : mark} onPick={p.readOnly ? undefined : pick} />
       {!p.readOnly && (p.doubts.length > 0 || p.spots.length > 0) && (
-        <p className="mt-1 text-[12px] muted">Yellow: the AI doubts it. Dashed: check it yourself. Click one to work it.</p>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]" data-testid="map-legend">
+          {nextL ? <span><b>Next:</b> {nextL.who} · <button type="button" className="link" onClick={() => pick(nextL.key)} data-testid="map-next">work it</button></span> : <span><b>All marked links are done.</b></span>}
+          <span className="inline-flex items-center gap-1.5"><span className="mono border border-[var(--fg)] bg-[var(--hi)] px-1 text-[10px]">DOUBT</span>the AI isn&apos;t sure: tie it or not</span>
+          <span className="inline-flex items-center gap-1.5"><span className="mono border border-[var(--fg)] bg-[var(--hi)] px-1 text-[10px]">CHECK</span>check the AI yourself</span>
+          <span className="inline-flex items-center gap-1.5"><span className="mono px-1 text-[10px] text-[var(--good)]">✓ DONE</span>your verdict is in</span>
+          <span className="muted">Click a marked person to work it.</span>
+        </div>
       )}
+      <Graph view={p.view} step={7} out={new Set(p.out)} mark={p.readOnly ? undefined : mark} onPick={p.readOnly ? undefined : pick} calm next={p.readOnly ? null : nextL?.key ?? null} />
       {p.locked && <p className="mt-2 text-[12.5px] text-[var(--warn)]" data-testid="trace-locked">{p.locked}</p>}
 
       {!p.readOnly && (p.exceptions?.length ?? 0) > 0 && (
