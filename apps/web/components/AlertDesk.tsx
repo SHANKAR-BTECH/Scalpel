@@ -28,7 +28,9 @@ export interface AlertDeskProps {
     /** What the shift lead must still open before the server lets him sign (shown up front). */
     needs?: string[];
     /** Paid links the analyst ruled out: the shift lead gives each his own verdict when he signs. */
-    outs?: { key: string; who: string; paid: string; reason: string; code: string; facts: string[]; refused: string[] }[] } | null;
+    outs?: { key: string; who: string; paid: string; reason: string; code: string; facts: string[]; refused: string[] }[];
+    /** Why the ask came to him, in one line (shown on his panel). */
+    whyAsk?: string } | null;
   sentBack: { by: string; note: string; to: string; mine: boolean } | null;
   decided: string | null;
   /** Signed in as the shift lead: he never decides; he makes his own call on an ask, then signs or sends it back. */
@@ -127,7 +129,7 @@ export function AlertDesk(p: AlertDeskProps) {
           <p className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />Telco-A&apos;s AI suggests</p>
           <p className="mt-1.5 text-[13.5px] font-semibold">{p.labels[p.ai.suggest]} <span className="font-normal muted">(scorecard {Math.round(p.ai.confidence * 100)}/100, network signals only)</span></p>
           <ul className="mt-1 list-disc pl-5 text-[12.5px] muted">{p.ai.drivers.map((d) => <li key={d}>{d}</li>)}</ul>
-          <p className="mt-1 text-[12px] muted">The scorecard counts network signals. It does not read the checks or the trace links ruled out. {p.lead ? "The analyst's call and your signature are yours." : "The call is yours."}</p>
+          <p className="mt-1 text-[12px] muted">The scorecard counts network signals. It does not read the checks or the trace links ruled out. {p.lead ? "Your signature is yours." : "The call is yours."}</p>
         </div>
         )}
       </div>
@@ -165,7 +167,7 @@ export function AlertDesk(p: AlertDeskProps) {
               {!p.pending.mine && (p.pending.needs?.length ?? 0) > 0 && (
                 <div className="mt-2 border-l-[3px] border-[var(--warn)] px-3 py-1.5 text-[13px]" data-testid="signoff-needs"><b>Before you sign:</b>
                   <ul className="list-disc pl-5">{p.pending.needs!.map((n) => <li key={n}>{n}</li>)}</ul>
-                  <p className="text-[12px] muted">Opened something just now? It counts at once; this list updates when the page reloads.</p></div>
+                  <p className="text-[12px] muted">What you open counts at once. The server checks this list again when you press Sign.</p></div>
               )}
               {!p.pending.mine && (
                 <div className="mt-3 flex flex-wrap items-start gap-3">
@@ -184,6 +186,7 @@ export function AlertDesk(p: AlertDeskProps) {
                               <option value="agree">Agree: it doesn&apos;t belong to this line</option>
                               <option value="putback">Put it back: it belongs to the line</option>
                             </select>
+                            {outV[o.key] === "putback" && <input name={`why:${o.key}`} placeholder="Why it belongs to the line (your words)" className="input mt-1 w-full py-1.5" data-testid="out-why" />}
                           </div>
                         ))}
                       </div>

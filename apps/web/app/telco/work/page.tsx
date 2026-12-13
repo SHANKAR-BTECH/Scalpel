@@ -16,7 +16,7 @@ export default async function Workbench({ searchParams }: { searchParams: Promis
   const d = await desk();
   // The shift lead sees the AI's draft and the analyst's pins only after he records his own call on the ask.
   const ask = alertId ? d.telcoPending.find((x) => x.alert === alertId && x.status === "pending") : undefined;
-  if (isLead(me) && ask && ask.blind?.by !== me.id) return (
+  if (isLead(me) && alertId && !d.telcoByAlert.has(alertId) && ask?.blind?.by !== me.id) return (
     <div>
       <Link href={`/telco/${alertId}`} className="link inline-flex items-center gap-1 text-[13.5px]"><ChevronLeft size={15} aria-hidden />Back to {alertId}</Link>
       <p className="mt-3 text-[14px]" data-testid="work-hidden">The workbench shows the AI&apos;s draft and the analyst&apos;s pins. It opens after you record your own call on {alertId}.</p>

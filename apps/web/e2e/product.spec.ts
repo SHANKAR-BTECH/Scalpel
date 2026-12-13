@@ -404,7 +404,7 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await imran.goto("/telco/RIG-1?more=1");
   // A SIM box uses no shared route, so the scorecard and he agree: bar the handset.
   await expect(imran.getByTestId("telco-decided")).toContainText("Agreed with the AI", { timeout: 10_000 });
-  await expect(imran.getByTestId("telco-decided")).toContainText("Reported to DoT");
+  await expect(imran.getByTestId("telco-decided")).toContainText("Sent to DoT with the decision");
   await imran.getByTestId("replay-trace").click();
   await expect(imran.getByTestId("trace-done")).toBeVisible({ timeout: 15_000 });
   await imran.getByTestId("police-packet").click();

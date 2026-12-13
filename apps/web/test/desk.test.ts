@@ -1656,7 +1656,7 @@ describe("Imran cycle 2: checked rule-out reasons, cut now when the records agre
     const t = { tid: "F1", alert: "GW-1", by: "imran", at: 0, agreed: true, second: null, record: { fastBulk: true, counts: [], countLocked: false } } as never;
     const t2 = { tid: "M1", alert: "GW-1", by: "imran", at: 0, agreed: true, second: null, record: { fastBulk: false, counts: [{ ok: false }, { ok: true }], countLocked: false } } as never;
     const list = spotCandidates({ telco: [t, t2], spots: [] });
-    expect(list.find((y) => y.t.tid === "F1")!.why).toMatch(/bulk/);
+    expect(list.find((y) => y.t.tid === "F1")!.why).toMatch(/within seconds/);
     expect(list.find((y) => y.t.tid === "M1")!.why).toMatch(/count missed/);
   });
   it("the signed record carries the lead's own call, his piece and what he opened", async () => {
@@ -1703,7 +1703,7 @@ describe("Imran cycle 3: Ravi rules on every rule-out, refused tries stay, the l
     const d = await desk();
     expect(d.ruleoutRefused.map((r) => r.code)).toEqual(["SHORT"]);
     await expect(telcoSignoff(ravi, x.sid, true, "I read the rule out and the records myself")).rejects.toThrow(/own verdict on each link/);
-    await telcoSignoff(ravi, x.sid, true, "I read the rule out and the records myself", { [paid.key]: "putback" });
+    await telcoSignoff(ravi, x.sid, true, "I read the rule out and the records myself", { [paid.key]: "putback" }, { [paid.key]: "The trunk called this person first, then the payment followed" });
     const d2 = await desk();
     const rec = d2.telcoByAlert.get("GW-1")!.record!;
     expect(rec.lead!.verdicts![paid.key]).toBe("putback");
@@ -1768,7 +1768,7 @@ describe("Imran cycle 4: Ravi's put-back is on the trace and the record; nothing
     await telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} });
     const x = (await desk()).telcoPending.at(-1)!;
     await telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The switch log shows the trunk carried every spoofed call", await leadReads("GW-1"));
-    await telcoSignoff(ravi, x.sid, true, "The trunk called this person first so the payment belongs here", { [paid.key]: "putback" });
+    await telcoSignoff(ravi, x.sid, true, "The trunk called this person first so the payment belongs here", { [paid.key]: "putback" }, { [paid.key]: "The trunk called this person first, then the payment followed" });
     const d = await desk();
     const r = d.linkReviews.get("GW-1")!.get(paid.key)!;
     expect(r).toMatchObject({ verdict: "kept", by: "ravi", putBack: true });
@@ -1776,6 +1776,9 @@ describe("Imran cycle 4: Ravi's put-back is on the trace and the record; nothing
     const rec = d.telcoByAlert.get("GW-1")!.record!;
     expect(rec.leadNote).toMatch(/belongs here/);
     expect(rec.lead!.verdicts![paid.key]).toBe("putback");
+    expect(r.reason).toMatch(/called this person first/);
+    // The analyst's own verdicts stay his: one rule-out, even though Ravi put it back.
+    expect(rec.paidRuledOut).toBe(1);
   });
   it("the shift lead can't run the analyst's read-back or call check", async () => {
     await expect(precheck4(ravi, "GW-1", "SUSPEND_TRUNK")).rejects.toThrow(/analyst decides/);
@@ -1797,5 +1800,22 @@ describe("Imran cycle 4: Ravi's put-back is on the trace and the record; nothing
     await openEvidence(ravi, "GW-1", pieceKeys(alertById("GW-1")!)[1]!);
     await expect(telcoSpot(ravi, tid, "agree", "")).rejects.toThrow(/what you checked/);
     await telcoSpot(ravi, tid, "agree", "I read the switch log and the call records myself");
+  });
+});
+
+describe("Imran cycle 5: burst opens count as fast even if the keep waits", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("links opened in a burst and kept 15 s later are still flagged", async () => {
+    const { vi } = await import("vitest");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const a = alertById("GW-1")!;
+      const { alertTrace } = await import("@/lib/server/telcotrace");
+      const paid = alertTrace(await desk(), a).links.filter((l) => l.paid && !l.alsoOn).slice(0, 3);
+      for (const l of paid) { await reviewLink(imran, a.id, l.key, "opened", ""); vi.advanceTimersByTime(500); }
+      vi.advanceTimersByTime(15_000);
+      for (const l of paid) await reviewLink(imran, a.id, l.key, "kept", "");
+      expect(fastKeeps(await desk(), a, "imran").length).toBeGreaterThanOrEqual(2);
+    } finally { vi.useRealTimers(); }
   });
 });

@@ -89,7 +89,7 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
               <p className="font-semibold">{done.action}</p>
               <p className="mt-1"><span className={`chip ${done.agreed ? "chip-good" : "chip-warn"}`}>{done.agreed ? "Agreed with the AI" : "Overruled the AI"}</span> <span className="muted">{done.reason}{done.note ? `: ${done.note}` : ""}</span></p>
               <p className="mt-1 muted">{done.by} · {when(done.at)}{done.second ? ` · signed off by ${done.second}` : ""}</p>
-              {done.reported.length > 0 && <p className="mt-2 text-[var(--phone)]">Reported to DoT: {done.reported.length} linked number{done.reported.length > 1 ? "s" : ""} now rated High for banks.</p>}
+              {done.reported.length > 0 && <p className="mt-2 text-[var(--phone)]">Sent to DoT with the decision: {done.reported.length} linked number{done.reported.length > 1 ? "s" : ""} now rated High for banks. The written report below is separate: it goes only when you sign it.</p>}
               <div className="mt-3 border-t border-[var(--line)] pt-3">
                 <p className="label">What the records hold</p>
                 <ul className="mt-1.5 space-y-1.5" data-testid="telco-facts">

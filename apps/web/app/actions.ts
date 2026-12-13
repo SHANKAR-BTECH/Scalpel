@@ -122,7 +122,8 @@ export async function runChecksAction(_: Result | null, f: FormData) {
 }
 export async function telcoSignoffAction(_: Result | null, f: FormData) {
   return run(async () => D.telcoSignoff(await me(), str(f, "sid"), str(f, "approve") === "yes", str(f, "note"),
-    Object.fromEntries([...f.keys()].filter((k) => k.startsWith("verdict:")).map((k) => [k.slice(8), str(f, k)]))));
+    Object.fromEntries([...f.keys()].filter((k) => k.startsWith("verdict:")).map((k) => [k.slice(8), str(f, k)])),
+    Object.fromEntries([...f.keys()].filter((k) => k.startsWith("why:")).map((k) => [k.slice(4), str(f, k)]))));
 }
 export async function reviewLinkAction(_: Result | null, f: FormData) {
   return run(async () => D.reviewLink(await me(), str(f, "alert"), str(f, "link"), str(f, "verdict"), str(f, "reason"), str(f, "code")));
@@ -283,7 +284,12 @@ export async function callCheckAction(alert: string, action: string, cite: unkno
   if (answers && typeof answers === "object") for (const [k, v] of Object.entries(answers as Record<string, unknown>)) if (typeof v === "string") ans[k] = v;
   return D.telcoCallCheck(await me(), alert, action, c, ans);
 }
-export async function checkTraceAction(alert: string, pins: unknown) { await telcoOnly(); return checkTrace(alert, cleanPins(pins)); }
+export async function checkTraceAction(alert: string, pins: unknown) {
+  await telcoOnly();
+  const u = await currentUser();
+  if (u && (await import("@/lib/users")).isLead(u)) throw new Error("The trace check is the analyst's tool: the shift lead reads the trace on the alert.");
+  return checkTrace(alert, cleanPins(pins));
+}
 export async function saveTraceAction(alert: string, pins: unknown, ticks: string[], note: string): Promise<Result> {
   return run(async () => D.saveTrace(await me(), alert, pins, Array.isArray(ticks) ? ticks.filter((t) => typeof t === "string") : [], String(note ?? "")));
 }
