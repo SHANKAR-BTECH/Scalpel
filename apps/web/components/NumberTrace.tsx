@@ -345,7 +345,7 @@ function Node({ x, y, w, label, sub, color, on, delay = 0, strong, struck, mark,
         const t = mark === "done" ? "✓ DONE" : next ? (mark === "doubt" ? "NEXT · DOUBT" : "NEXT · CHECK") : mark === "doubt" ? "DOUBT" : "CHECK";
         const tw = t.length * 6.4 + 10;
         return <g onClick={onPick} style={onPick ? { cursor: "pointer" } : undefined} data-testid="map-tag">
-          <rect x={x + w - tw - 4} y={y + 4} width={tw} height={14} fill={mark === "done" ? "#fff" : next ? "var(--fg)" : "var(--hi, #ffe14d)"} stroke={mark === "done" ? "none" : "var(--fg)"} strokeWidth={0.8} />
+          <rect x={x + w - tw - 4} y={y + 4} width={tw} height={14} fill={mark === "done" ? "#fff" : next ? "var(--fg)" : "#fbf1c7"} stroke={mark === "done" ? "none" : next ? "var(--fg)" : "#cdb45c"} strokeWidth={0.8} />
           <text x={x + w - tw + 1} y={y + 14.5} fontSize={9.5} fontFamily="var(--font-mono)" letterSpacing=".04em" fill={mark === "done" ? "var(--good)" : next ? "#fff" : "var(--fg)"}>{t}</text>
         </g>;
       })()}

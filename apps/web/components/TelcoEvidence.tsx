@@ -44,11 +44,11 @@ export function TelcoEvidence(p: TelcoEvidenceProps) {
     <section className="card p-4" data-testid="telco-evidence" data-flat>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="flex items-center gap-2"><FileSearch size={17} aria-hidden />The records</h2>
-        <p className="text-[12.5px] muted" data-testid="evidence-progress"><b className={n === p.ev.pieces.length ? "text-[var(--good,#1a7f4b)]" : ""}>{n} of {p.ev.pieces.length}</b> pieces opened by you · {p.strip.length ? <span data-testid="evidence-strip">{p.strip.join(" · ")}</span> : "every piece you open is logged"}</p>
+        <p className="text-[12.5px] muted" data-testid="evidence-progress"><b className={n === p.ev.pieces.length ? "text-[var(--good,#1a7f4b)]" : ""}>{n} of {p.ev.pieces.length}</b> opened{p.strip.length ? <> · <span data-testid="evidence-strip">{p.strip.join(" · ")}</span></> : null}</p>
       </div>
 
       {p.ev.exceptions.length > 0 && !p.hideExceptions && (
-        <div className="mt-3 rounded-xl border border-[var(--warn)] bg-[var(--warn-tint)] px-3 py-2.5" data-testid="evidence-exceptions">
+        <div className="mt-3 rounded-xl border border-[var(--line)] border-l-[3px] border-l-[#e6cf6a] px-3 py-2.5" data-testid="evidence-exceptions">
           <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--warn)]"><AlertTriangle size={14} aria-hidden />Doesn&apos;t fit the alert ({p.ev.exceptions.length}): read these first</p>
           <ul className="mt-1.5 space-y-1 text-[13px]">
             {p.ev.exceptions.map((x) => (
