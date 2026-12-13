@@ -109,6 +109,8 @@ export interface TelcoCount { alert: string; typed: number; ok: boolean; by: str
 export interface LinkReview { alert: string; link: string; verdict: "kept" | "ruled-out"; reason: string; by: string; at: number;
   /** When the person who kept it had opened the link's evidence, and whether it was one of a bulk "keep all I opened". */
   openedAt?: number | null; bulk?: boolean;
+  /** His blind answer on a sample row, before he saw the AI's. */
+  blind?: "match" | "nomatch" | null;
   /** The checked reason a paid link was ruled out for (RULEOUT_CODES), tested against the link's own records. */
   code?: string | null; recordsDisagree?: boolean;
   /** Kept again by the shift lead, overturning the analyst's rule-out. */
@@ -419,7 +421,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
       }
       case "TRACE_LINK": {
         if (p.verdict === "opened") { const o = linkOpened.get(p.alert) ?? new Set<string>(); o.add(p.link); linkOpened.set(p.alert, o); mark(linkOpenedBy, p.alert, e.actor, p.link, e.at); break; }
-        const r: LinkReview = { alert: p.alert, link: p.link, verdict: p.verdict, reason: p.reason ?? "", by: e.actor, at: e.at, openedAt: p.openedAt ?? null, bulk: Boolean(p.bulk), code: p.code ?? null, recordsDisagree: Boolean(p.recordsDisagree), putBack: Boolean(p.putBack), basis: p.basis ?? null };
+        const r: LinkReview = { alert: p.alert, link: p.link, verdict: p.verdict, reason: p.reason ?? "", by: e.actor, at: e.at, openedAt: p.openedAt ?? null, bulk: Boolean(p.bulk), code: p.code ?? null, recordsDisagree: Boolean(p.recordsDisagree), putBack: Boolean(p.putBack), basis: p.basis ?? null, blind: p.blind ?? null };
         reviewLog.push(r);
         const m = linkReviews.get(p.alert) ?? new Map<string, LinkReview>();
         m.set(p.link, r); linkReviews.set(p.alert, m);
@@ -1395,6 +1397,81 @@ export function spotSample(a: AlertSource, uid: string): string[] {
   const h = (k: string) => createHash("sha256").update(`${SPOT_SECRET}|${a.id}|${uid}|${k}`).digest("hex");
   return [big.key, ...pool.filter((l) => l.key !== big.key).sort((x, y) => h(x.key).localeCompare(h(y.key))).slice(0, n - 1).map((l) => l.key)];
 }
+/** The blind sample he checks, with the redraw: one miss in the first draw adds the same number again (picked by
+ *  the same secret order, never a row already drawn); a second miss turns the AI's shortcut off. */
+export function crossSample(a: AlertSource, uid: string, revs?: Map<string, LinkReview>): { keys: string[]; misses: string[]; redrawn: boolean; passed: boolean } {
+  const first = spotSample(a, uid);
+  const miss = (k: string) => revs?.get(k)?.verdict === "ruled-out";
+  const m1 = first.filter(miss);
+  if (m1.length !== 1) return { keys: first, misses: m1, redrawn: false, passed: !m1.length && first.every((k) => revs?.get(k)?.verdict === "kept") };
+  const paid = paidHereOf(a);
+  const pool = paid.filter((l) => aiRuleCheck(a, l).pass && !first.includes(l.key));
+  const h = (k: string) => createHash("sha256").update(`${SPOT_SECRET}|redraw|${a.id}|${uid}|${k}`).digest("hex");
+  const extra = pool.sort((x, y) => h(x.key).localeCompare(h(y.key))).slice(0, first.length).map((l) => l.key);
+  const keys = [...first, ...extra];
+  const misses = keys.filter(miss);
+  return { keys, misses, redrawn: true, passed: misses.length === 1 && extra.length > 0 && extra.every((k) => revs?.get(k)?.verdict === "kept") };
+}
+/** The cross-check in one save: each sample row is Match or No match (he never sees the AI's answer first), each
+ *  doubt is Tie (his words) or No tie. Every row must be set; the rows were shown inline, so they count as opened. */
+export async function crossCheck(u: User, alertId: string, picks: Record<string, string>, words: Record<string, string>, codes: Record<string, string> = {}): Promise<ActionResult> {
+  must(u.role === "telco" && !isLead(u), "The trace is the analyst's: the shift lead reads it and signs or sends back the call.");
+  const a = alertById(alertId);
+  must(a, "Unknown alert.");
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  must(!d.telcoByAlert.has(a.id), "This alert is already decided, so its trace is locked as the evidence on file.");
+  must(!frozen(d, a.id), "This alert waits for the shift lead's sign-off, so the trace is frozen until he signs or sends it back.");
+  const revs = d.linkReviews.get(a.id);
+  const paid = paidHereOf(a);
+  const sample = crossSample(a, u.id, revs).keys.filter((k) => !revs?.get(k));
+  const doubts = paid.filter((l) => !aiRuleCheck(a, l).pass && !revs?.get(l.key)).map((l) => l.key);
+  const todo = [...sample, ...doubts];
+  must(todo.length, "Every row of the cross-check already has your answer.");
+  const by = (k: string) => paid.find((l) => l.key === k)!;
+  const unset = todo.filter((k) => !picks[k]);
+  must(!unset.length, `Set every row first: ${unset.map((k) => by(k).who).join(", ")}.`);
+  const { ownWords } = await import("./tracecheck");
+  const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [];
+  for (const k of todo) {
+    const l = by(k), pick = picks[k]!, w = (words[k] ?? "").trim();
+    const caseId = l.caseId ?? a.cases[0] ?? "TELCO";
+    const isDoubt = doubts.includes(k);
+    must(isDoubt ? ["tie", "notie"].includes(pick) : ["match", "nomatch"].includes(pick), "Pick Match or No match, Tie or No tie.");
+    if (!myLinks(d, a.id, u.id).has(k)) drafts.push({ at: now, actor: u.id, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "opened" } });
+    if (pick === "match") drafts.push({ at: now, actor: u.id, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "kept", openedAt: now, basis: "spot", reason: "Blind check: the call and payment times match", blind: "match" } });
+    else if (pick === "nomatch") {
+      const code = codes[k] || "OTHER";
+      const clash = ruleoutCheck(a, l, code);
+      must(!clash, `${l.who}: the records disagree: ${clash}`);
+      must(ownWords(w), `${l.who}: say in a few words why it doesn't match (at least 6 words).`);
+      drafts.push({ at: now, actor: u.id, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "ruled-out", openedAt: now, basis: "spot", code, reason: w.slice(0, 300), blind: "nomatch" } });
+    } else if (pick === "tie") {
+      must(ownWords(w), `${l.who}: say in your own words why it belongs to this line (at least 6 words).`);
+      drafts.push({ at: now, actor: u.id, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "kept", openedAt: now, basis: "analyst-fits", reason: w.slice(0, 300) } });
+    } else {
+      const clash = ruleoutCheck(a, l, "NO_TIE");
+      must(!clash, `${l.who}: ${clash}`);
+      drafts.push({ at: now, actor: u.id, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "ruled-out", openedAt: now, code: "NO_TIE", reason: `Paid ${l.mins} min after the call: no tie to this line under the AI's own rule.` } });
+    }
+  }
+  await s.append(drafts);
+  const d2 = fold(await s.chain(), now);
+  const x = crossSample(a, u.id, d2.linkReviews.get(a.id));
+  const agreed = x.keys.filter((k) => d2.linkReviews.get(a.id)?.get(k)?.verdict === "kept").length;
+  const left = x.keys.filter((k) => !d2.linkReviews.get(a.id)?.get(k)).length;
+  return { message: left ? `1 miss: check ${left} more rows.` : x.misses.length >= 2 ? `The AI missed ${x.misses.length}: judge the other links in the full record.` : `You and the AI agreed ${agreed}/${x.keys.length}.` };
+}
+/** The AI-rule keeps for every paid link still without a verdict, once his blind sample passed and the doubts are set. */
+export function acceptRestDrafts(d: Desk, a: NonNullable<ReturnType<typeof alertById>>, uid: string, now: number): Omit<AuditEntry, "seq" | "prevHash" | "hash">[] {
+  const revs = d.linkReviews.get(a.id);
+  const x = crossSample(a, uid, revs);
+  const paid = paidHereOf(a);
+  if (!x.passed || paid.some((l) => !aiRuleCheck(a, l).pass && !revs?.get(l.key))) return [];
+  return paid.filter((l) => !revs?.get(l.key)).map((l) => ({ at: now, actor: uid, type: "TRACE_LINK", caseId: l.caseId ?? a.cases[0] ?? "TELCO",
+    payload: { alert: a.id, link: l.key, verdict: "kept", reason: `Kept on the AI's rule after a blind sample of ${x.keys.length}${x.redrawn ? " (redrawn once)" : ""}`, openedAt: null, basis: "ai-rules", spot: x.keys } }));
+}
 /** After his spot-checks pass and every doubt is settled, he accepts the AI's other paid links in one logged act. */
 export async function acceptAiLinks(u: User, alertId: string): Promise<ActionResult> {
   must(u.role === "telco" && !isLead(u), "The trace is the analyst's: the shift lead reads it and signs or sends back the call.");
@@ -1430,7 +1507,7 @@ export function fastKeeps(d: Pick<Desk, "linkReviews"> & Partial<Pick<Desk, "lin
   // Opens in a burst (under 3 s apart) were clicked through, not read, even if the keep came later.
   const opens = [...(d.linkOpenedBy?.get(a.id)?.get(uid) ?? new Map<string, number>()).entries()].sort((x, y) => x[1] - y[1]);
   const burst = new Set(opens.filter(([, t], i) => (i > 0 && t - opens[i - 1]![1] < 3_000) || (i + 1 < opens.length && opens[i + 1]![1] - t < 3_000)).map(([k]) => k));
-  return [...(d.linkReviews.get(a.id)?.values() ?? [])].filter((r) => r.by === uid && r.verdict === "kept" && !r.putBack && r.basis !== "ai-rules" && paid.has(r.link) && (r.openedAt == null || r.at - r.openedAt < FAST_BULK_MS || burst.has(r.link)));
+  return [...(d.linkReviews.get(a.id)?.values() ?? [])].filter((r) => r.by === uid && r.verdict === "kept" && !r.putBack && r.basis !== "ai-rules" && !(r.basis === "spot" && r.blind) && paid.has(r.link) && (r.openedAt == null || r.at - r.openedAt < FAST_BULK_MS || burst.has(r.link)));
 }
 
 /** Steps that always need a second Telco-A analyst: blocking a whole gateway, or barring a handset many SIMs used. */
@@ -1449,7 +1526,8 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   const s = await store();
   const now = await demoNow(s);
   const act = action as TAction;
-  const dk = fold(await s.chain(), now);
+  const dk0 = fold(await s.chain(), now);
+  let dk = dk0;
   must(!dk.telcoByAlert.has(a.id), "This alert has already been decided.");
   must(alertShown(a, dk.telcoByAlert), "This alert is not on the queue yet.");
   const waiting = dk.telcoPending.find((x) => x.alert === a.id && x.status === "pending");
@@ -1462,8 +1540,12 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   const call = checkCall(a.id, tr.pins, act, opts.cite ?? [], opts.answers ?? {});
   must(call.ready, call.problems.join(" "));
   must(humanTouch(dk, a.id, u.id), "Check at least one link of the trace yourself first: keep it or rule it out. The AI drew the trace; the call rests on your own check.");
-  const gaps = evidenceGaps(dk, a.id, u.id);
+  const gaps = evidenceGaps(dk0, a.id, u.id);
   must(!gaps.length, gaps.join(" "));
+  // His blind sample passed and the doubts are set: the AI's other links are kept on its rule, logged before the call.
+  const rest = acceptRestDrafts(dk0, a, u.id, now);
+  if (rest.length) await s.append(rest);
+  if (rest.length) dk = fold(await s.chain(), now);
   // Before a line is cut, every payment on it has his word: kept (after reading it) or ruled out in his own words.
   const open = cuts(act) ? await unreviewedPaid(dk, a) : [];
   must(!open.length, `Give every paid link a verdict before cutting the line: ${open.length} left (${open.slice(0, 3).map((l) => l.who).join(", ")}${open.length > 3 ? "…" : ""}). Keep it after opening it, or rule it out.`);
@@ -1669,15 +1751,22 @@ export async function reviewLink(u: User, alertId: string, link: string, verdict
 }
 
 /** What still stands between him and sending a call on an alert: evidence he hasn't opened, and his own count. */
-export function evidenceGaps(d: Pick<Desk, "evidenceBy" | "telcoCounts">, alertId: string, uid: string): string[] {
+export function evidenceGaps(d: Pick<Desk, "evidenceBy" | "telcoCounts"> & Partial<Pick<Desk, "linkReviews">>, alertId: string, uid: string): string[] {
   const a = alertById(alertId);
   if (!a) return [];
+  // Only the records that don't fit the alert must be opened; the rest stay one click away and every open is logged.
   const opened = myPieces(d, a.id, uid);
-  const missing = pieceKeys(a).filter((k) => !opened.has(k));
+  const must1 = [...new Set(alertEvidence(a).exceptions.map((x) => x.piece).filter((k): k is PieceKey => k !== "checks"))];
+  const missing = must1.filter((k) => !opened.has(k));
   const out: string[] = [];
-  if (missing.length) out.push(`Open the evidence first: ${missing.map((k) => PIECE_TITLE[k].toLowerCase().replace(/\bsim\b/, "SIM")).join(", ")}.`);
-  // A locked count no longer blocks him: his call goes to the shift lead instead (see telcoDecide).
-  if (!d.telcoCounts.get(a.id)?.some((c) => c.ok && c.by === uid) && !countLocked(d, a.id, uid)) out.push(`Count it yourself: ${alertEvidence(a).count.q.toLowerCase().replace(/\?$/, "")}.`);
+  if (missing.length) out.push(`Open what doesn't fit first: ${missing.map((k) => PIECE_TITLE[k].toLowerCase().replace(/\bsim\b/, "SIM")).join(", ")}.`);
+  const revs = d.linkReviews?.get(a.id);
+  const paid = paidHereOf(a);
+  if (paid.length) {
+    const x = crossSample(a, uid, revs);
+    const open = [...x.keys, ...paid.filter((l) => !aiRuleCheck(a, l).pass).map((l) => l.key)].filter((k) => !revs?.get(k));
+    if (open.length) out.push(`Finish the cross-check: ${open.length} row${open.length === 1 ? "" : "s"} to set.`);
+  }
   return out;
 }
 
@@ -1724,6 +1813,7 @@ export async function telcoCount(u: User, alertId: string, typed: string): Promi
 
 export interface PrecheckLine { label: string; text: string; tone: "bad" | "warn" | "good" | "plain" }
 /** The pre-send check: everything his call will do, read back from the record before it goes out. */
+const willKeepN = (d: Desk, a: NonNullable<ReturnType<typeof alertById>>, uid: string) => acceptRestDrafts(d, a, uid, 0).length;
 export async function telcoPrecheck(u: User, alertId: string, action: string): Promise<{ lines: PrecheckLine[]; missing: string[]; ravi: string[] }> {
   must(u.role === "telco" && !isLead(u), "Only the Telco-A analyst decides alerts.");
   const a = alertById(alertId);
@@ -1753,13 +1843,15 @@ export async function telcoPrecheck(u: User, alertId: string, action: string): P
     ...(other.length ? [`you ruled out ${other.length} paid link${other.length === 1 ? "" : "s"} for "Other"`] : []),
     ...(locked ? [`your count missed ${COUNT_TRIES} times`] : []),
   ];
+  void mine;
   // The records confirmed every other rule-out: with nothing else to sign, the line is cut now and Ravi reviews after.
   if (!ravi.length && checked.length && cutsLine) ravi.push("");
   const lines: PrecheckLine[] = [
     { label: "Your call", text: `${ACTION_LABEL[act]}${act === a.ai.suggest ? " (the AI suggests the same)" : ` (the AI suggested ${lc(ACTION_LABEL[a.ai.suggest])})`}.`, tone: "plain" },
-    { label: "Evidence", text: `You opened ${keys.filter((k) => opened?.has(k)).length} of ${keys.length} pieces.`, tone: keys.every((k) => opened?.has(k)) ? "good" : "bad" },
-    { label: "Your count", text: mine.some((c) => c.ok) ? `Matches the records${mine.length > 1 ? ` (after ${mine.length - 1} wrong tr${mine.length === 2 ? "y" : "ies"}, kept in the record)` : ""}.` : locked ? `Locked after ${COUNT_TRIES} wrong tries: the shift lead checks the evidence.` : "Not done yet.", tone: mine.some((c) => c.ok) ? "good" : locked ? "warn" : "bad" },
-    ...(paidAll.length ? [{ label: "Paid links", text: `Reviewed ${reviewed} of ${paidAll.length}.${cutsLine && reviewed < paidAll.length ? " Every paid link needs your verdict before the line is cut." : ""}`, tone: (reviewed === paidAll.length ? "good" : cutsLine ? "bad" : "warn") as PrecheckLine["tone"] }] : []),
+    { label: "Records", text: `You opened ${keys.filter((k) => opened?.has(k)).length} of ${keys.length}.`, tone: "plain" },
+    (() => { const x = crossSample(a, u.id, d.linkReviews.get(a.id)); const done = x.keys.filter((k) => d.linkReviews.get(a.id)?.get(k)).length; const ok = x.keys.filter((k) => d.linkReviews.get(a.id)?.get(k)?.verdict === "kept").length;
+      return { label: "Cross-check", text: done < x.keys.length ? `${x.keys.length - done} sample row${x.keys.length - done === 1 ? "" : "s"} to set.` : `You and the AI agreed ${ok}/${x.keys.length}.`, tone: (done < x.keys.length ? "bad" : x.misses.length >= 2 ? "warn" : "good") as PrecheckLine["tone"] }; })(),
+    ...(paidAll.length ? [{ label: "Paid links", text: `Reviewed ${reviewed} of ${paidAll.length}.${willKeepN(d, a, u.id) ? ` ${willKeepN(d, a, u.id)} more kept on the AI's rule when you record.` : cutsLine && reviewed < paidAll.length ? " Every paid link needs a verdict before the line is cut." : ""}`, tone: (reviewed + willKeepN(d, a, u.id) === paidAll.length ? "good" : cutsLine ? "bad" : "warn") as PrecheckLine["tone"] }] : []),
     ...(back?.status === "sent-back" ? [{ label: "Sent back", text: `${(await import("@/lib/users")).userById(back.signedBy ?? "")?.name ?? "The shift lead"}: "${back.signNote ?? ""}" Answer it in a line below; something must change before you ask again.`, tone: "warn" as const }] : []),
     { label: "Trace", text: (() => { const here = at.links.filter((l) => l.paid && !l.alsoOn), kept = here.filter((l) => l.review?.verdict === "kept").length, out = here.filter((l) => l.review?.verdict === "ruled-out").length, other = at.links.filter((l) => l.paid && l.alsoOn).length;
       return `Of ${here.length} paid links here: ${kept} kept, ${out} ruled out${here.length - kept - out ? `, ${here.length - kept - out} open` : ""}${other ? ` (${other} more counted on other alerts)` : ""}${at.kept.paidLinks ? `; ${inr(at.kept.paid)} paid after a call` : ""}.`; })(), tone: "plain" },
@@ -1768,7 +1860,8 @@ export async function telcoPrecheck(u: User, alertId: string, action: string): P
     ...(a.reportable && a.linked.length && ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT", "KEEP_LIVE", "REVERIFY"].includes(act) ? [{ label: "DoT report", text: `${a.linked.length} linked phone${a.linked.length === 1 ? "" : "s"} can be reported (you choose below).`, tone: "plain" as const }] : []),
     { label: "Sign-off", text: ravi.length === 1 && ravi[0] === "" ? `Takes effect now. Ravi Menon reviews the ${checked.length} rule-out${checked.length === 1 ? "" : "s"} the records confirmed afterwards; if he puts ${checked.length === 1 ? "it" : "them"} back, the bank is told.` : ravi.length ? `Ravi Menon signs it on his own login, because ${ravi.join(" and ")}. Nothing changes on the network until he does.` : "Takes effect when you record it.", tone: ravi.length ? "warn" : "plain" },
   ];
-  const open = cutsLine ? paidAll.filter((l) => !l.review) : [];
+  const willKeep = new Set(acceptRestDrafts(d, a, u.id, 0).map((x) => (x.payload as { link: string }).link));
+  const open = cutsLine ? paidAll.filter((l) => !l.review && !willKeep.has(l.key)) : [];
   return { lines, missing: [...evidenceGaps(d, a.id, u.id), ...(open.length ? [`Give every paid link a verdict before cutting the line: ${open.length} left.`] : [])], ravi: ravi.filter(Boolean) };
 }
 

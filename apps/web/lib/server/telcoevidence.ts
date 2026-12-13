@@ -32,7 +32,9 @@ export interface ClaimRow { label: string; claim: string; shows: string; piece: 
   /** The alert's own counter says this does not look like fraud: an exception, shown first. */
   exception: boolean }
 export interface Exception { text: string; piece: PieceKey | "checks" }
-export interface Evidence { pieces: EvidencePiece[]; claims: ClaimRow[]; exceptions: Exception[]; count: { q: string; piece: PieceKey; unit: string } }
+/** What each Telco-A system holds for this line (its own count) and how much of it the AI read. */
+export interface SourceRead { piece: PieceKey; title: string; total: number; read: number; unit: string }
+export interface Evidence { pieces: EvidencePiece[]; claims: ClaimRow[]; exceptions: Exception[]; count: { q: string; piece: PieceKey; unit: string }; sources: SourceRead[]; window: string | null }
 
 const pct = (x: number) => (x > 0 && x < 0.01 ? "under 1%" : `${Math.round(x * 100)}%`);
 const DAY = 86_400_000;
@@ -48,7 +50,7 @@ function numbersOf(a: Alert): string[] {
   return [a.value];
 }
 
-const cache = new Map<string, { pieces: EvidencePiece[]; claims: ClaimRow[]; exceptions: Exception[]; count: Evidence["count"]; answer: number }>();
+const cache = new Map<string, { pieces: EvidencePiece[]; claims: ClaimRow[]; exceptions: Exception[]; count: Evidence["count"]; answer: number; sources: SourceRead[]; window: string | null }>();
 
 function build(a: Alert) {
   const hit = cache.get(a.id);
@@ -226,14 +228,23 @@ function build(a: Alert) {
     count = { q: `Of the ${shownRows.length} calls listed in the call records, how many lasted longer than a minute?`, piece: "calls", unit: "calls" }; answer = shownRows.filter((r) => r.seconds > 60).length;
   } else { count = { q: "How many different towers did this number's calls go through?", piece: "towers", unit: "towers" }; answer = st.towers.length; }
 
-  const out = { pieces, claims, exceptions, count, answer };
+  // Each system's own count next to what the AI read (the AI reads at most 40 SIM papers per line).
+  const totals: Record<PieceKey, [number, number, string]> = {
+    calls: [st.total, st.total, "calls"], switch: [sw.length, sw.length, "entries"], handset: [hs.reduce((t, x) => t + x.sims.length, 0), hs.reduce((t, x) => t + x.sims.length, 0), "SIMs"],
+    papers: [nums.length, subs.length, "SIM papers"], towers: [st.towers.length, st.towers.length, "towers"], victims: [links.length, links.length, "people called"], reports: [nums.length, Math.min(nums.length, 40), "numbers"],
+  };
+  const sources: SourceRead[] = pieces.map((p) => ({ piece: p.key, title: p.title, total: totals[p.key][0], read: totals[p.key][1], unit: totals[p.key][2] }));
+  for (const x of sources) if (x.read < x.total && !exceptions.some((e) => e.piece === x.piece)) exceptions.push({ text: `${x.title}: the AI read ${x.read} of ${x.total} ${x.unit}.`, piece: x.piece });
+  const times = cr.rows.map((r) => r.at);
+  const window = times.length ? `${day(Math.min(...times))} – ${day(Math.max(...times))}` : null;
+  const out = { pieces, claims, exceptions, count, answer, sources, window };
   cache.set(a.id, out);
   return out;
 }
 
 export function alertEvidence(a: Alert): Evidence {
-  const { pieces, claims, exceptions, count } = build(a);
-  return { pieces, claims, exceptions, count };
+  const { pieces, claims, exceptions, count, sources, window } = build(a);
+  return { pieces, claims, exceptions, count, sources, window };
 }
 /** The figure his count must match. Server only. */
 export const countAnswer = (a: Alert) => build(a).answer;
