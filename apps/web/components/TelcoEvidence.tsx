@@ -20,6 +20,8 @@ export interface TelcoEvidenceProps {
   locked: boolean;
   /** The shift lead reads; the count is the analyst's own check, so he sees its result instead. */
   lead?: { analyst: string; result: string } | null;
+  /** The analyst's page shows what doesn't fit as cards above, not here. */
+  hideExceptions?: boolean;
 }
 
 const TONE: Record<string, string> = { bad: "text-[var(--bad)]", warn: "text-[var(--warn)]", good: "text-[var(--good,#1a7f4b)]" };
@@ -41,11 +43,11 @@ export function TelcoEvidence(p: TelcoEvidenceProps) {
   return (
     <section className="card p-4" data-testid="telco-evidence" data-flat>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="flex items-center gap-2"><FileSearch size={17} aria-hidden />1 · The evidence</h2>
+        <h2 className="flex items-center gap-2"><FileSearch size={17} aria-hidden />The records</h2>
         <p className="text-[12.5px] muted" data-testid="evidence-progress"><b className={n === p.ev.pieces.length ? "text-[var(--good,#1a7f4b)]" : ""}>{n} of {p.ev.pieces.length}</b> pieces opened by you · {p.strip.length ? <span data-testid="evidence-strip">{p.strip.join(" · ")}</span> : "every piece you open is logged"}</p>
       </div>
 
-      {p.ev.exceptions.length > 0 && (
+      {p.ev.exceptions.length > 0 && !p.hideExceptions && (
         <div className="mt-3 rounded-xl border border-[var(--warn)] bg-[var(--warn-tint)] px-3 py-2.5" data-testid="evidence-exceptions">
           <p className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--warn)]"><AlertTriangle size={14} aria-hidden />Doesn&apos;t fit the alert ({p.ev.exceptions.length}): read these first</p>
           <ul className="mt-1.5 space-y-1 text-[13px]">

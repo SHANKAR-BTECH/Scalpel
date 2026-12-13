@@ -271,9 +271,13 @@ function BlastLine({ b, action }: { b?: BlastView; action: TAction }) {
 }
 
 /** Four columns joined by threads. Columns appear as the trace reaches them. */
-export function Graph({ view, step, out, glow }: { view: TraceView; step: number; out?: Set<string>;
+export function Graph({ view, step, out, glow, mark, onPick }: { view: TraceView; step: number; out?: Set<string>;
   /** Money paths shine and flow toward the bank (the AI's analysis graph). */
-  glow?: boolean }) {
+  glow?: boolean;
+  /** People to point out: the AI's doubts (yellow) and the links to check (dashed). */
+  mark?: Record<string, "doubt" | "spot" | "done">;
+  /** A click on a person in the graph. */
+  onPick?: (id: string) => void }) {
   const cols: { title: string; nodes: TNode[]; more: number; at: number }[] = [
     { title: "SIMs", nodes: view.sims, more: view.simsMore, at: 2 },
     { title: "People called", nodes: view.people, more: view.peopleMore, at: 4 },
@@ -312,7 +316,8 @@ export function Graph({ view, step, out, glow }: { view: TraceView; step: number
           const n = c.nodes.length + (c.more ? 1 : 0);
           return (
             <g key={c.title}>
-              {c.nodes.map((nd, i) => <Node key={nd.id} x={xs[ci + 1]!} y={y(i, n)} w={NW[ci + 1]!} label={nd.label} sub={out?.has(nd.id) ? "ruled out" : nd.sub} color={out?.has(nd.id) ? "#bbb" : tone(nd.tone)} on={step >= c.at} delay={i * 70} struck={out?.has(nd.id)} />)}
+              {c.nodes.map((nd, i) => <Node key={nd.id} x={xs[ci + 1]!} y={y(i, n)} w={NW[ci + 1]!} label={nd.label} sub={out?.has(nd.id) ? "ruled out" : nd.sub} color={out?.has(nd.id) ? "#bbb" : tone(nd.tone)} on={step >= c.at} delay={i * 70} struck={out?.has(nd.id)}
+                mark={mark?.[nd.id]} onPick={onPick && mark?.[nd.id] ? () => onPick(nd.id) : undefined} />)}
               {c.more > 0 && <text x={xs[ci + 1]! + 10} y={y(c.nodes.length, n) + 22} fontSize={12} fill="var(--muted)" opacity={step >= c.at ? 1 : 0} style={{ transition: "opacity .4s" }}>+ {c.more} more</text>}
             </g>
           );
@@ -322,12 +327,13 @@ export function Graph({ view, step, out, glow }: { view: TraceView; step: number
   );
 }
 
-function Node({ x, y, w, label, sub, color, on, delay = 0, strong, struck }: { x: number; y: number; w: number; label: string; sub: string; color: string; on: boolean; delay?: number; strong?: boolean; struck?: boolean }) {
+function Node({ x, y, w, label, sub, color, on, delay = 0, strong, struck, mark, onPick }: { x: number; y: number; w: number; label: string; sub: string; color: string; on: boolean; delay?: number; strong?: boolean; struck?: boolean; mark?: "doubt" | "spot" | "done"; onPick?: () => void }) {
   const still = useStill();
   // Waiting nodes stay readable (grey edge); when the trace reaches them they spring in with their colour.
   return (
     <motion.g initial={false} animate={{ opacity: on ? 1 : 0, scale: on ? 1 : 0.9, x: on ? 0 : -12, y: on ? 0 : 10 }} transition={still ? {duration:0} : { type: "spring", stiffness: 420, damping: 26, delay: on ? delay / 1000 : 0 }} style={{ transformOrigin: `${x + w / 2}px ${y + 19}px` }}>
-      <rect x={x} y={y} width={w} height={38} rx={4} fill="#fff" stroke={on ? color : "#d4d4d4"} strokeWidth={on && strong ? 1.6 : 1} />
+      {mark && on && <rect x={x - 4} y={y - 4} width={w + 8} height={46} fill={mark === "doubt" ? "var(--hi, #ffe14d)" : "none"} opacity={mark === "doubt" ? 0.55 : 1} stroke={mark === "done" ? "var(--good)" : "var(--fg)"} strokeWidth={1.2} strokeDasharray={mark === "spot" ? "4 3" : undefined} data-mark={mark} />}
+      <rect x={x} y={y} width={w} height={38} rx={4} fill="#fff" stroke={on ? color : "#d4d4d4"} strokeWidth={on && strong ? 1.6 : 1} onClick={onPick} style={onPick ? { cursor: "pointer" } : undefined} />
       <rect x={x} y={y + 8} width={3} height={22} fill={on ? color : "#c8c8c8"} />
       <text x={x + 11} y={y + 16} fontSize={12.5} fontWeight={600} fill={struck ? "var(--muted)" : "var(--fg)"} textDecoration={struck ? "line-through" : undefined} fontFamily={label.startsWith("+") || /^\d/.test(label) ? "var(--font-mono)" : undefined}>{clip(label, Math.floor(w / 7.4))}</text>
       <text x={x + 11} y={y + 31} fontSize={11} fill="var(--muted)">{clip(sub, Math.floor(w / 6))}</text>

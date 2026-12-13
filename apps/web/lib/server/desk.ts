@@ -112,12 +112,17 @@ export interface LinkReview { alert: string; link: string; verdict: "kept" | "ru
   /** The checked reason a paid link was ruled out for (RULEOUT_CODES), tested against the link's own records. */
   code?: string | null; recordsDisagree?: boolean;
   /** Kept again by the shift lead, overturning the analyst's rule-out. */
-  putBack?: boolean }
+  putBack?: boolean;
+  /** How a kept link was judged: "spot" (one of the AI's links he checked himself), "analyst-fits" (one of the AI's
+   *  doubts he kept in his own words), "ai-rules" (accepted on the AI's rules after his spot-checks passed). */
+  basis?: "spot" | "analyst-fits" | "ai-rules" | null }
 /** What the decision rests on, written into the record with it: the decider's own opens, counts and link reviews. */
 export interface DecisionRecord { reviews: string; pieces: { piece: string; at: number }[]; linksOpened: number; paidLinks: number; kept: number; ruledOut: number;
   counts: { typed: number; ok: boolean; at: number }[]; countLocked: boolean; reply: string | null; fastBulk: boolean;
   /** Among the paid links counted on this alert: how many he kept and ruled out; paid links counted on another alert. */
   paidKept?: number; paidRuledOut?: number; otherAlert?: number;
+  /** Of his kept paid links: by hand, on the AI's rules after his spot-checks, and the AI's doubts he kept in his words. */
+  paidKeptByHand?: number; paidKeptOnAiRules?: number; spotChecked?: number; fitsAgainstRules?: number; noTie?: number;
   /** The shift lead's part, when he signed: his own call before seeing the analyst's, and what he opened himself. */
   lead?: { by: string; action: string; piece: string | null; note: string; pieces: string[]; opened?: { piece: string; at: number; before: boolean }[]; linksOpened: number; same: boolean;
     /** His own verdict on each paid link the analyst ruled out ("putback" links went to the bank with the cut). */
@@ -414,7 +419,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
       }
       case "TRACE_LINK": {
         if (p.verdict === "opened") { const o = linkOpened.get(p.alert) ?? new Set<string>(); o.add(p.link); linkOpened.set(p.alert, o); mark(linkOpenedBy, p.alert, e.actor, p.link, e.at); break; }
-        const r: LinkReview = { alert: p.alert, link: p.link, verdict: p.verdict, reason: p.reason ?? "", by: e.actor, at: e.at, openedAt: p.openedAt ?? null, bulk: Boolean(p.bulk), code: p.code ?? null, recordsDisagree: Boolean(p.recordsDisagree), putBack: Boolean(p.putBack) };
+        const r: LinkReview = { alert: p.alert, link: p.link, verdict: p.verdict, reason: p.reason ?? "", by: e.actor, at: e.at, openedAt: p.openedAt ?? null, bulk: Boolean(p.bulk), code: p.code ?? null, recordsDisagree: Boolean(p.recordsDisagree), putBack: Boolean(p.putBack), basis: p.basis ?? null };
         reviewLog.push(r);
         const m = linkReviews.get(p.alert) ?? new Map<string, LinkReview>();
         m.set(p.link, r); linkReviews.set(p.alert, m);
@@ -1229,7 +1234,12 @@ async function decisionRecord(d: Desk, a: NonNullable<ReturnType<typeof alertByI
     // His own last verdict on each paid link here (a link the shift lead later put back still counts as his rule-out).
     ...(() => { const own = new Map<string, string>(); for (const r of d.reviewLog) if (r.alert === a.id && r.by === uid) own.set(r.link, r.verdict);
       const here = at.links.filter((l) => l.paid && !l.alsoOn);
-      return { paidKept: here.filter((l) => own.get(l.key) === "kept").length, paidRuledOut: here.filter((l) => own.get(l.key) === "ruled-out").length }; })(),
+      const ai = new Set(mine.filter((r) => r.basis === "ai-rules" && r.verdict === "kept").map((r) => r.link));
+      const kept = here.filter((l) => own.get(l.key) === "kept");
+      return { paidKept: kept.length, paidRuledOut: here.filter((l) => own.get(l.key) === "ruled-out").length,
+        paidKeptByHand: kept.filter((l) => !ai.has(l.key)).length, paidKeptOnAiRules: kept.filter((l) => ai.has(l.key)).length,
+        spotChecked: mine.filter((r) => r.basis === "spot").length, fitsAgainstRules: mine.filter((r) => r.basis === "analyst-fits" && r.verdict === "kept").length,
+        noTie: here.filter((l) => own.get(l.key) === "ruled-out" && d.linkReviews.get(a.id)?.get(l.key)?.code === "NO_TIE").length }; })(),
     otherAlert: at.links.filter((l) => l.paid && l.alsoOn).length,
     lead: leadBlock(d, a.id, act, verdicts) };
 }
@@ -1257,8 +1267,18 @@ export async function signoffNeeds(d: Desk, x: TelcoPending, uid: string): Promi
   const bulk = rec.fastBulk ? links.filter((l) => quick.has(l.key))
     .sort((p, q) => createHash("sha256").update(x.sid + p.key).digest("hex").localeCompare(createHash("sha256").update(x.sid + q.key).digest("hex"))).slice(0, 2)
     .filter((l) => !mine.has(l.key)) : [];
+  // Links he accepted on the AI's rules: the shift lead opens two of them himself (picked by the ask, not by the analyst).
+  const onRules = links.filter((l) => l.review?.basis === "ai-rules" && l.review.by === x.by)
+    .sort((p, q) => createHash("sha256").update(x.sid + p.key).digest("hex").localeCompare(createHash("sha256").update(x.sid + q.key).digest("hex"))).slice(0, 2)
+    .filter((l) => !mine.has(l.key));
+  // The AI's doubts he kept in his own words: the shift lead reads each one.
+  const fits = links.filter((l) => l.review?.basis === "analyst-fits" && l.review.verdict === "kept" && !l.alsoOn && !mine.has(l.key));
   const missing: string[] = [];
   if (unread.length) missing.push(`Open the paid links the analyst ruled out: ${unread.map((l) => l.who).join(", ")}.`);
+  if (onRules.length) missing.push(`Open 2 links accepted on the AI's rule: ${onRules.map((l) => l.who).join(" and ")}.`);
+  if (fits.length) missing.push(`Open the links tied against the AI's rule: ${fits.map((l) => l.who).join(", ")}.`);
+  const noTie = links.filter((l) => l.review?.verdict === "ruled-out" && l.review.code === "NO_TIE" && !l.alsoOn && !mine.has(l.key) && !unread.includes(l));
+  if (noTie.length) missing.push(`Open the links ruled out as No tie: ${noTie.map((l) => l.who).join(", ")}.`);
   if (bulk.length) missing.push(`The analyst kept paid links within seconds of opening them: open ${bulk.map((l) => l.who).join(" and ")} to check them.`);
   if (countLocked(d, al.id, x.by) && !countLocked(d, al.id, uid) && !d.telcoCounts.get(al.id)?.some((c) => c.by === uid && c.ok)) missing.push(`The analyst's count is locked: count it yourself in the ${PIECE_TITLE[alertEvidence(al).count.piece].toLowerCase().replace(/\bsim\b/, "SIM")}.`);
   // A big step or an overruled red check: he reads every piece himself, not just two.
@@ -1267,7 +1287,7 @@ export async function signoffNeeds(d: Desk, x: TelcoPending, uid: string): Promi
   if (all && left.length) missing.push(`This call ${x.why.some((w) => w.startsWith("Overrules")) ? "overrules a red check" : "is a big step"}: open every piece of the evidence (${left.map((k) => PIECE_TITLE[k].toLowerCase().replace(/\bsim\b/, "SIM")).join(", ")}).`);
   const n = myPieces(d, al.id, uid).size;
   if (!all && n < 2) missing.push(`Open ${2 - n} more piece${2 - n === 1 ? "" : "s"} of the evidence yourself.`);
-  return { missing, conflicts: links.filter(l => l.review?.recordsDisagree && !l.alsoOn).map(l => l.key), links: [...unread, ...bulk].map((l) => l.key) };
+  return { missing, conflicts: links.filter(l => l.review?.recordsDisagree && !l.alsoOn).map(l => l.key), links: [...unread, ...bulk, ...onRules, ...fits, ...noTie].map((l) => l.key) };
 }
 /** A fingerprint of his link reviews on one alert: the shift lead's sign-off is tied to it. */
 export function reviewsHash(d: Pick<Desk, "linkReviews">, alert: string): string {
@@ -1307,6 +1327,7 @@ export const RULEOUT_CODES = {
   CALLED_IN: "The person called this line first",
   SHORT: "Every call was under a minute",
   LATE: "The payment came more than a day after the call",
+  NO_TIE: "No tie: paid more than an hour after the call",
   OTHER: "Other",
 } as const;
 export type RuleoutCode = keyof typeof RULEOUT_CODES;
@@ -1322,6 +1343,7 @@ export function ruleoutCheck(a: NonNullable<ReturnType<typeof alertById>>, l: Re
   }
   if (code === "SHORT") { const long = calls.filter((c) => c.seconds >= 60).length; return long ? `${long} of the calls lasted a minute or more.` : null; }
   if (code === "LATE") return l.mins === null || l.mins <= 24 * 60 ? `The payment came ${l.mins ?? "under a day's"} min after the call, within a day.` : null;
+  if (code === "NO_TIE") return l.mins === null || l.mins <= AI_TIE_MIN ? `The payment came ${l.mins ?? "an unknown number of"} min after the call, within the hour the AI ties a payment to a call.` : null;
   if (code === "OTHER") return null;
   return "Pick a reason the records can check.";
 }
@@ -1349,6 +1371,57 @@ function paidVerdicts(d: Desk, a: AlertSource) {
     .map(l => [l.key, d.linkReviews.get(a.id)?.get(l.key)?.verdict ?? "open"]));
 }
 
+/** The AI ties a payment to a call only when it comes within this many minutes. */
+export const AI_TIE_MIN = 60;
+/** The AI's own rules for one paid link: what doesn't fit them is one of its doubts, for the analyst to settle. */
+export function aiRuleCheck(a: AlertSource, l: PaidLink): { pass: boolean; fails: string[] } {
+  if (!l.paid) return { pass: true, fails: [] };
+  const fails: string[] = [];
+  if (l.mins !== null && l.mins > AI_TIE_MIN) fails.push(`Paid ${l.mins} min after the call; the AI ties a payment to a call only within an hour.`);
+  for (const f of ruleoutFacts(a, l)) if (f.fits && f.code !== "NO_TIE") fails.push(`${f.label}: the records allow it.`);
+  return { pass: !fails.length, fails };
+}
+/** Paid links counted on this alert (not on another one). */
+export const paidHereOf = (a: AlertSource) => traceLinks(a).filter((l) => l.paid && l.paidAt && (paymentOwner(l.phone, l.paidAt) ?? a.id) === a.id);
+const SPOT_SECRET = process.env.SPOT_SECRET ?? process.env.DATABASE_URL ?? "scalpel-spot-checks";
+/** The AI's links he checks himself before accepting the rest: the biggest payment, plus links picked by a secret
+ *  hash (he can't guess them): at least 3, or a tenth of the paid links. All of them when there are only that many. */
+export function spotSample(a: AlertSource, uid: string): string[] {
+  const paid = paidHereOf(a);
+  const pool = paid.filter((l) => aiRuleCheck(a, l).pass);
+  const n = Math.max(3, Math.ceil(paid.length / 10));
+  if (pool.length <= n) return pool.map((l) => l.key);
+  const big = [...pool].sort((x, y) => (y.paid ?? 0) - (x.paid ?? 0))[0]!;
+  const h = (k: string) => createHash("sha256").update(`${SPOT_SECRET}|${a.id}|${uid}|${k}`).digest("hex");
+  return [big.key, ...pool.filter((l) => l.key !== big.key).sort((x, y) => h(x.key).localeCompare(h(y.key))).slice(0, n - 1).map((l) => l.key)];
+}
+/** After his spot-checks pass and every doubt is settled, he accepts the AI's other paid links in one logged act. */
+export async function acceptAiLinks(u: User, alertId: string): Promise<ActionResult> {
+  must(u.role === "telco" && !isLead(u), "The trace is the analyst's: the shift lead reads it and signs or sends back the call.");
+  const a = alertById(alertId);
+  must(a, "Unknown alert.");
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  must(!d.telcoByAlert.has(a.id), "This alert is already decided, so its trace is locked as the evidence on file.");
+  must(!frozen(d, a.id), "This alert waits for the shift lead's sign-off, so the trace is frozen until he signs or sends it back.");
+  const revs = d.linkReviews.get(a.id);
+  const paid = paidHereOf(a);
+  const name = (k: string) => paid.find((l) => l.key === k)?.who ?? k;
+  const spots = spotSample(a, u.id);
+  const failed = spots.filter((k) => revs?.get(k)?.verdict === "ruled-out");
+  must(!failed.length, `The AI got ${failed.map(name).join(", ")} wrong, so its other links can't be taken on its word: give each one your own verdict in the full record.`);
+  const unchecked = spots.filter((k) => !(revs?.get(k)?.verdict === "kept" && revs.get(k)!.by === u.id));
+  must(!unchecked.length, `Check the AI's links first: ${unchecked.map(name).join(", ")}.`);
+  const doubts = paid.filter((l) => !aiRuleCheck(a, l).pass && !revs?.get(l.key));
+  must(!doubts.length, `Settle the AI's doubts first: ${doubts.map((l) => l.who).join(", ")}.`);
+  const todo = paid.filter((l) => !revs?.get(l.key));
+  must(todo.length, "Every paid link already has a verdict.");
+  await s.append(todo.map((l) => ({ at: now, actor: u.id, type: "TRACE_LINK", caseId: l.caseId ?? a.cases[0] ?? "TELCO",
+    payload: { alert: a.id, link: l.key, verdict: "kept", reason: `Kept on the AI's rules after ${spots.length} spot-checks`, openedAt: null, basis: "ai-rules", spot: spots } })));
+  return { message: `Accepted ${todo.length} of the AI's links after your ${spots.length} checks.` };
+}
+
 /** A paid link kept within this long of its own open was not read: two or more are flagged to the shift lead. */
 export const FAST_BULK_MS = 10_000;
 /** Paid links on this alert he kept (one at a time or in bulk) without time to read them. */
@@ -1357,7 +1430,7 @@ export function fastKeeps(d: Pick<Desk, "linkReviews"> & Partial<Pick<Desk, "lin
   // Opens in a burst (under 3 s apart) were clicked through, not read, even if the keep came later.
   const opens = [...(d.linkOpenedBy?.get(a.id)?.get(uid) ?? new Map<string, number>()).entries()].sort((x, y) => x[1] - y[1]);
   const burst = new Set(opens.filter(([, t], i) => (i > 0 && t - opens[i - 1]![1] < 3_000) || (i + 1 < opens.length && opens[i + 1]![1] - t < 3_000)).map(([k]) => k));
-  return [...(d.linkReviews.get(a.id)?.values() ?? [])].filter((r) => r.by === uid && r.verdict === "kept" && !r.putBack && paid.has(r.link) && (r.openedAt == null || r.at - r.openedAt < FAST_BULK_MS || burst.has(r.link)));
+  return [...(d.linkReviews.get(a.id)?.values() ?? [])].filter((r) => r.by === uid && r.verdict === "kept" && !r.putBack && r.basis !== "ai-rules" && paid.has(r.link) && (r.openedAt == null || r.at - r.openedAt < FAST_BULK_MS || burst.has(r.link)));
 }
 
 /** Steps that always need a second Telco-A analyst: blocking a whole gateway, or barring a handset many SIMs used. */
@@ -1587,7 +1660,11 @@ export async function reviewLink(u: User, alertId: string, link: string, verdict
   // He relies on a link only after reading its evidence: the call times, the number shown, the payment.
   const openedAt = myLinks(d, a.id, u.id).get(link) ?? null;
   must(verdict !== "kept" || l.calls === 0 || prev?.verdict === "ruled-out" || openedAt !== null, `Open ${l.who}'s evidence first: the calls, the number shown and the payment. Then keep the link.`);
-  await s.append([{ at: now, actor: u.id, type: "TRACE_LINK", caseId: l.caseId ?? a.cases[0] ?? "TELCO", payload: { alert: a.id, link, verdict, openedAt, code: ruleCode, recordsDisagree: ruleCode === "OTHER" && contradicts(a, l, ruleCode), reason: verdict === "ruled-out" ? reason.trim().slice(0, 300) : prev?.verdict === "ruled-out" ? "Put back" : "" } }]);
+  // One of the AI's doubts kept: he says in his own words why it fits anyway.
+  const doubt = verdict === "kept" && prev?.verdict !== "ruled-out" && !aiRuleCheck(a, l).pass;
+  must(!doubt || ownWords(reason), `The AI doubts ${l.who}'s link: say in your own words why it fits (at least 6 words).`);
+  const basis = doubt ? "analyst-fits" : verdict === "kept" && spotSample(a, u.id).includes(link) ? "spot" : null;
+  await s.append([{ at: now, actor: u.id, type: "TRACE_LINK", caseId: l.caseId ?? a.cases[0] ?? "TELCO", payload: { alert: a.id, link, verdict, openedAt, basis, code: ruleCode, recordsDisagree: ruleCode === "OTHER" && contradicts(a, l, ruleCode), reason: verdict === "ruled-out" || doubt ? reason.trim().slice(0, 300) : prev?.verdict === "ruled-out" ? "Put back" : "" } }]);
   return { message: verdict === "kept" ? (prev?.verdict === "ruled-out" ? `Put back: ${l.who}.` : `Kept: ${l.who}.`) : `Ruled out: ${l.who}.${l.paid ? " A paid link: the shift lead signs your call." : ""}` };
 }
 
@@ -1741,7 +1818,8 @@ export async function keepOpened(u: User, alertId: string, seen: string[] = []):
     for (const l of late) opened.set(l.key, now);
   }
   const here = (l: ReturnType<typeof traceLinks>[number]) => !(l.paid && l.paidAt && (paymentOwner(l.phone, l.paidAt) ?? a.id) !== a.id);
-  const todo = traceLinks(a).filter((l) => here(l) && opened.has(l.key) && !d.linkReviews.get(a.id)?.get(l.key));
+  // The AI's doubts are never kept in bulk: each needs his own words.
+  const todo = traceLinks(a).filter((l) => here(l) && opened.has(l.key) && !d.linkReviews.get(a.id)?.get(l.key) && aiRuleCheck(a, l).pass);
   must(todo.length, opened.size ? "Every link you opened already has your verdict." : "Open a link's evidence first: only links you opened can be kept.");
   await s.append(todo.map((l) => ({ at: now, actor: u.id, type: "TRACE_LINK", caseId: l.caseId ?? a.cases[0] ?? "TELCO", payload: { alert: a.id, link: l.key, verdict: "kept", reason: "", openedAt: opened.get(l.key) ?? null, bulk: true } })));
   return { message: `Kept ${todo.length} link${todo.length === 1 ? "" : "s"} you opened.` };

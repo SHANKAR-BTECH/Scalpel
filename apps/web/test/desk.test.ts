@@ -219,6 +219,10 @@ const keepOne = async (u: Parameters<typeof telcoDecide>[0], alert: string) => {
   if (u.role !== "telco") return;
   // He opens every link and keeps what he opened, so each paid link carries his verdict before a cut.
   for (const l of traceLinks(alertById(alert)!)) await reviewLink(u, alert, l.key, "opened", "").catch(() => {});
+  // The AI's doubts (paid more than an hour after the call) are tied in his own words, never in bulk.
+  const a = alertById(alert)!;
+  for (const l of paidHereOf(a)) if (!aiRuleCheck(a, l).pass && !(await desk()).linkReviews.get(alert)?.get(l.key))
+    await reviewLink(u, alert, l.key, "kept", "The victim was told to wait before paying, so it fits").catch(() => {});
   await keepOpened(u, alert).catch(() => {});
 };
 /** The analyst opens every piece of the alert's evidence and counts the figure it asks for. */
@@ -1595,6 +1599,7 @@ describe("Imran cycle 1: personal evidence, Ravi as the real lead, every paid li
 });
 
 import { ruleoutCheck, RULEOUT_CODES, ruleoutVerdict, signoffNeeds, reviewsHash, FAST_BULK_MS } from "@/lib/server/desk";
+import { aiRuleCheck, paidHereOf, spotSample, acceptAiLinks } from "@/lib/server/desk";
 describe("Imran cycle 2: checked rule-out reasons, cut now when the records agree, a truly blind lead", () => {
   let mem: MemoryStore;
   beforeEach(() => { mem = new MemoryStore(); useStore(mem); });
@@ -1935,5 +1940,67 @@ describe("Imran cycle 7: separate duties and use a single record", () => {
     const lines = dotDraft("GW-1", { action: "SUSPEND_TRUNK", at: Date.now(), cited: [spoof.key] }, tr.pins);
     expect(lines.filter(l => l.pin === spoof.key)).toHaveLength(1);
     expect(lines.some(l => !l.pin && l.needs.includes("spoof"))).toBe(false);
+  });
+});
+
+describe("Imran's page after the court: the AI's doubts, spot-checks, accept the rest", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  const rig = () => alertById("RIG-1")!;
+  const openAll = async () => { for (const l of traceLinks(rig())) await reviewLink(imran, "RIG-1", l.key, "opened", ""); };
+  it("RIG-1 has 4 doubts (paid more than an hour after the call); tying one needs his own words", async () => {
+    const doubts = paidHereOf(rig()).filter((l) => !aiRuleCheck(rig(), l).pass);
+    expect(doubts.length).toBe(4);
+    await openAll();
+    await expect(reviewLink(imran, "RIG-1", doubts[0]!.key, "kept", "")).rejects.toThrow(/own words/);
+    await reviewLink(imran, "RIG-1", doubts[0]!.key, "kept", "The victim was told to wait an hour before paying");
+    expect((await desk()).linkReviews.get("RIG-1")!.get(doubts[0]!.key)!.basis).toBe("analyst-fits");
+  });
+  it("No tie is refused within the hour and taken after it", async () => {
+    await openAll();
+    const paid = paidHereOf(rig());
+    const near = paid.find((l) => aiRuleCheck(rig(), l).pass)!, late = paid.find((l) => !aiRuleCheck(rig(), l).pass)!;
+    await expect(reviewLink(imran, "RIG-1", near.key, "ruled-out", "Paid too long after the call to tie it here", "NO_TIE")).rejects.toThrow(/records disagree/);
+    await reviewLink(imran, "RIG-1", late.key, "ruled-out", "Paid too long after the call to tie it here", "NO_TIE");
+    expect((await desk()).linkReviews.get("RIG-1")!.get(late.key)!.code).toBe("NO_TIE");
+  });
+  it("accepting the rest needs the spot-checks matched and the doubts settled; a failed check blocks it", async () => {
+    const a = rig();
+    await openAll();
+    const spots = spotSample(a, "imran");
+    expect(spots.length).toBe(3);
+    await expect(acceptAiLinks(imran, "RIG-1")).rejects.toThrow(/Check the AI's links first/);
+    for (const k of spots) await reviewLink(imran, "RIG-1", k, "kept", "");
+    await expect(acceptAiLinks(imran, "RIG-1")).rejects.toThrow(/doubts first/);
+    for (const l of paidHereOf(a).filter((x) => !aiRuleCheck(a, x).pass)) await reviewLink(imran, "RIG-1", l.key, "ruled-out", "Paid too long after the call to tie it here", "NO_TIE");
+    await acceptAiLinks(imran, "RIG-1");
+    const d = await desk();
+    const ai = [...d.linkReviews.get("RIG-1")!.values()].filter((r) => r.basis === "ai-rules");
+    expect(ai.length).toBe(28 - 3 - 4);
+    // Accepted links aren't "kept within seconds": they are their own basis, and the shift lead opens two of them.
+    expect(fastKeeps(d, a, "imran").some((r) => r.basis === "ai-rules")).toBe(false);
+    useStore(new MemoryStore());
+    await openAll();
+    await reviewLink(imran, "RIG-1", spots[0]!, "ruled-out", "This person called the line about a parcel first", "OTHER");
+    await expect(acceptAiLinks(imran, "RIG-1")).rejects.toThrow(/wrong/);
+  });
+  it("the shift lead is asked to open two links accepted on the AI's rule and every No tie", async () => {
+    const a = rig();
+    await openAll();
+    for (const k of spotSample(a, "imran")) await reviewLink(imran, "RIG-1", k, "kept", "");
+    for (const l of paidHereOf(a).filter((x) => !aiRuleCheck(a, x).pass)) await reviewLink(imran, "RIG-1", l.key, "ruled-out", "Paid too long after the call to tie it here", "NO_TIE");
+    await acceptAiLinks(imran, "RIG-1");
+    await readEvidence(imran, "RIG-1");
+    const tr = (await desk()).traces.get("RIG-1");
+    const cite = tr ? checkTrace("RIG-1", tr.pins).pins.filter((x) => !x.against.includes("BAR_IMEI")).map((x) => x.key) : [];
+    await telcoDecide(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, { cite, answers: {} }).catch(() => {});
+    const x = (await desk()).telcoPending.at(-1);
+    if (!x) return;
+    await telcoBlind(ravi, x.sid, "BAR_IMEI", "The handset register shows 47 SIMs in one device", pieceKeys(a)[0]!).catch(async () => {
+      for (const k of pieceKeys(a)) await openEvidence(ravi, "RIG-1", k);
+      await telcoBlind(ravi, x.sid, "BAR_IMEI", "The handset register shows 47 SIMs in one device", pieceKeys(a)[0]!);
+    });
+    const needs = await signoffNeeds(await desk(), (await desk()).telcoPending.at(-1)!, "ravi");
+    expect(needs.missing.join(" ")).toMatch(/accepted on the AI's rule/);
+    expect(needs.missing.join(" ")).toMatch(/No tie/);
   });
 });

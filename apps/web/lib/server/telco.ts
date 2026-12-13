@@ -397,13 +397,14 @@ export interface TraceView {
 
 const median = (xs: number[]) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]!; };
 
-export function traceView(a: Alert): TraceView {
+export function traceView(a: Alert, focus: string[] = []): TraceView {
   if (a.calls.length) {
-    // People who lost the most first; then the SIMs that called them.
+    // People who lost the most first (and any person asked for); then the SIMs that called them.
     const byPerson = new Map<string, TraceCall[]>();
     for (const c of a.calls) byPerson.set(c.to, [...(byPerson.get(c.to) ?? []), c]);
     const persons = [...byPerson.entries()].map(([to, cs]) => ({ to, cs, paid: Math.max(0, ...cs.map((c) => c.paid ?? 0)) })).sort((x, y) => y.paid - x.paid);
-    const topP = persons.slice(0, 7);
+    const want = new Set(focus);
+    const topP = [...persons.filter((p) => want.has(`p:${p.to}`)), ...persons.filter((p) => !want.has(`p:${p.to}`))].slice(0, Math.max(7, Math.min(10, want.size))).sort((x, y) => y.paid - x.paid);
     const simRank = new Map<string, number>();
     for (const p of topP) for (const c of p.cs) simRank.set(c.sim, (simRank.get(c.sim) ?? 0) + 1);
     const simIds = [...simRank.keys()].slice(0, 8);
