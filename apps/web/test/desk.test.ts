@@ -192,6 +192,7 @@ const ravi = userById("ravi")!;
 /** The shift lead reads before he calls: two evidence pieces and every paid link the analyst ruled out. Returns a piece he opened. */
 /** Ravi's own verdict on each link the analyst ruled out: here, agree with every one. */
 const agreeOuts = async (alert: string) => Object.fromEntries([...((await desk()).linkReviews.get(alert) ?? [])].filter(([, r]) => r.verdict === "ruled-out").map(([k]) => [k, "agree"]));
+const agreeReasons = async (alert: string) => Object.fromEntries(Object.keys(await agreeOuts(alert)).map(key => [key, "The parcel callback explains the timing of this payment"]));
 const leadReads = async (alert: string) => {
   const a = alertById(alert)!;
   for (const k of pieceKeys(a)) await openEvidence(ravi, alert, k);
@@ -200,7 +201,7 @@ const leadReads = async (alert: string) => {
   const d = await desk();
   const x = d.telcoPending.find((y) => y.alert === alert && y.status === "pending");
   if (x) for (const k of (await signoffNeeds(d, x, "ravi")).links) await reviewLink(ravi, alert, k, "opened", "");
-  return pieceKeys(a)[0]!;
+  return pieceKeys(a).includes("switch") ? "switch" : "calls";
 };
 /** Decide; when the call needs a second analyst, Ravi signs it on his own login. */
 const td = async (...args: Parameters<typeof telcoDecide>) => {
@@ -209,8 +210,8 @@ const td = async (...args: Parameters<typeof telcoDecide>) => {
   if (!/for sign-off/.test(r.message)) return r;
   const x = (await desk()).telcoPending.at(-1)!;
   expect(x.status).toBe("pending");
-  await telcoBlind(ravi, x.sid, x.action, "I read the trace and the checks myself first", await leadReads(x.alert));
-  return telcoSignoff(ravi, x.sid, true, "I read the record myself and agree with this call", await agreeOuts(x.alert));
+  await telcoBlind(ravi, x.sid, x.action, "I read the call records and switch log myself first", await leadReads(x.alert));
+  return telcoSignoff(ravi, x.sid, true, "The trunk check and records support the call after review", await agreeOuts(x.alert), await agreeReasons(x.alert));
 };
 /** The analyst's own hand on the trace: he keeps the first link the AI drew (the server needs at least one). */
 const keepOne = async (u: Parameters<typeof telcoDecide>[0], alert: string) => {
@@ -581,9 +582,10 @@ describe("Imran works beyond one alert: linked SIMs, the shop, who else gets cut
     // High impact and genuine lines cut: it waits for a second analyst, on their own login.
     expect(highImpact(a, "BLOCK_ROUTE")).toBe(true);
     expect(highImpact(a, "SUSPEND_TRUNK")).toBe(false);
-    await expect(telcoDecide(imran, a.id, "BLOCK_ROUTE", "Signals match the suggestion", "", false, c)).rejects.toThrow(/Check at least one link/);
+    await expect(telcoDecide(imran, a.id, "BLOCK_ROUTE", "Other", "The route itself carries spoofed calls", false, c)).rejects.toThrow(/Check at least one link/);
     await keepOne(imran, a.id);
-    const sent = await telcoDecide(imran, a.id, "BLOCK_ROUTE", "Signals match the suggestion", "", false, c);
+    await expect(telcoDecide(imran, a.id, "BLOCK_ROUTE", "Signals match the suggestion", "", false, c)).rejects.toThrow(/disagree with the suggestion/);
+    const sent = await telcoDecide(imran, a.id, "BLOCK_ROUTE", "Other", "The route itself carries spoofed calls", false, c);
     expect(sent.message).toMatch(/Sent to Ravi for sign-off/);
     expect((await desk()).telcoByAlert.has(a.id)).toBe(false);
     await expect(telcoDecide(imran, a.id, "SUSPEND_TRUNK", "Signals match the suggestion", "", false, commit(a.id, pins, "SUSPEND_TRUNK"))).rejects.toThrow(/waiting for a second analyst/);
@@ -592,11 +594,12 @@ describe("Imran works beyond one alert: linked SIMs, the shop, who else gets cut
     await expect(telcoSignoff(ravi, sid, false, "")).rejects.toThrow(/Say why/);
     await expect(telcoSignoff(ravi, sid, true, "Two business lines share it but the spoofing is worse")).rejects.toThrow(/own call on this alert first/);
     // Ravi's own call comes first, before he sees Imran's: he would only suspend the trunk. The record keeps both.
-    const blind = await telcoBlind(ravi, sid, "SUSPEND_TRUNK", "Suspending the trunk stops every call; the gateway carries business lines", await leadReads(a.id));
+    const blind = await telcoBlind(ravi, sid, "SUSPEND_TRUNK", "The switch log shows suspending the trunk stops every call; the gateway carries business lines", await leadReads(a.id));
     expect(blind.message).toMatch(/You disagree/);
     expect((await desk()).telcoPending.at(-1)!.blind?.action).toBe("SUSPEND_TRUNK");
     await expect(telcoSignoff(ravi, sid, true, "ok")).rejects.toThrow(/own words/);
-    await telcoSignoff(ravi, sid, true, "Two business lines share it but the spoofing is worse");
+    await expect(telcoSignoff(ravi, sid, true, "Two business lines share it but the spoofing is worse")).rejects.toThrow(/trunk alone/);
+    await telcoSignoff(ravi, sid, true, "The trunk alone is insufficient because the traffic can move to another line");
     const t = (await desk()).telcoByAlert.get(a.id)!;
     expect(t.second).toBe("Ravi Menon");
     expect(t.cutOff).toBeGreaterThan(0);
@@ -1243,8 +1246,8 @@ describe("Imran's one alert page: the checks run by themselves", () => {
     // While Ravi has it, the trace and the link reviews are frozen.
     await expect(reviewLink(imran, "GW-1", paid.key, "kept", "")).rejects.toThrow(/frozen/);
     await expect(saveTrace(imran, "GW-1", [...tr.pins, pin("tower", "nope")], [], "")).rejects.toThrow(/frozen/);
-    await telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The trunk is the narrowest cut and the parcel call checks out", await leadReads("GW-1"));
-    await telcoSignoff(ravi, x.sid, true, "I read the ruled out call myself and agree with it", await agreeOuts("GW-1"));
+    await telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The switch log shows the trunk is the narrowest cut and the parcel call checks out", await leadReads("GW-1"));
+    await telcoSignoff(ravi, x.sid, true, "I read the ruled out call myself and agree with it", await agreeOuts("GW-1"), await agreeReasons("GW-1"));
     const t = (await desk()).telcoByAlert.get("GW-1")!;
     expect(t.second).toBe("Ravi Menon");
     expect((await desk()).handoffs.at(-1)!.links.some((l) => l.who === paid.who)).toBe(false); // the ruled-out link is not sent
@@ -1502,10 +1505,13 @@ describe("Imran cycle 1: personal evidence, Ravi as the real lead, every paid li
     const cite = checkTrace("GW-1", tr.pins).pins.filter((x) => !x.against.includes("SUSPEND_TRUNK")).map((x) => x.key);
     await telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} });
     const x = (await desk()).telcoPending.at(-1)!;
-    await expect(telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The trunk is the narrowest cut and enough here", "switch")).rejects.toThrow(/Name the piece/);
+    await expect(telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The switch log shows the trunk is the narrowest cut and enough here", "switch")).rejects.toThrow(/Name the piece/);
     await openEvidence(ravi, "GW-1", "switch");
-    await telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The trunk is the narrowest cut and enough here", "switch");
+    await expect(telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The call records show the trunk is the narrowest cut", "switch")).rejects.toThrow(/Mention Switch log/);
+    await telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The switch log shows the trunk is the narrowest cut and enough here", "switch");
     expect((await desk()).telcoPending.at(-1)!.blind?.piece).toBe("switch");
+    expect(x.why.join(" ")).toContain("Records disagree");
+    expect((await signoffNeeds(await desk(), x, ravi.id)).conflicts).toContain(paid.key);
     await expect(telcoSignoff(ravi, x.sid, true, "I read the ruled out call myself and agree with it")).rejects.toThrow(/Open the paid links the analyst ruled out/);
     await reviewLink(ravi, "GW-1", paid.key, "opened", "");
     // Imran kept the rest in bulk within a minute, so the server names two of those links for Ravi to open too.
@@ -1513,7 +1519,10 @@ describe("Imran cycle 1: personal evidence, Ravi as the real lead, every paid li
     for (const k of (await signoffNeeds(await desk(), x, "ravi")).links) await reviewLink(ravi, "GW-1", k, "opened", "");
     await expect(telcoSignoff(ravi, x.sid, true, "I read the ruled out call myself and agree with it")).rejects.toThrow(/1 more piece/);
     await openEvidence(ravi, "GW-1", "calls");
-    await telcoSignoff(ravi, x.sid, true, "I read the ruled out call myself and agree with it", await agreeOuts("GW-1"));
+    await telcoSignoff(ravi, x.sid, true, "I read the ruled out call myself and agree with it", await agreeOuts("GW-1"), await agreeReasons("GW-1"));
+    const signed = (await desk()).telcoByAlert.get("GW-1")!.record!;
+    expect(signed.lead?.opened).toMatchObject([{ piece: "switch", before: true }, { piece: "calls", before: false }]);
+    expect(signed.linkReasons?.[paid.key]).toContain("parcel");
     expect((await desk()).telcoByAlert.get("GW-1")!.second).toBe("Ravi Menon");
   });
   it("after a send-back he answers in a line, and something must change before he asks again", async () => {
@@ -1528,10 +1537,15 @@ describe("Imran cycle 1: personal evidence, Ravi as the real lead, every paid li
     const go = (reply?: string) => telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {}, reply });
     await go();
     const x = (await desk()).telcoPending.at(-1)!;
-    await telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "Suspend the trunk but keep that payment in", await leadReads("GW-1"));
+    await telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The switch log supports suspending the trunk but keeping that payment in", await leadReads("GW-1"));
     await telcoSignoff(ravi, x.sid, false, "That payment came 4 minutes after a spoofed call: keep it");
     await expect(go()).rejects.toThrow(/Answer Ravi's note/);
     await expect(go("I agree with Ravi, the payment followed a spoofed call")).rejects.toThrow(/Nothing changed/);
+    // GW-1 only has paid callers. Replay an extra keep with no matching payment.
+    const { store } = await import("@/lib/server/store");
+    await (await store()).append([{ at: Date.now(), actor: "imran", type: "TRACE_LINK", caseId: "TELCO",
+      payload: { alert: "GW-1", link: "unpaid-contact", verdict: "kept" } }]);
+    await expect(go("I checked the unpaid link but left every payment alone")).rejects.toThrow(/Nothing changed/);
     await reviewLink(imran, "GW-1", paid.key, "kept", "");
     const r = await go("I agree with Ravi, the payment followed a spoofed call");
     expect(r.message).toMatch(/^Recorded/);
@@ -1633,6 +1647,7 @@ describe("Imran cycle 2: checked rule-out reasons, cut now when the records agre
     await expect(ruleoutVerdict(imran, rr.rid, "putback", "It belongs to the line, the call came first")).rejects.toThrow(/shift lead/);
     await expect(ruleoutVerdict(ravi, rr.rid, "putback", "It belongs to the line, the call came first")).rejects.toThrow(/Open the links/);
     await reviewLink(ravi, "GW-1", l!.key, "opened", "");
+    await expect(ruleoutVerdict(ravi, rr.rid, "agree", "The general note cannot replace the individual explanation")).rejects.toThrow(/why you agree/);
     const v = await ruleoutVerdict(ravi, rr.rid, "putback", "It belongs to the line, the call came first");
     expect(v.message).toMatch(/Put back/);
     const d2 = await desk();
@@ -1669,8 +1684,8 @@ describe("Imran cycle 2: checked rule-out reasons, cut now when the records agre
     const cite = checkTrace("GW-1", tr.pins).pins.filter((x) => !x.against.includes("SUSPEND_TRUNK")).map((x) => x.key);
     await telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} });
     const x = (await desk()).telcoPending.at(-1)!;
-    await telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The trunk is the narrowest cut that stops it", await leadReads("GW-1"));
-    await telcoSignoff(ravi, x.sid, true, "I opened the ruled out link and the bulk ones myself", await agreeOuts("GW-1"));
+    await telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The switch log shows the trunk is the narrowest cut that stops it", await leadReads("GW-1"));
+    await telcoSignoff(ravi, x.sid, true, "I opened the ruled out link and the bulk ones myself", await agreeOuts("GW-1"), await agreeReasons("GW-1"));
     const rec = (await desk()).telcoByAlert.get("GW-1")!.record!;
     expect(rec.lead!.by).toBe("ravi");
     expect(rec.lead!.same).toBe(true);
@@ -1707,12 +1722,16 @@ describe("Imran cycle 3: Ravi rules on every rule-out, refused tries stay, the l
     const d2 = await desk();
     const rec = d2.telcoByAlert.get("GW-1")!.record!;
     expect(rec.lead!.verdicts![paid.key]).toBe("putback");
+    expect(rec.lead!.opened!.every(o => o.before && !!o.at)).toBe(true);
+    expect(rec.reviews).toBe(reviewsHash(d2, "GW-1"));
+    expect(d2.telcoPending.at(-1)?.signedAt).toBe(d2.telcoByAlert.get("GW-1")!.at);
     expect(rec.refused).toEqual([{ link: paid.key, code: "SHORT" }]);
     expect(d2.handoffs.at(-1)!.links.some((l) => l.who === paid.who)).toBe(true);
   });
   it("approving a call different from his own tells compliance", async () => {
     const { paid, x } = await ruledAsk("BLOCK_ROUTE");
-    await telcoSignoff(ravi, x.sid, true, "The trunk alone is enough after reading his record", { [paid.key]: "agree" });
+    await expect(telcoSignoff(ravi, x.sid, true, "The trunk alone is enough after reading his record", { [paid.key]: "agree" })).rejects.toThrow(/why you agree/);
+    await telcoSignoff(ravi, x.sid, true, "The trunk alone is enough after reading his record", { [paid.key]: "agree" }, await agreeReasons("GW-1"));
     const { store } = await import("@/lib/server/store");
     expect((await (await store()).notes("meera")).some((n) => /although his own call/.test(n.text))).toBe(true);
   });
@@ -1776,6 +1795,9 @@ describe("Imran cycle 4: Ravi's put-back is on the trace and the record; nothing
     const rec = d.telcoByAlert.get("GW-1")!.record!;
     expect(rec.leadNote).toMatch(/belongs here/);
     expect(rec.lead!.verdicts![paid.key]).toBe("putback");
+    expect(rec.lead!.opened!.every(o => o.before && !!o.at)).toBe(true);
+    expect(rec.reviews).toBe(reviewsHash(d, "GW-1"));
+    expect(d.telcoPending.at(-1)?.signedAt).toBe(d.telcoByAlert.get("GW-1")!.at);
     expect(r.reason).toMatch(/called this person first/);
     // The analyst's own verdicts stay his: one rule-out, even though Ravi put it back.
     expect(rec.paidRuledOut).toBe(1);
@@ -1864,5 +1886,54 @@ describe("Imran cycle 6: the lead only reads and signs; nothing changes while a 
     expect(d.linkReviews.get("GW-1")!.get(other!.key)?.putBack).toBeFalsy();
     expect(d.linkReviews.get("GW-1")!.has("junk")).toBe(false);
     expect(reviewsHash(d, "GW-1")).not.toBe(h0);
+  });
+});
+
+describe("Imran cycle 7: separate duties and use a single record", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+
+  it.each([
+    ["report", () => draftSign(ravi, "GW-1", {})],
+    ["police packet", () => policePacket(ravi, "GW-1")],
+    ["directory check", () => leaOfficer(ravi, "LEA-2", "test")],
+    ["records release", () => leaDecide(ravi, "LEA-2", "REFUSE", [], "", "", "", "")],
+    ["return check", () => returnCheckRun(ravi, "RETURN-1")],
+    ["return decision", () => returnDecide(ravi, "RETURN-1", "", [], "", "")],
+  ] as const)("Ravi cannot submit an analyst %s", async (_, run) => {
+    await expect(run()).rejects.toThrow(/shift lead reads and signs/);
+    expect((await desk()).chain).toHaveLength(0);
+  });
+
+  it("the switch and the numbers shown use the same owner", async () => {
+    const { switchLog } = await import("@/lib/server/lookup");
+    const a = alertById("GW-1")!;
+    const shown = traceView(a).shown;
+    const rows = a.calls.flatMap(c => switchLog(c.sim).rows);
+    expect(shown.length).toBeGreaterThan(0);
+    for (const n of shown) expect(rows.find(r => r.presented === n.number)?.presentedBelongsTo).toBe(n.owner);
+  });
+
+  it("cash and evidence use the same last call end and payment gap", () => {
+    const a = alertById("GW-1")!;
+    const links = traceLinks(a);
+    const cash = traceView(a).cash;
+    expect(cash.length).toBeGreaterThan(0);
+    for (const c of cash) {
+      const l = links.find(x => x.who === c.who)!;
+      const last = a.calls.filter(x => x.to === l.phone && x.at <= c.paidAt).sort((x,y) => y.at - x.at)[0]!;
+      expect(c.at).toBe(last.at + last.seconds * 1000);
+      expect(c.mins).toBe(l.mins);
+      expect(c.mins).toBe(Math.max(0, Math.floor(c.paidAt / 60000) - Math.floor(c.at / 60000)));
+    }
+  });
+
+  it("uses a saved spoof pin for a switch claim without a duplicate unbacked claim", async () => {
+    const { runAlertChecks } = await import("@/lib/server/desk");
+    await runAlertChecks(imran, "GW-1");
+    const tr = (await desk()).traces.get("GW-1")!;
+    const spoof = checkTrace("GW-1", tr.pins).pins.find(p => p.kind === "spoof")!;
+    const lines = dotDraft("GW-1", { action: "SUSPEND_TRUNK", at: Date.now(), cited: [spoof.key] }, tr.pins);
+    expect(lines.filter(l => l.pin === spoof.key)).toHaveLength(1);
+    expect(lines.some(l => !l.pin && l.needs.includes("spoof"))).toBe(false);
   });
 });

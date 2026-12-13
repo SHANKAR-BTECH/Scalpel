@@ -9,10 +9,10 @@ import { checkTrace } from "@/lib/server/tracecheck";
 import { ActForm } from "@/components/ActForm";
 import { returnCheckAction, returnDecideAction } from "@/app/actions";
 import { when } from "@/lib/format";
-import { userById } from "@/lib/users";
+import { isLead, userById } from "@/lib/users";
 
 export default async function ReturnItemPage({ params }: { params: Promise<{ id: string }> }) {
-  await requireUser("telco");
+  const lead = isLead(await requireUser("telco"));
   const { id } = await params;
   const r = returnById(id);
   if (!r) notFound();
@@ -67,7 +67,7 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
                   </div>
                 )}
               </div>
-            ) : !done && <ActForm action={returnCheckAction} hidden={{ rid: r.id }} label={CHECK_LABEL[r.check]} variant="ghost" size="sm" testid="return-run" className="mt-3" />}
+            ) : !lead && !done && <ActForm action={returnCheckAction} hidden={{ rid: r.id }} label={CHECK_LABEL[r.check]} variant="ghost" size="sm" testid="return-run" className="mt-3" />}
           </section>
         </div>
 
@@ -81,7 +81,7 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
               {done.flags.map((f) => <p key={f} className="mt-2 chip chip-warn" data-testid="return-flag">{f}</p>)}
               <p className="mt-2 text-[12.5px] muted">{userById(done.by)?.name}, {when(done.at)}</p>
             </div>
-          ) : !checked ? (
+          ) : lead ? <p>Imran checks and decides this report.</p> : !checked ? (
             <p className="mt-2 text-[13.5px] muted">Run the check first. The choices open once the record is on the page.</p>
           ) : (
             <ActForm action={returnDecideAction} hidden={{ rid: r.id }} label="Record decision" variant="phone" testid="return-decide" className="mt-3 space-y-3">

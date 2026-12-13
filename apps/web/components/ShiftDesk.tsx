@@ -36,7 +36,7 @@ export function ShiftDesk(p: ShiftDeskProps) {
         <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 text-[13px]" data-testid="shift-stats">
           <div className="rounded-xl bg-[var(--phone-tint,#eef4ff)] px-3 py-2"><dt className="label">Alerts open</dt><dd className="text-[18px] font-semibold">{p.stats.open}</dd></div>
           <div className="rounded-xl bg-[var(--good-tint,#eaf7ef)] px-3 py-2"><dt className="label">Bank can still hold</dt><dd className="text-[18px] font-semibold">{inr(p.stats.atRisk)}</dd></div>
-          <div className="rounded-xl bg-white/70 px-3 py-2"><dt className="label">Replies due</dt><dd className="text-[18px] font-semibold">{p.stats.replies}</dd></div>
+          <div className="rounded-xl bg-white/70 px-3 py-2"><dt className="label">Awaiting bank replies</dt><dd className="text-[18px] font-semibold">{p.stats.replies}</dd></div>
           <div className="rounded-xl bg-white/70 px-3 py-2"><dt className="label">Decided this shift</dt><dd className="text-[18px] font-semibold">{p.stats.decided}</dd></div>
         </dl>
         <p className="label mt-4 flex items-center gap-1.5"><Reply size={12} aria-hidden />Coming back to you</p>

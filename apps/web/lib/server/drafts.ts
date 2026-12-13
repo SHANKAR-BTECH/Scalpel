@@ -39,7 +39,12 @@ export function dotDraft(alertId: string, dec: { action: TAction; at: number; ci
     lines.push({ id: "U1", text: "The SIMs were bought on reused ID documents at one shop.", pin: null, needs: ["doc", "group", "shop"] });
     lines.push({ id: "U2", text: "The handset was used only to call strangers, with almost no calls coming in.", pin: null, needs: ["stats"] });
   } else {
-    lines.push({ id: "U1", text: "The line was used to deceive people into sharing OTPs or paying money.", pin: null, needs: ["chakshu", "spoof", "forwarding"] });
+    const spoof = [...meanings.values()].find(m => m.kind === "spoof" && m.positive);
+    if (spoof) {
+      if (!dec.cited.includes(spoof.key)) lines.push({ id: "U1", text: spoof.says, pin: spoof.key, needs: [] });
+    } else {
+      lines.push({ id: "U1", text: "The line was used to deceive people into sharing OTPs or paying money.", pin: null, needs: ["chakshu", "forwarding"] });
+    }
   }
   lines.push({ id: "U3", text: "The point of sale should be inspected for KYC violations.", pin: null, needs: ["shop"] });
   return lines;

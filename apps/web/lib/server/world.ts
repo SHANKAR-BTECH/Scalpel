@@ -37,6 +37,12 @@ export interface WorldFile {
   protectedNumbers: { msisdn: string; owner: string }[]; rigs: WRig[]; soloSims: WSolo[]; calls: WCall[];
 }
 
+export function presentedOwner(number: string) {
+  const key = number.replace(/\D/g, "");
+  return W.spoofedOwners.find(o => o.msisdn.replace(/\D/g, "") === key)?.holder.name
+    ?? W.protectedNumbers.find(p => p.msisdn.replace(/\D/g, "") === key)?.owner;
+}
+
 export const W = raw as unknown as WorldFile;
 
 /**
@@ -242,7 +248,7 @@ export function model(): Model {
       priority: priority(catchable, complaints.length, minutesToCashOut), edges, rigs, calls,
       shownCallers: [...shown.entries()].map(([msisdn, n]) => ({
         msisdn, calls: n, spoofed: spoofed.has(msisdn), protected: isProtectedNumber(msisdn),
-        owner: W.spoofedOwners.find((o) => o.msisdn === msisdn)?.holder.name ?? W.protectedNumbers.find((p) => p.msisdn === msisdn)?.owner,
+        owner: presentedOwner(msisdn),
       })),
     });
   });

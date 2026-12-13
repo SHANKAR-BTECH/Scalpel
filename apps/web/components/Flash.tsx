@@ -9,7 +9,7 @@ export function Flash() {
   const [m, setM] = useState<{ ok: boolean; message: string; k: number } | null>(null);
   useEffect(() => {
     // The case page shows answers in place (under the button, and the plan's last-change line): no floating toast there.
-    const on = (e: Event) => { if (!location.pathname.startsWith("/case/")) setM({ ...(e as CustomEvent).detail, k: performance.now() }); };
+    const on = (e: Event) => { if (!location.pathname.startsWith("/case/") && !(e as CustomEvent).detail.inline) setM({ ...(e as CustomEvent).detail, k: performance.now() }); };
     window.addEventListener("scalpel-flash", on);
     return () => window.removeEventListener("scalpel-flash", on);
   }, []);

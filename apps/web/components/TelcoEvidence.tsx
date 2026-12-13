@@ -103,7 +103,7 @@ export function TelcoEvidence(p: TelcoEvidenceProps) {
       )}
 
       <div className="mt-4 rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3" data-testid="evidence-count">
-        <p className="label">Count it yourself</p>
+        <p className="label">{p.lead ? `${p.lead.analyst}'s count` : "Count it yourself"}</p>
         {p.lead ? <p className="mt-1 text-[13px]" data-testid="count-lead">{p.ev.count.q} <span className="muted">(from the {lower(countPiece)}).</span> {p.lead.result}</p> : p.count.ok ? (
           <p className="mt-1 text-[13.5px] text-[var(--good,#1a7f4b)]" data-testid="count-ok"><Check size={13} className="mr-1 inline" aria-hidden />{p.ev.count.q} You counted <b>{p.count.typed}</b>: it matches the records.{p.count.wrong ? <span className="muted"> ({p.count.wrong} wrong tr{p.count.wrong === 1 ? "y" : "ies"} before, kept in the record.)</span> : null}</p>
         ) : p.locked ? <p className="mt-1 text-[13px] muted">The alert is decided.</p> : p.count.locked ? (

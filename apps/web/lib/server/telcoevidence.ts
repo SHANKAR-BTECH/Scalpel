@@ -146,7 +146,7 @@ function build(a: Alert) {
       key: "victims", title: PIECE_TITLE.victims, source: "Bank complaints matched to Telco-A call times",
       summary: `${links.length} people called; the bank's complaints show a payment after the call for some of them.`,
       cols: ["Person called", "Calls", "Call ended", "Payment", "Minutes after", "Bank case"],
-      rows: links.map((l) => [l.who, String(l.calls), l.firstAt ? when(l.firstAt + l.seconds * 1000) : "–", l.paid ? inr(l.paid) : "no payment", l.mins !== null ? String(l.mins) : "–", l.caseId ?? "–"]),
+      rows: links.map((l) => [l.who, String(l.calls), l.callEnd ? when(l.callEnd) : "–", l.paid ? inr(l.paid) : "no payment", l.mins !== null ? String(l.mins) : "–", l.caseId ?? "–"]),
       flags: [],
     });
   } else {

@@ -14,11 +14,11 @@ import { CountUp } from "./CountUp";
 import type { TraceView } from "@/lib/server/telco";
 
 export interface TraceRow {
-  key: string; who: string; phone: string; sims: string[]; calls: number; firstAt: number | null; seconds: number; shown: string[];
+  key: string; who: string; phone: string; sims: string[]; calls: number; firstAt: number | null; callEnd?: number; seconds: number; shown: string[];
   paid: number | null; paidAt: number | null; mins: number | null; caseId: string | null; stillHere: number | null; opened: boolean;
   review: { verdict: "kept" | "ruled-out"; reason: string; by: string; at: string; code?: string | null;
     /** For an "Other" rule-out of a paid link: what the records say for each reason they can test. */
-    facts?: string[]; refused?: string[]; putBack?: boolean; was?: string | null } | null;
+    recordsDisagree?: boolean; facts?: string[]; refused?: string[]; putBack?: boolean; was?: string | null } | null;
   /** This payment is counted on another alert (that line called last before it). */
   alsoOn: string | null;
 }
@@ -96,7 +96,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
             <li key={l.key} className={`py-2.5 ${l.alsoOn ? "opacity-60" : ""}`} data-testid="trace-link" data-link={l.key} data-out={out ? "yes" : "no"} data-paid={l.paid ? "yes" : "no"}>
               <div className="grid items-start gap-x-4 gap-y-1 text-[13px] md:grid-cols-[minmax(140px,0.9fr)_minmax(170px,1.1fr)_minmax(150px,1fr)_minmax(160px,1fr)_190px]">
                 <span className={`mono text-[12px] ${out ? "line-through muted" : ""}`}>{l.sims.length ? l.sims.slice(0, 2).join(", ") : "–"}{l.sims.length > 2 ? ` +${l.sims.length - 2}` : ""}</span>
-                <span className={out ? "line-through muted" : ""}><b>{l.who}</b>{l.calls > 0 && <span className="block text-[12px] muted">{l.calls} call{l.calls === 1 ? "" : "s"}, {mmss(l.seconds)}{l.firstAt ? ` · first ${when(l.firstAt)}` : ""}</span>}{!l.calls && <span className="block text-[12px] muted">{l.phone}</span>}</span>
+                <span className={out ? "line-through muted" : ""}><b>{l.who}</b>{l.calls > 0 && <span className="block text-[12px] muted">{l.calls} call{l.calls === 1 ? "" : "s"}, {mmss(l.seconds)} total{l.callEnd ? ` · Call ended ${when(l.callEnd)}` : ""}{l.firstAt ? ` · first ${when(l.firstAt)}` : ""}</span>}{!l.calls && <span className="block text-[12px] muted">{l.phone}</span>}</span>
                 <span className={out || l.alsoOn ? "muted" : ""}><span className={out ? "line-through" : ""}>{l.paid ? <><b>{inr(l.paid)}</b> paid<span className="block text-[12px] muted">{l.mins === 0 ? "while the call was on" : `${l.mins} min after the call`}</span></> : <span className="muted">no payment</span>}</span>{l.alsoOn && <span className="chip chip-grey mt-0.5" data-testid="link-also-on" title="Another line called this person last before the payment, so the payment is counted there.">counted on {l.alsoOn}</span>}</span>
                 <span className={out ? "line-through muted" : ""}>{l.caseId ? <><span className="mono">{l.caseId}</span>{l.stillHere !== null && <span className="block text-[12px]">{l.stillHere > 0 ? <>bank still holds <b>{inr(l.stillHere)}</b></> : <span className="text-[var(--bad)]">all gone</span>}</span>}</> : <span className="muted">no bank case</span>}</span>
                 <span className="flex flex-wrap items-center gap-1.5 md:justify-end">
@@ -109,7 +109,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
               </div>
               {l.review?.putBack && <p className="mt-1 text-[12.5px]" data-testid="link-putback">{l.review.was ? <>{l.review.was} </> : null}{l.review.by.charAt(0).toUpperCase() + l.review.by.slice(1)} put it back, {l.review.at}: &ldquo;{l.review.reason.replace(/^Put back by the shift lead: /, "")}&rdquo;</p>}
               {(out || l.review?.putBack) && (l.review!.refused?.length ?? 0) > 0 && <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-testid="link-refused">Tried first, refused by the records: {l.review!.refused!.join("; ")}.</p>}
-              {out && (l.review!.facts?.length ?? 0) > 0 && <ul className="mt-1 list-disc pl-5 text-[12px] muted" data-testid="link-facts"><li className="list-none -ml-5 font-medium">What the records say:</li>{l.review!.facts!.map((f) => <li key={f}>{f}</li>)}</ul>}
+              {out && (l.review!.facts?.length ?? 0) > 0 && <ul className="mt-1 list-disc pl-5 text-[12px] muted" data-testid="link-facts"><li className="list-none -ml-5 font-medium">{l.review!.recordsDisagree ? "Records disagree. " : ""}What the records say:</li>{l.review!.facts!.map((f) => <li key={f}>{f}</li>)}</ul>}
               {out && <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-testid="link-ruled">Ruled out by {l.review!.by}, {l.review!.at}{l.review!.code && p.codes?.[l.review!.code] ? <> · <b>{(p.codes[l.review!.code] ?? "").replace(/ \(.*\)$/, "")}</b></> : null}: &ldquo;{l.review!.reason}&rdquo;</p>}
               {ruling === l.key && (
                 <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "ruled-out" }} label="Rule it out" variant="danger" size="sm" testid="link-rule-confirm" className="mt-2 flex flex-wrap items-start gap-2" onDone={() => setRuling(null)}
@@ -125,7 +125,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
                 <details className="mt-1 text-[12.5px]" open={ev.has(l.key)} onToggle={(e) => { const on = (e.target as HTMLDetailsElement).open; if (on !== ev.has(l.key)) openLink(l, on); }} data-testid="link-evidence" data-read={read(l) ? "yes" : "no"}>
                   <summary className="cursor-pointer"><span className={read(l) ? "muted" : "font-medium text-[var(--warn)]"}>{read(l) ? "Evidence (read)" : p.lead ? "Evidence: open to check it" : "Evidence: open before you keep it"}</span></summary>
                   <p className="mt-1" data-testid="link-evidence-line">
-                    {l.phone} · {l.calls} call{l.calls === 1 ? "" : "s"} from {l.sims.slice(0, 2).join(", ")}{l.sims.length > 2 ? ` +${l.sims.length - 2}` : ""}, {mmss(l.seconds)}
+                    {l.phone} · {l.calls} call{l.calls === 1 ? "" : "s"} from {l.sims.slice(0, 2).join(", ")}{l.sims.length > 2 ? ` +${l.sims.length - 2}` : ""}, {mmss(l.seconds)} total{l.callEnd ? ` · Call ended ${when(l.callEnd)}` : ""}
                     {" · "}{l.shown.length ? <>showed <b>{l.shown.join(", ")}</b> (someone else&apos;s number)</> : "showed the line's own number"}
                     {l.paid && l.paidAt ? <> · paid <b>{inr(l.paid)}</b> {when(l.paidAt)}, {l.mins === 0 ? "while the call was on" : `${l.mins} min after`}</> : " · no payment"}
                   </p>
