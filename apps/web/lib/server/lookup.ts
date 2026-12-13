@@ -5,7 +5,7 @@
  * Call records show numbers only: Telco-A's switch does not know who a Telco-B customer is, or whether they lost money.
  */
 import { I, T, norm, same, deviceModel, type TCall, type Bulk } from "./telcodata";
-import { W } from "./world";
+import { W, presentedOwner } from "./world";
 
 const DAY = 86_400_000;
 const IST = 19_800_000; // +05:30
@@ -143,10 +143,10 @@ export interface SwitchRow { call: string; at: number; originSim: string; presen
 export function switchLog(q: string): { found: boolean; note: string; rows: SwitchRow[] } {
   const rows = (I().switchBySim.get(norm(q)) ?? []).map((s) => {
     const sub = I().sub.get(norm(s.presented));
-    const prot = W.protectedNumbers.find((p) => same(p.msisdn, s.presented));
+    const owner = presentedOwner(s.presented);
     return {
       call: s.call, at: s.at, originSim: s.originSim, presented: s.presented, entry: s.entry, matches: same(s.presented, s.originSim),
-      presentedBelongsTo: same(s.presented, s.originSim) ? "this SIM" : prot ? `${prot.owner}` : sub ? `Telco-A subscriber ${sub.kycName}` : "another operator's subscriber",
+      presentedBelongsTo: same(s.presented, s.originSim) ? "this SIM" : owner ?? (sub ? `Telco-A subscriber ${sub.kycName}` : "another operator's subscriber"),
     };
   });
   if (!rows.length) return { found: false, note: "No switch-log entries for calls from this number in the window kept (30 days).", rows: [] };

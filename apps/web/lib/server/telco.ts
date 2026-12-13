@@ -13,7 +13,7 @@
  * What leaves Telco-A: a report to DoT, which sets the Financial Fraud Risk Indicator that banks receive.
  * Call records never go to the bank; they go to police only, on a police request.
  */
-import { W, model, GATEWAY, type WCall } from "./world";
+import { W, model, GATEWAY, presentedOwner, type WCall } from "./world";
 import { callRecords } from "./lookup";
 import { T, norm } from "./telcodata";
 
@@ -421,15 +421,13 @@ export function traceView(a: Alert): TraceView {
     const shownMap = new Map<string, Shown>();
     for (const c of a.calls) {
       if (c.shownKind === "own") continue;
-      const owner = W.spoofedOwners.find((o) => o.msisdn === c.shown)?.holder.name ?? W.protectedNumbers.find((p) => p.msisdn === c.shown)?.owner ?? "a genuine subscriber";
+      const owner = presentedOwner(c.shown) ?? "a genuine subscriber";
       const x = shownMap.get(c.shown) ?? { number: c.shown, kind: c.shownKind, owner, calls: 0 };
       x.calls++; shownMap.set(c.shown, x);
     }
     const shown = [...shownMap.values()].sort((x, y) => y.calls - x.calls).slice(0, 6);
-    const paidCalls = a.calls.filter((c) => c.paidAt !== null && c.paid !== null);
-    const cash = paidCalls.map((c) => ({ at: c.at, who: c.toName ?? c.to, paidAt: c.paidAt!, amount: c.paid!, mins: Math.max(0, Math.round((c.paidAt! - c.at - c.seconds * 1000) / 60_000)), caseId: c.caseId }))
-      .sort((x, y) => y.amount - x.amount);
-    const uniqueCash = cash.filter((c, i) => cash.findIndex((d) => d.who === c.who) === i);
+    const uniqueCash = traceLinks(a).flatMap(l => l.paidAt && l.paid && l.callEnd && l.mins !== null
+      ? [{ at: l.callEnd, who: l.who, paidAt: l.paidAt, amount: l.paid, mins: l.mins, caseId: l.caseId }] : []);
     const paid = persons.reduce((s, p) => s + p.paid, 0);
     const med = median(uniqueCash.map((c) => c.mins));
     const spoofN = shownMap.size;
@@ -544,7 +542,7 @@ export function traceView(a: Alert): TraceView {
 
 /** One person this alert's line called: which SIMs called them, what they paid after, and on which bank case. */
 export interface TraceLinkBase {
-  key: string; who: string; phone: string; sims: string[]; calls: number; firstAt: number | null; seconds: number;
+  key: string; who: string; phone: string; sims: string[]; calls: number; firstAt: number | null; callEnd?: number; seconds: number;
   shown: string[]; paid: number | null; paidAt: number | null; mins: number | null; caseId: string | null; victim: string | null;
 }
 export function traceLinks(a: Alert): TraceLinkBase[] {
@@ -553,11 +551,12 @@ export function traceLinks(a: Alert): TraceLinkBase[] {
     for (const c of a.calls) by.set(c.to, [...(by.get(c.to) ?? []), c]);
     return [...by.entries()].map(([to, cs]): TraceLinkBase => {
       const p = cs.find((c) => c.paid !== null && c.paidAt !== null);
-      const before = p ? cs.filter((c) => c.at <= p.paidAt!).at(-1) ?? cs[0]! : null;
+      const before = cs.filter(c => !p || c.at <= p.paidAt!).sort((x, y) => y.at - x.at)[0];
+      const callEnd = before ? before.at + before.seconds * 1000 : undefined;
       return {
         key: `p:${to}`, who: cs[0]!.toName ?? to, phone: to, sims: [...new Set(cs.map((c) => c.sim))], calls: cs.length, firstAt: cs[0]!.at,
         seconds: cs.reduce((t, c) => t + c.seconds, 0), shown: [...new Set(cs.filter((c) => c.shownKind !== "own").map((c) => c.shown))],
-        paid: p?.paid ?? null, paidAt: p?.paidAt ?? null, mins: p && before ? Math.max(0, Math.round((p.paidAt! - before.at - before.seconds * 1000) / 60_000)) : null,
+        paid: p?.paid ?? null, paidAt: p?.paidAt ?? null, callEnd, mins: p && callEnd ? Math.max(0, Math.floor(p.paidAt! / 60_000) - Math.floor(callEnd / 60_000)) : null,
         caseId: cs.find((c) => c.caseId)?.caseId ?? null, victim: cs.find((c) => c.victim)?.victim ?? null,
       };
     }).sort((x, y) => (y.paid ?? 0) - (x.paid ?? 0) || (x.firstAt ?? 0) - (y.firstAt ?? 0));
