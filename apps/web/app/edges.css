@@ -1,43 +1,86 @@
-/* Solid offset layers form a continuous edge above a diffuse cast shadow. */
+/*
+ * Box edges (Shankar, 13 Dec, second pass). Inside the role pages a box is a firm outline with the smallest possible
+ * edge shadow: enough to tell one box from the next, nothing that looks like a 3D slab. Boxes inside boxes and grey
+ * panels get the outline only, so a page never reads as boxes on boxes. The homepage (.landing) keeps the full,
+ * deep edge and the lean toward the pointer. Loaded after sharp.css; corners stay square, the page stays white.
+ */
 :root {
-  --edge: #15171c8c;
-  --edge-soft: #15171c26;
+  --edge: #15171c6b;
+  --edge-soft: #15171c24;
+  --line: #e3e3e3; --line-strong: #c6c6c6;
+  /* Inside the product: one thin, flat step. */
+  --box-shadow: 2px 2px 0 #15171c17;
+  --box-shadow-hover: 3px 3px 0 #15171c26;
+  /* The homepage only: the stacked edge and cast shadow. */
   --thin-edge: 1px 1px #b3b6bc, 2px 2px #969ba3, 3px 3px #818690;
   --deep-edge: var(--thin-edge), 4px 4px #818690, 5px 5px #797f89, 6px 6px #656b75;
-  --compact-shadow: var(--thin-edge), 4px 6px 8px -4px #15171c40;
   --surface-shadow: var(--deep-edge), 8px 11px 14px -6px #15171c45;
   --raised-shadow: var(--deep-edge), 7px 7px #656b75, 8px 8px #5c626d, 11px 16px 20px -8px #15171c50;
-  --line: #e3e3e3; --line-strong: #c6c6c6;
 }
 
 .card, .sheet, .queue-item, .glass:not(.glass-round), .steps > .step, .focus-shade aside, .planet-note {
   border: 1px solid var(--edge);
-  box-shadow: var(--surface-shadow);
+  box-shadow: var(--box-shadow);
 }
-.bank-summary.card, .network-space { box-shadow: var(--surface-shadow); }
+.network-space { box-shadow: none; }
 .sheet, .queue-item, .glass:not(.glass-round, .fixed, .absolute) { position: relative; }
 .glass-round { border: 1px solid var(--edge); box-shadow: none; }
-.queue-item { box-shadow: var(--compact-shadow); }
-.queue-item-on { border-color: var(--ink); box-shadow: inset 4px 0 0 var(--hi), var(--compact-shadow); }
-.card .card, .card .sheet { box-shadow: var(--compact-shadow); }
-.board { overflow: clip; overflow-clip-margin: 16px; }
+.queue-item-on { border-color: var(--ink); box-shadow: inset 4px 0 0 var(--hi), var(--box-shadow); }
+/* A box inside a box: outline only, a lighter one. */
+.card :is(.card, .sheet, .queue-item), .sheet :is(.card, .sheet) { border-color: var(--edge-soft); box-shadow: none; }
+.board { overflow: clip; overflow-clip-margin: 6px; }
 
-.card { transition: transform .35s var(--ease), box-shadow .35s var(--ease); }
-.lift:hover { border-color: var(--ink); box-shadow: var(--surface-shadow); }
-.card.tilting:not(:has(button,input,textarea,select)), .lift.tilting:not(:has(button,input,textarea,select)) { box-shadow: var(--raised-shadow); }
-.bank-summary.card.tilting:not(:has(button,input,textarea,select)) {
+.card { transition: border-color .2s, box-shadow .2s; }
+.card.tilting::after { display: none; }
+.lift:hover { border-color: var(--ink); box-shadow: var(--box-shadow-hover); }
+@media (prefers-reduced-motion: no-preference) and (min-width: 768px) {
+  [data-testid=case-row].card:hover { box-shadow: var(--box-shadow-hover); border-color: var(--ink); }
+  .queue-item:hover:not(:has(button,input,form,a,select,textarea)) { box-shadow: var(--box-shadow-hover); border-color: var(--ink); }
+  .queue-item-on:hover:not(:has(button,input,form,a,select,textarea)) { box-shadow: inset 4px 0 0 var(--hi), var(--box-shadow-hover); }
+}
+
+/* Grey panels: a hairline, no shadow. */
+.panel { box-shadow: inset 0 0 0 1px var(--edge-soft); }
+[role=tab].btn[aria-selected=true]:not(:active) { box-shadow: none; }
+
+/* The homepage keeps the full 3D edge, the lean and the deeper lift. */
+.landing :is(.card, .sheet, .queue-item, .glass:not(.glass-round), .steps > .step, .planet-note) { border-color: #15171c8c; box-shadow: var(--surface-shadow); }
+.landing .card :is(.card, .sheet) { box-shadow: var(--thin-edge), 4px 6px 8px -4px #15171c40; }
+.landing .bank-summary.card, .landing .network-space { box-shadow: var(--surface-shadow); }
+.landing .card { transition: transform .35s var(--ease), box-shadow .35s var(--ease); }
+.landing .card.tilting::after { display: block; }
+.landing :is(.card, .lift).tilting:not(:has(button,input,textarea,select)) { box-shadow: var(--raised-shadow); }
+.landing .bank-summary.card.tilting:not(:has(button,input,textarea,select)) {
   box-shadow: var(--deep-edge), var(--sx, 0px) var(--sy, 26px) 46px -24px rgba(13,13,13,.32);
 }
-@media (prefers-reduced-motion: no-preference) and (min-width: 768px) {
-  [data-testid=case-row].card:hover { box-shadow: var(--raised-shadow); border-color: var(--ink); }
-  [data-testid=case-row].card { transition: transform .3s var(--ease), translate .28s var(--spring), box-shadow .3s, background .2s; }
-  .queue-item:hover:not(:has(button,input,form,a,select,textarea)) { box-shadow: var(--raised-shadow); border-color: var(--ink); }
-  .queue-item-on:hover:not(:has(button,input,form,a,select,textarea)) { box-shadow: inset 4px 0 0 var(--hi), var(--raised-shadow); }
-}
 
-.panel { box-shadow: inset 0 0 0 1px var(--edge-soft), var(--compact-shadow); }
-[role=tab].btn[aria-selected=true]:not(:active) { box-shadow: var(--compact-shadow); }
-@media (max-width: 640px) {
-  :root { --surface-shadow: var(--compact-shadow); }
+/*
+ * Folds: a section that opens (tickets, checks, "phones, payment lookup and activity"). Always a labelled row with a
+ * clear SHOW / HIDE button on the right, so nobody misses what is inside. Several folds in a row share one outline.
+ */
+details.fold { border: 1px solid var(--edge); background: #fff; padding: 0 16px; }
+details.fold[open] { padding-bottom: 14px; }
+details.fold > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 10px 0; cursor: pointer; font-size: 14px; font-weight: 600; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary .fold-hint { font-weight: 400; font-size: 13px; color: var(--muted); }
+details.fold > summary::after {
+  content: "Show"; margin-left: auto; flex: none; padding: 3px 10px; border: 1px solid var(--line-strong);
+  font: 500 11px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink); background: #fff;
 }
-@media print { .card, .sheet, .queue-item, .glass, .steps > .step, .panel, .focus-shade aside, .planet-note, .network-space, [role=tab].btn[aria-selected=true] { box-shadow: none !important; } }
+details.fold[open] > summary::after { content: "Hide"; }
+details.fold > summary:hover::after { border-color: var(--ink); }
+.fold-group { border: 1px solid var(--edge); box-shadow: var(--box-shadow); background: #fff; }
+.fold-group > details.fold { border: 0; }
+:is(.card, .sheet) details.fold { border-color: var(--edge-soft); }
+details.fold :is(.card, .sheet, .panel) { border: 1px solid var(--edge-soft); box-shadow: none; }
+.fold-group > details.fold + details.fold { border-top: 1px solid var(--line); }
+
+/* Look-up tabs on the workbenches (Payment / Statement / KYC card): plain text tabs on a line, the open one in ink
+ * with the yellow bar under it, the same as the top menu. No boxed or black buttons. */
+.tool-tabs { display: flex; flex-wrap: wrap; gap: 2px 22px; border-bottom: 1px solid var(--line); }
+.tool-tab { position: relative; isolation: isolate; padding: 6px 0 9px; font: 500 12px var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); background: none; border: 0; cursor: pointer; transition: color .18s; }
+.tool-tab:hover, .tool-tab-on { color: var(--ink); }
+.tool-tab-bar { box-shadow: inset 0 -3px var(--hi); }
+.tool-tab .tab-marker { inset: auto 0 -1px 0; height: 3px; z-index: 0; background: var(--hi); }
+
+@media print { .card, .sheet, .queue-item, .glass, .steps > .step, .panel, .focus-shade aside, .planet-note, .network-space, .fold-group, [role=tab].btn[aria-selected=true] { box-shadow: none !important; } }

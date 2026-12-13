@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CallerCheck } from "@/components/CallerCheck";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, Phone } from "lucide-react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/server/auth";
 import { desk, phoneTarget } from "@/lib/server/desk";
@@ -126,10 +126,15 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
         return <div className="mt-5"><BankHandoff now={d.now} canAnswer={u.role === "officer"} items={hs.map((h) => ({ hid: h.hid, caseId: c.id, alert: h.alert, action: ACTION_LABEL[h.action], at: h.at, due: h.due,
           links: h.links.filter((l) => l.caseId === c.id), reply: h.replies[c.id] ? { reply: h.replies[c.id]!.reply, by: userById(h.replies[c.id]!.by)?.name ?? h.replies[c.id]!.by, at: h.replies[c.id]!.at } : null }))} /></div>;
       })()}
-      <div className="mt-5"><EvidenceStep caseId={c.id} packet={evidencePacket(c.id)} canDecide={u.role === "officer"} open={false}
-        asks={(d.policeAsks.get(c.id) ?? []).map((x) => ({ what: x.what, to: x.to, by: userById(x.by)?.name ?? x.by, ago: ago(x.at, d.now) }))} /></div>
-      <div className="mt-5"><IntakeStep caseId={c.id} summary={summary} checks={checks} canDecide={u.role === "officer"} payments={c.complaints.length} total={paid}
-        saved={intake ? { by: userById(intake.by)?.name ?? intake.by, answers: intake.answers, leftOut } : trail ? { by: "nobody (the trail was started before the check)", answers: {}, leftOut: 0 } : null} /></div>
+      {(() => {
+        // The tickets and the finished check are two folds in one outline; an unfinished check is its own step below.
+        const evidence = <EvidenceStep caseId={c.id} packet={evidencePacket(c.id)} canDecide={u.role === "officer"} open={false}
+          asks={(d.policeAsks.get(c.id) ?? []).map((x) => ({ what: x.what, to: x.to, by: userById(x.by)?.name ?? x.by, ago: ago(x.at, d.now) }))} />;
+        const saved = intake ? { by: userById(intake.by)?.name ?? intake.by, answers: intake.answers, leftOut } : trail ? { by: "nobody (the trail was started before the check)", answers: {}, leftOut: 0 } : null;
+        const check = <IntakeStep caseId={c.id} summary={summary} checks={checks} canDecide={u.role === "officer"} payments={c.complaints.length} total={paid} saved={saved} />;
+        return saved ? <div className="fold-group mt-5">{evidence}{check}</div>
+          : <><div className="fold-group mt-5">{evidence}</div><div className="mt-5">{check}</div></>;
+      })()}
 
       {trail ? <div className="mt-5" id="step-trace"><CaseWork caseId={c.id} graph={graph} trail={{ version: trail.version, source: trail.source, by: trail.by }} rows={rows} done={done} canDecide={u.role === "officer"} phone={phoneHelp} stats={stats} cuts={cuts} names={names} now={d.now} /></div>
         : intake && (
@@ -148,8 +153,8 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
           </div>
         </section>
       )}
-      <details className="mt-5" data-testid="more">
-        <summary className="panel cursor-pointer p-3 text-[13.5px] font-semibold">Phones, payment lookup and activity</summary>
+      <details className="fold mt-5" data-testid="more">
+        <summary><Phone size={16} aria-hidden />Phones, payment lookup and activity <span className="fold-hint">· calls Telco-A traced, look up a payment reference, the case&apos;s activity log</span></summary>
       {u.role === "officer" && <div className="panel mt-3 p-3" data-testid="lookup"><LookupRef caseId={c.id} /></div>}
 
       <section className="mt-3">

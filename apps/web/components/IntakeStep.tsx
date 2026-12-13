@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ActForm } from "./ActForm";
 import { saveAndTraceAction } from "@/app/actions";
-import { AlertTriangle, CheckCircle2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ListChecks } from "lucide-react";
 import { inr } from "@/lib/format";
 
 export interface IntakeCheckView {
@@ -47,9 +47,9 @@ export function IntakeStep({ caseId, summary, checks, saved, canDecide, payments
 
   if (saved) {
     return (
-      <details className="panel px-4 py-3" id="step-check" data-testid="intake-done">
-        <summary className="cursor-pointer text-[14px] font-semibold">Checks done: {checks.length} checked, {ex.length} settled by {saved.by}{saved.leftOut ? `, ${saved.leftOut} payment${saved.leftOut === 1 ? "" : "s"} left out` : ""}</summary>
-        <ul className="mt-2 space-y-1 text-[13.5px]">
+      <details className="fold" id="step-check" data-testid="intake-done">
+        <summary><ListChecks size={16} aria-hidden />Checks done: {checks.length} checked, {ex.length} settled by {saved.by}{saved.leftOut ? `, ${saved.leftOut} payment${saved.leftOut === 1 ? "" : "s"} left out` : ""}</summary>
+        <ul className="space-y-1 text-[13.5px]">
           {ex.map((k) => <li key={k.id}><b>{k.title}:</b> {LABEL[(saved.answers[k.id]?.choice ?? "bank") as keyof typeof LABEL]}. <span className="muted">{saved.answers[k.id]?.note}</span></li>)}
         </ul>
       </details>

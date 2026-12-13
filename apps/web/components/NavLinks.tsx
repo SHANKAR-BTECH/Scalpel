@@ -8,7 +8,10 @@ import { motion } from "framer-motion";
 export function NavLinks({ links }: { links: { href: string; label: string; badge: number }[] }) {
   const still = useStill();
   const path = usePathname();
-  const isOn = (href: string) => path === href || path.startsWith(href + "/") || (href === "/inbox" && path.startsWith("/case/"));
+  const match = (href: string) => path === href || path.startsWith(href + "/") || (href === "/inbox" && path.startsWith("/case/"));
+  // Only the closest link is marked: /telco/work marks Workbench, not Alerts too.
+  const best = links.filter((l) => match(l.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  const isOn = (href: string) => href === best;
   return (
     <nav className="tabbar no-scrollbar order-last w-full overflow-x-auto sm:order-none sm:w-auto sm:overflow-visible" aria-label="Main">
       {links.map((l) => {

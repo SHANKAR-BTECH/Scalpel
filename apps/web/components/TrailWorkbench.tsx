@@ -4,7 +4,7 @@ import { ToolTabs } from "./ToolTabs";
  * Priya's money trail workbench. No one-click answer: she starts from a victim's payment (its UTR), reads the
  * receiving account's statement, and pins the payments that carry the victims' money on. A payment to another of
  * our accounts adds that account to her trail; she opens its statement and repeats. Cash-outs are pinned as gone.
- * The statement never marks victims' money: she works it out with the pro-rata share calculator. "Check my trail"
+ * The statement never marks victims' money: she works it out with the pro-rata share helper on any payment out. "Check my trail"
  * asks the server, which reads only her pins and holds. Saving writes the trail to the tamper-evident record; she
  * can then decide any account her saved trail reaches.
  */
@@ -213,7 +213,7 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
                             <td className="money text-right">{inr(r.balance)}</td>
                             <td className="whitespace-nowrap text-right">
                               {r.dir === "in" && <button type="button" className="link text-[12px]" onClick={() => tickAfter(r.id)} title="Select every payment out after this credit" data-testid="tick-after">Select outs after</button>}
-                              {r.dir === "out" && <button type="button" className="text-[var(--muted)] hover:text-[var(--fg)]" aria-label={`Share of ${r.id}`} onClick={() => setCalcRow(r.id)} data-testid="calc-row"><Calculator size={14} /></button>}
+                              {r.dir === "out" && <button type="button" className="text-[var(--muted)] hover:text-[var(--fg)]" aria-label={`Share of ${r.id}`} title="Work out the victims' share of this payment" onClick={() => setCalcRow(r.id)} data-testid="calc-row"><Calculator size={14} /></button>}
                             </td>
                           </tr>
                         );
@@ -221,6 +221,20 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
                     </tbody>
                   </table>
                 </div>
+                {calc && (
+                  <div className="mt-3 border-l-2 border-[#0d0d0d] pl-3 text-[13.5px]" data-testid="calculator">
+                    <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
+                      <p className="min-w-0 flex-1"><span className="label">Share of payment <span className="mono">{calc.id}</span></span><span className="block"><span className="money">{inr(calc.amount)}</span> out of a balance of <span className="money">{inr(before)}</span>. Same pro-rata rule as Scalpel&apos;s rules engine.</span></p>
+                      <label className="w-[230px]"><span className="label">Victims&apos; money before it (₹)</span><input className="input mt-1 mono" inputMode="decimal" value={calcIn} onChange={(e) => setCalcIn(e.target.value)} placeholder="Your working, e.g. 328590" data-testid="calc-in" /></label>
+                      <button type="button" className="link text-[13px]" onClick={() => setCalcRow(null)}>Close</button>
+                    </div>
+                    {shareOf !== null && (
+                      <p className="mt-2" data-testid="calc-out">
+                        {inr(calc.amount)} × {inr(calcMoney!)} ÷ {inr(before)} = <b className="money">{inr(shareOf)}</b> of victims&apos; money left with this payment. Left in the account after it: <span className="money">{inr(Math.max(0, calcMoney! - shareOf))}</span>.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
 
@@ -245,23 +259,25 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
           </div>
         </section>
 
-        <section className="card p-4" data-testid="calculator">
-          <h2 className="flex items-center gap-2"><Calculator size={17} aria-hidden /> Share calculator</h2>
-          <p className="mt-1 text-[13.5px] muted">Rule: pro-rata, the same rule as Scalpel&apos;s rules engine. Each payment out carries victims&apos; money in proportion to the balance just before it. Pick a payment with the calculator icon on a statement row.</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr] sm:items-end">
-            <label><span className="label">Victims&apos; money in the account before this payment (₹)</span><input className="input mt-1 mono" inputMode="decimal" value={calcIn} onChange={(e) => setCalcIn(e.target.value)} placeholder="Your working, e.g. 328590" data-testid="calc-in" /></label>
-            <div className="text-[13.5px]">{calc ? <>Payment <span className="mono">{calc.id}</span>: <span className="money">{inr(calc.amount)}</span> out of a balance of <span className="money">{inr(before)}</span></> : <span className="muted">No payment picked.</span>}</div>
-          </div>
-          {calc && shareOf !== null && (
-            <p className="mt-3 rounded-xl bg-[var(--phone-tint,rgba(0,0,0,0.04))] p-3 text-[14px]" data-testid="calc-out">
-              {inr(calc.amount)} × {inr(calcMoney!)} ÷ {inr(before)} = <b className="money">{inr(shareOf)}</b> of victims&apos; money left with this payment. Left in the account after it: <span className="money">{inr(Math.max(0, calcMoney! - shareOf))}</span>.
-            </p>
+        <section className="card p-4" data-testid="holds-panel">
+          <h2>Your hold amounts</h2>
+          <p className="mt-1 text-[13px] muted">For each account on your trail, the amount you would hold (₹). Leave empty if you would not hold. Click a name to open its statement.</p>
+          {Object.keys(accts).length === 0 ? <p className="mt-3 text-[13.5px] muted">No accounts on your trail yet.</p> : (
+            <ul className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+              {Object.entries(accts).map(([id, name]) => (
+                <li key={id} className="flex items-center gap-2 text-[13.5px]">
+                  <button type="button" className="link min-w-0 flex-1 truncate text-left" onClick={() => fill("stmt", id)}>{name} <span className="mono muted">{id}</span></button>
+                  <input className="input mono !w-32 shrink-0" inputMode="decimal" aria-label={`Hold on ${name}`} value={holds[id] ?? ""} onChange={(e) => { setHolds((h) => ({ ...h, [id]: e.target.value })); setCheck(null); }} placeholder="₹" data-testid={`hold-${id}`} />
+                </li>
+              ))}
+            </ul>
           )}
-          <p className="mt-2 text-[12.5px] muted">The calculator only does the sum you give it. It does not know which money is the victims&apos;.</p>
+          <p className="mt-2 text-[13px]">Your holds add up to <b className="money">{inr(holdTotal)}</b>.</p>
         </section>
+
       </div>
 
-      <aside className="min-w-0 space-y-5">
+      <aside className="min-w-0 space-y-5 self-start lg:sticky lg:top-[84px] lg:max-h-[calc(100vh-100px)] lg:overflow-y-auto lg:pb-1 lg:pr-1">
         <section className="card p-4" data-testid="pin-board">
           <div className="flex items-baseline justify-between gap-2">
             <h2>Your trail</h2>
@@ -285,22 +301,6 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
               ))}
             </ol>
           )}
-        </section>
-
-        <section className="card p-4" data-testid="holds-panel">
-          <h2>Your hold amounts</h2>
-          <p className="mt-1 text-[13px] muted">For each account on your trail, the amount you would hold (₹). Leave empty if you would not hold.</p>
-          {Object.keys(accts).length === 0 ? <p className="mt-3 text-[13.5px] muted">No accounts on your trail yet.</p> : (
-            <ul className="mt-3 space-y-2">
-              {Object.entries(accts).map(([id, name]) => (
-                <li key={id} className="flex items-center gap-2 text-[13.5px]">
-                  <button type="button" className="link min-w-0 flex-1 truncate text-left" onClick={() => fill("stmt", id)}>{name} <span className="mono muted">{id}</span></button>
-                  <input className="input mono !w-32 shrink-0" inputMode="decimal" aria-label={`Hold on ${name}`} value={holds[id] ?? ""} onChange={(e) => { setHolds((h) => ({ ...h, [id]: e.target.value })); setCheck(null); }} placeholder="₹" data-testid={`hold-${id}`} />
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="mt-2 text-[13px]">Your holds add up to <b className="money">{inr(holdTotal)}</b>.</p>
         </section>
 
         <section className="card p-4" data-testid="check-panel">
