@@ -107,10 +107,12 @@ export default async function Telco() {
                       <Link className="link" href={`/telco/${t.alert}`}>{alertById(t.alert)?.title ?? t.alert}</Link>: {ACTION_LABEL[t.action]} by {who(t.by)} {ago(t.at, d.now)} <span className="chip chip-grey ml-1">{why}</span>
                       {done ? <span className={`chip ml-1 ${done.verdict === "agree" ? "chip-good" : "chip-bad"}`}>{done.verdict === "agree" ? "You agreed" : `You flagged it: "${done.note}"`}</span> : (
                         <div className="mt-1.5 flex flex-wrap items-start gap-2">
-                          <ActForm action={telcoSpotAction} hidden={{ tid: t.tid, verdict: "agree" }} label="Agree" variant="phone" size="sm" testid="spot-agree"
-                            blocked={myPieces(d, t.alert, me.id).size ? null : "Open at least one piece of the alert's evidence first."} />
+                          <ActForm action={telcoSpotAction} hidden={{ tid: t.tid, verdict: "agree" }} label="Agree" variant="phone" size="sm" testid="spot-agree" className="flex min-w-[260px] flex-1 items-center gap-2"
+                            blocked={myPieces(d, t.alert, me.id).size >= 2 ? null : "Open at least two pieces of the alert's evidence first."}>
+                            <input name="note" placeholder="What you checked (your words)" className="input flex-1 py-1.5" data-testid="spot-agree-note" />
+                          </ActForm>
                           <ActForm action={telcoSpotAction} hidden={{ tid: t.tid, verdict: "flag" }} label="Flag it" variant="danger" size="sm" testid="spot-flag" className="flex min-w-[260px] flex-1 items-center gap-2"
-                            blocked={myPieces(d, t.alert, me.id).size ? null : "Open at least one piece of the alert's evidence first."}>
+                            blocked={myPieces(d, t.alert, me.id).size >= 2 ? null : "Open at least two pieces of the alert's evidence first."}>
                             <input name="note" placeholder="What is wrong with the call (your words)" className="input flex-1 py-1.5" data-testid="spot-note" />
                           </ActForm>
                         </div>
@@ -182,6 +184,8 @@ export default async function Telco() {
         for (const r of rechecksDue(d).filter((x) => x.t.by === me.id)) follow.push({ key: `rc:${r.t.tid}`, text: `Re-check ${r.t.alert}: did the calls stop after your cut?`, href: `/telco/${r.t.alert}#recheck`, due: r.due, tone: r.due < d.now ? "bad" : "plain" });
         for (const x of d.spots.filter((y) => y.verdict === "flag" && d.telco.find((t) => t.tid === y.tid)?.by === me.id)) follow.push({ key: `sp:${x.tid}`, text: `Ravi flagged your call on ${x.alert}: "${x.note}"`, href: `/telco/${x.alert}`, due: null, tone: "bad" });
         for (const x of waiting.filter((y) => y.by === me.id)) follow.push({ key: x.sid, text: `Waiting for Ravi to sign ${x.alert}: asked ${ago(x.at, d.now)}${d.now - x.at > 30 * 60_000 ? ". Over 30 min: call him" : ""}`, href: `/telco/${x.alert}`, due: null, tone: d.now - x.at > 30 * 60_000 ? "bad" : "plain" });
+        for (const r of d.reviewLog.filter((y) => y.putBack && d.telcoByAlert.get(y.alert)?.by === me.id && !d.ruleoutReviews.some((z) => z.alert === y.alert && z.links.includes(y.link))))
+          follow.push({ key: `pb:${r.alert}:${r.link}`, text: `${who(r.by)} put back a link you ruled out on ${r.alert}: "${r.reason.replace(/^Put back by the shift lead: /, "")}"`, href: `/telco/${r.alert}`, due: null, tone: "bad" });
         for (const r of d.ruleoutReviews.filter((y) => y.by === me.id && y.done?.verdict === "putback")) follow.push({ key: `rr:${r.rid}`, text: `Ravi put back links you ruled out on ${r.alert}: "${r.done!.note}"`, href: `/telco/${r.alert}#ruleout-review`, due: null, tone: "bad" });
         const lea = leaRequests().filter((r) => !d.leaByReq.has(r.id));
         if (lea.length) follow.push({ key: "lea", text: `${count(lea.length, "record requests")} from the police to check`, href: "/telco/police", due: null, tone: "plain" });

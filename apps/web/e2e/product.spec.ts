@@ -175,7 +175,8 @@ async function leadCall(ravi: Page, action: string, note: string) {
   await expect(ravi.getByTestId("trace-ai-note")).not.toContainText("suggests");
   await expect(ravi.getByTestId("link-kept")).toHaveCount(0);
   const tabs = ravi.getByTestId("evidence-pieces").locator("button");
-  for (let i = 0; i < 2; i++) { await tabs.nth(i).click(); await expect(tabs.nth(i)).toHaveAttribute("data-opened", "yes"); }
+  // Big steps and overruled checks: he opens every piece himself.
+  for (let i = 0; i < await tabs.count(); i++) { await tabs.nth(i).click(); await expect(tabs.nth(i)).toHaveAttribute("data-opened", "yes"); }
   const piece = (await tabs.nth(0).getAttribute("data-testid"))!.replace(/^piece-/, "");
   if (await ravi.getByTestId("trace-show-all").count()) await ravi.getByTestId("trace-show-all").click();
   await ravi.getByTestId(`blind-opt-${action}`).locator("input").check();
@@ -196,8 +197,8 @@ async function raviSigns(browser: Browser, alert: string, action: string) {
   await leadCall(ravi, action, "I read the trace and the checks myself before seeing his call");
   await expect(ravi.getByTestId("blind-result")).toContainText("matched", { timeout: 10_000 });
   await expect(ravi.getByTestId("what-analyst-did")).toBeVisible();
-  // Imran kept links in bulk within a minute, so the page names links Ravi must open himself before he signs.
-  if (alert === "RIG-1") await expect(ravi.getByTestId("signoff-needs")).toContainText("in bulk");
+  // Imran kept paid links within seconds of opening them, so the page names links Ravi must open himself before he signs.
+  if (alert === "RIG-1") await expect(ravi.getByTestId("signoff-needs")).toContainText("within seconds");
   if (await ravi.getByTestId("trace-show-all").count() && (await ravi.getByTestId("trace-show-all").innerText()).includes("Show all")) await ravi.getByTestId("trace-show-all").click();
   const ev = ravi.getByTestId("link-evidence");
   for (let i = 0; i < await ev.count(); i++) if ((await ev.nth(i).getAttribute("data-read")) !== "yes") { await ev.nth(i).locator("summary").click(); await expect(ev.nth(i)).toHaveAttribute("data-read", "yes"); }
@@ -403,7 +404,7 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await imran.goto("/telco/RIG-1?more=1");
   // A SIM box uses no shared route, so the scorecard and he agree: bar the handset.
   await expect(imran.getByTestId("telco-decided")).toContainText("Agreed with the AI", { timeout: 10_000 });
-  await expect(imran.getByTestId("telco-decided")).toContainText("Reported to DoT");
+  await expect(imran.getByTestId("telco-decided")).toContainText("Sent to DoT with the decision");
   await imran.getByTestId("replay-trace").click();
   await expect(imran.getByTestId("trace-done")).toBeVisible({ timeout: 15_000 });
   await imran.getByTestId("police-packet").click();
