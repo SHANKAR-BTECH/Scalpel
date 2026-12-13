@@ -149,12 +149,14 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
     return { ...v, sims, simsMore: v.simsMore + v.sims.length - sims.length, people: v.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `bank holds ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
   })();
   const ev = alertEvidence(a);
-  const sourceLine = `Sources ${ev.sources.length} of ${ev.sources.length}${ev.window ? ` · ${ev.window}` : ""} · AI read ${ev.sources.map((x) => x.read === x.total ? `${x.total.toLocaleString("en-IN")} ${x.total === 1 ? x.unit.replace(/s$/, "") : x.unit}` : `${x.read} of ${x.total} ${x.unit}`).join(" · ")}`;
+  const unitOf = (x: (typeof ev.sources)[number]) => { const u = x.unit === "entries" ? "switch log entries" : x.unit; return x.total === 1 ? u.replace(/s$/, "") : u; };
+  const sourceLine = `${ev.sources.map((x) => x.read === x.total ? `${x.total.toLocaleString("en-IN")} ${unitOf(x)}` : `${x.read} of ${x.total} ${unitOf(x)}`).join(" · ")}${ev.window ? ` (${ev.window.replace(/ \d{4}/g, "")})` : ""}`;
+  const notRead = [...ev.sources.filter((x) => x.read < x.total).map((x) => `${x.total - x.read} ${unitOf(x)}`), "other operators' records"].join(" · ");
   const minePieces = myPieces(d, a.id, me.id);
   const problems = t || lead ? [] : ev.exceptions.filter((x) => x.piece !== "checks").map((x) => {
     const pc = ev.pieces.find((q) => q.key === x.piece)!;
     const src = ev.sources.find((q) => q.piece === x.piece);
-    return { text: x.text.replace(/ This counter doesn't look like fraud\./, " Doesn't look like fraud."), piece: x.piece, title: pc.title, cols: pc.cols, rows: pc.rows, total: src?.total ?? pc.rows.length, opened: minePieces.has(x.piece) };
+    return { text: x.text.replace(/\. This counter doesn't look like fraud\./, "").replace(/ within: /, " within ").replace(/: /, ": "), piece: x.piece, title: pc.title, cols: pc.cols, rows: pc.rows, total: src?.total ?? pc.rows.length, opened: minePieces.has(x.piece) };
   });
   // When the analyst's count is locked, the shift lead counts it himself.
   const leadCounts = lead && Boolean(pendNow) && countLocked(d, a.id, analystId);
@@ -187,7 +189,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         return null;
       })()}
       <div className="mt-5"><TelcoWork alert={a.id} title={a.title} view={workView} out={hideAi ? [] : atMe.links.filter((l) => l.review?.verdict === "ruled-out").map((l) => l.key)}
-        sourceLine={sourceLine} unavailable="other operators' records" problems={problems}
+        sourceLine={sourceLine} unavailable={notRead} problems={problems}
         sample={work.sample} doubts={work.doubts} sampleState={work.state} rest={work.rest} codes={Object.fromEntries(Object.entries(RULEOUT_CODES).filter(([k]) => k !== "NO_TIE"))} readOnly={lead}
         locked={t ? "Decided: the trace is locked as the evidence on file." : pendNow && !lead ? "Waiting for the shift lead's sign-off: the trace is frozen until he signs or sends it back." : null} /></div>
       {(() => {
