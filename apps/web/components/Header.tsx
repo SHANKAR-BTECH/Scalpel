@@ -1,7 +1,7 @@
 /** Top bar: the Scalpel mark, the pages this person can use, the clock, the bell and who is signed in. */
 import Link from "next/link";
 import { currentUser, holderRef } from "@/lib/server/auth";
-import { desk } from "@/lib/server/desk";
+import { desk, rechecksDue } from "@/lib/server/desk";
 import { store } from "@/lib/server/store";
 import { alerts, alertShown } from "@/lib/server/telco";
 import { returnItems, returnShown } from "@/lib/server/returns";
@@ -33,10 +33,11 @@ export async function Header() {
   if (d && u?.role === "supervisor") badge["/approvals"] = d.proposals.filter((p) => p.status === "pending").length + d.decisions.filter((x) => x.open && x.needsSignoff && !x.signoff && !x.pid).length;
   if (d && u?.role === "telco") {
     // The same count as the "need you" line on /telco: alerts not yet decided or waiting on a sign-off, open bank
-    // requests, numbers coming back, and calls another analyst asked this person to sign.
+    // requests, returns, police requests, due re-checks and pending signatures.
     const waiting = new Set(d.telcoPending.filter((x) => x.status === "pending").map((x) => x.alert));
     badge["/telco"] = d.asks.filter((a) => !a.done).length + alerts().filter((a) => alertShown(a, d.telcoByAlert) && !d.telcoByAlert.has(a.id) && !waiting.has(a.id)).length
-      + returnItems().filter((r) => returnShown(r, d.telcoByAlert) && !d.returnByItem.has(r.id)).length + d.telcoPending.filter((x) => x.status === "pending" && x.by !== u.id).length;
+      + returnItems().filter((r) => returnShown(r, d.telcoByAlert) && !d.returnByItem.has(r.id)).length + d.telcoPending.filter((x) => x.status === "pending" && x.by !== u.id).length
+      + leaRequests().filter(r => !d.leaByReq.has(r.id)).length + rechecksDue(d).filter(r => r.t.by === u.id).length;
   }
   if (d && u?.role === "telco") badge["/telco/police"] = leaRequests().filter((r) => !d.leaByReq.has(r.id)).length;
   // The shift lead's desk is his sign-offs: the badge counts only what waits for his signature.

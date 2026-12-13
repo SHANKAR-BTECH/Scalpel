@@ -27,8 +27,8 @@ export interface LinkedView { msisdn: string; name: string; account: string; cas
 
 export interface BlastView { lines: string[]; genuine: number; second: boolean }
 
-export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, now, trace, needs, blasts = {}, groups = [], groupLog = [], shops = [], groupLabels = {}, peers = [] }: {
-  a: Alert; view: TraceView; labels: Record<TAction, string>; reasons: readonly string[];
+export function NumberTrace({ lead = false, a, view, labels, reasons, done, packetAt, linked, now, trace, needs, blasts = {}, groups = [], groupLog = [], shops = [], groupLabels = {}, peers = [] }: {
+  lead?: boolean; a: Alert; view: TraceView; labels: Record<TAction, string>; reasons: readonly string[];
   done: DoneView | null; packetAt: number | null; linked: LinkedView[]; now: number; trace: TraceSummary | null; needs?: TraceSummary["actions"];
   blasts?: Partial<Record<TAction, BlastView>>; groups?: GroupView[]; groupLog?: GroupLogView[]; shops?: ShopView[]; groupLabels?: Record<string, string>; peers?: readonly string[];
 }) {
@@ -51,10 +51,10 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
         <section className="card p-5" data-testid="my-trace">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2>Your trace</h2>
+              <h2>{lead ? "Imran's trace" : "Your trace"}</h2>
               <p className="mt-0.5 text-[13.5px] muted">Built from Telco-A&apos;s own records: its automatic checks and anything pinned in the workbench. They stay inside Telco-A: banks only ever see DoT&apos;s risk rating.</p>
             </div>
-            {!done && <Link href={bench} className="btn btn-phone" data-testid="open-workbench"><Wrench size={15} aria-hidden />{trace ? "Keep working in the workbench" : "Open the workbench"}</Link>}
+            {!lead && !done && <Link href={bench} className="btn btn-phone" data-testid="open-workbench"><Wrench size={15} aria-hidden />{trace ? "Keep working in the workbench" : "Open the workbench"}</Link>}
           </div>
           {!trace ? (
             <div className="mt-5 rounded-2xl border border-dashed border-[var(--line)] px-4 py-8 text-center text-[14px]" data-testid="trace-empty">
@@ -89,7 +89,7 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
               <p className="font-semibold">{done.action}</p>
               <p className="mt-1"><span className={`chip ${done.agreed ? "chip-good" : "chip-warn"}`}>{done.agreed ? "Agreed with the AI" : "Overruled the AI"}</span> <span className="muted">{done.reason}{done.note ? `: ${done.note}` : ""}</span></p>
               <p className="mt-1 muted">{done.by} · {when(done.at)}{done.second ? ` · signed off by ${done.second}` : ""}</p>
-              {done.reported.length > 0 && <p className="mt-2 text-[var(--phone)]">Sent to DoT with the decision: {done.reported.length} linked number{done.reported.length > 1 ? "s" : ""} now rated High for banks. The written report below is separate: it goes only when you sign it.</p>}
+              {done.reported.length > 0 && <p className="mt-2 text-[var(--phone)]">Sent to DoT with the decision: {done.reported.length} linked number{done.reported.length > 1 ? "s" : ""} now rated High for banks. The written report below is separate: it goes only when {lead ? "Imran signs" : "you sign"} it.</p>}
               <div className="mt-3 border-t border-[var(--line)] pt-3">
                 <p className="label">What the records hold</p>
                 <ul className="mt-1.5 space-y-1.5" data-testid="telco-facts">
@@ -102,7 +102,7 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
                 )}
               </div>
             </div>
-          ) : !trace ? (
+          ) : lead ? <p>Imran records the decision.</p> : !trace ? (
             <div className="mt-3" data-testid="decide-locked">
               <p className="text-[13.5px]"><Lock size={13} className="mr-1 inline" aria-hidden />Your options open once you save a trace in the workbench with the clues each one needs:</p>
               <ul className="mt-2 space-y-1.5 text-[13.5px]">
@@ -117,7 +117,7 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
               <span className="ml-2 text-[12.5px] muted">Opens when your saved trace supports an option.</span>
             </div>
           ) : (
-            <DecideForm alert={a.id} options={a.options} trace={trace} labels={labels} reasons={reasons} blasts={blasts} peers={peers}
+            <DecideForm suggest={a.ai.suggest} alert={a.id} options={a.options} trace={trace} labels={labels} reasons={reasons} blasts={blasts} peers={peers}
               ceirOffer={a.options.includes("BAR_IMEI")} linked={linked} reportable={a.reportable} Steps={Steps} BlastLine={BlastLine} />
           )}
         </section>
@@ -177,12 +177,12 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
                   {view.cash.map((c) => (
                     <li key={c.who} className="text-[13.5px]">
                       <div className="flex items-baseline justify-between gap-3"><span className="font-medium">{c.who}</span><span className="money">{inr(c.amount)}</span></div>
-                      <div className="mt-1 flex items-center gap-2 text-[12.5px] muted">
-                        <span className="whitespace-nowrap">call {when(c.at)}</span>
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[12.5px] muted">
+                        <span className="whitespace-nowrap">ended {when(c.at)}</span>
                         <span className="h-px flex-1 bg-[var(--phone)] opacity-40" />
                         <span className="whitespace-nowrap font-medium text-[var(--fg)]">{c.mins === 0 ? "during the call" : `${c.mins} min`}</span>
                         <span className="h-px flex-1 bg-[var(--accent)] opacity-40" />
-                        <span className="whitespace-nowrap">paid {c.caseId ?? ""}</span>
+                        <span className="whitespace-nowrap">paid {when(c.paidAt)} · {c.caseId ?? ""}</span>
                       </div>
                     </li>
                   ))}
@@ -240,7 +240,7 @@ export function NumberTrace({ a, view, labels, reasons, done, packetAt, linked, 
             <h2 className="flex items-center gap-2"><ShieldAlert size={17} className="text-[var(--phone)]" aria-hidden />Police packet</h2>
             <p className="mt-1 text-[13.5px] muted">The {a.calls.length} call records, for the investigating officer on {a.cases.join(", ")} only. The bank never receives them.</p>
             {packetAt ? <p className="mt-3 chip chip-good" data-testid="packet-done">Prepared {when(packetAt)}</p>
-              : trace ? <ActForm action={policePacketAction} hidden={{ alert: a.id }} label="Prepare for police" variant="ghost" size="sm" testid="police-packet" className="mt-3" />
+              : lead ? <p>Imran prepares the police packet.</p> : trace ? <ActForm action={policePacketAction} hidden={{ alert: a.id }} label="Prepare for police" variant="ghost" size="sm" testid="police-packet" className="mt-3" />
               : <p className="mt-3 text-[13px] muted"><Lock size={13} className="mr-1 inline" aria-hidden />After you save a trace.</p>}
           </section>
         )}

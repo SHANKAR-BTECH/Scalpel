@@ -3,7 +3,7 @@ import { Stagger } from "@/components/Stagger";
 import { ChevronRight, Smartphone, Phone } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk, phoneTarget } from "@/lib/server/desk";
-import { model, W } from "@/lib/server/world";
+import { model, W, presentedOwner } from "@/lib/server/world";
 import { alerts, alertById, alertShown, ACTION_LABEL } from "@/lib/server/telco";
 import { returnItems, returnShown, outcomeLabel } from "@/lib/server/returns";
 import { checkTrace } from "@/lib/server/tracecheck";
@@ -13,7 +13,7 @@ import { caseMoney } from "@/lib/server/money";
 import { ASK_CLOCK, myPieces, countLocked, spotCandidates, rechecksDue } from "@/lib/server/desk";
 import { ActForm } from "@/components/ActForm";
 import { simCheckAction, telcoActAction, telcoSpotAction } from "@/app/actions";
-import { ago, count, inr } from "@/lib/format";
+import { ago, count, inr, when } from "@/lib/format";
 import { userById, isLead, USERS } from "@/lib/users";
 import { ShiftDesk, type FeedCall, type FollowUp } from "@/components/ShiftDesk";
 import { leaRequests } from "@/lib/server/lea";
@@ -33,6 +33,9 @@ export default async function Telco() {
   const waitingIds = new Set(waiting.map((x) => x.alert));
   const open = list.filter((a) => !d.telcoByAlert.has(a.id) && !waitingIds.has(a.id));
   const toSign = waiting.filter((x) => x.by !== me.id);
+  const police = leaRequests().filter(r => !d.leaByReq.has(r.id));
+  const rechecks = rechecksDue(d).filter(x => x.t.by === me.id);
+  const bankPending = d.handoffs.reduce((n, h) => n + [...new Set(h.links.map(l => l.caseId))].filter(cid => !h.replies[cid]).length, 0);
   const openAsks = d.asks.filter((a) => !a.done);
   const shown = [...new Set(W.calls.map((c) => c.shownCaller).filter((n) => m.spoofed.has(n)))].slice(0, 4);
   const who = (id: string) => userById(id)?.name.split(" ")[0] ?? id;
@@ -128,7 +131,7 @@ export default async function Telco() {
           <h2>Your sign-offs ({mine.length})</h2>
           {mine.length === 0 ? <p className="mt-2 text-[14px] muted">You haven&apos;t signed or sent back anything yet.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
-              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}`}>{ACTION_LABEL[x.action]} ({x.alert})</Link> <span className={`chip ml-1 ${x.status === "signed" ? "chip-good" : "chip-warn"}`}>{x.status === "signed" ? "Signed" : "Sent back"}</span>{x.signNote ? <span className="muted"> · &ldquo;{x.signNote}&rdquo;</span> : null}</li>)}
+              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}`}>{ACTION_LABEL[x.action]} ({x.alert})</Link> <span className={`chip ml-1 ${x.status === "signed" ? "chip-good" : "chip-warn"}`}>{x.status === "signed" ? "Signed" : "Sent back"}</span>{x.signedAt && ` · ${when(x.signedAt)}`}{x.signNote ? <span className="muted"> · &ldquo;{x.signNote}&rdquo;</span> : null}</li>)}
             </ul>
           )}
         </section>
@@ -139,7 +142,7 @@ export default async function Telco() {
           </div>
           {recent.length === 0 ? <p className="mt-2 text-[14px] muted empty">No alert decided yet.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
-              {recent.map((t) => <li key={t.tid}><Link className="link" href={`/telco/${t.alert}`}>{alertById(t.alert)?.title ?? t.alert}</Link>: {ACTION_LABEL[t.action]} by {who(t.by)} {ago(t.at, d.now)}{t.second ? <span className="muted"> · signed by {t.second === me.name ? "you" : t.second}</span> : null} <span className={`chip ml-1 ${t.agreed ? "chip-good" : "chip-warn"}`}>{t.agreed ? "With the AI" : "AI overruled"}</span></li>)}
+              {recent.map((t) => <li key={t.tid}><Link className="link" href={`/telco/${t.alert}`}>{alertById(t.alert)?.title ?? t.alert}</Link>: {ACTION_LABEL[t.action]} by {who(t.by)} {when(t.at)}{t.second ? <span className="muted"> · signed by {t.second === me.name ? "you" : t.second}</span> : null} <span className={`chip ml-1 ${t.agreed ? "chip-good" : "chip-warn"}`}>{t.agreed ? "With the AI" : "AI overruled"}</span></li>)}
             </ul>
           )}
         </section>
@@ -181,20 +184,20 @@ export default async function Telco() {
         }
         for (const x of d.telcoPending.filter((y) => y.status === "sent-back" && y.by === me.id && !d.telcoByAlert.has(y.alert)))
           follow.push({ key: x.sid, text: `Ravi sent back your call on ${x.alert}: "${x.signNote ?? ""}"`, href: `/telco/${x.alert}`, due: null, tone: "bad" });
-        for (const r of rechecksDue(d).filter((x) => x.t.by === me.id)) follow.push({ key: `rc:${r.t.tid}`, text: `Re-check ${r.t.alert}: did the calls stop after your cut?`, href: `/telco/${r.t.alert}#recheck`, due: r.due, tone: r.due < d.now ? "bad" : "plain" });
+        for (const r of rechecks) follow.push({ key: `rc:${r.t.tid}`, text: `Re-check ${r.t.alert}: did the calls stop after your cut?`, href: `/telco/${r.t.alert}#recheck`, due: r.due, tone: r.due < d.now ? "bad" : "plain" });
         for (const x of d.spots.filter((y) => y.verdict === "flag" && d.telco.find((t) => t.tid === y.tid)?.by === me.id)) follow.push({ key: `sp:${x.tid}`, text: `Ravi flagged your call on ${x.alert}: "${x.note}"`, href: `/telco/${x.alert}`, due: null, tone: "bad" });
         for (const x of waiting.filter((y) => y.by === me.id)) follow.push({ key: x.sid, text: `Waiting for Ravi to sign ${x.alert}: asked ${ago(x.at, d.now)}${d.now - x.at > 30 * 60_000 ? ". Over 30 min: call him" : ""}`, href: `/telco/${x.alert}`, due: null, tone: d.now - x.at > 30 * 60_000 ? "bad" : "plain" });
         for (const r of d.reviewLog.filter((y) => y.putBack && d.telcoByAlert.get(y.alert)?.by === me.id && !d.ruleoutReviews.some((z) => z.alert === y.alert && z.links.includes(y.link))))
           follow.push({ key: `pb:${r.alert}:${r.link}`, text: `${who(r.by)} put back a link you ruled out on ${r.alert}: "${r.reason.replace(/^Put back by the shift lead: /, "")}"`, href: `/telco/${r.alert}`, due: null, tone: "bad" });
         for (const r of d.ruleoutReviews.filter((y) => y.by === me.id && y.done?.verdict === "putback")) follow.push({ key: `rr:${r.rid}`, text: `Ravi put back links you ruled out on ${r.alert}: "${r.done!.note}"`, href: `/telco/${r.alert}#ruleout-review`, due: null, tone: "bad" });
-        const lea = leaRequests().filter((r) => !d.leaByReq.has(r.id));
+        const lea = police;
         if (lea.length) follow.push({ key: "lea", text: `${count(lea.length, "record requests")} from the police to check`, href: "/telco/police", due: null, tone: "plain" });
         for (const a of openAsks) follow.push({ key: a.aid, text: `Bank request on ${a.value} (${a.caseId})`, href: "#asks", due: a.at + ASK_CLOCK, tone: "plain" });
-        const replies = d.handoffs.reduce((t, h) => t + [...new Set(h.links.map((l) => l.caseId))].filter((c) => !h.replies[c]).length, 0) + openAsks.length + toSign.length;
-        return <ShiftDesk now={d.now} start={start} label={label} feed={feed} follow={follow.slice(0, 8)}
+        const replies = bankPending;
+        return <ShiftDesk now={d.now} start={start} label={label} feed={feed} follow={follow}
           stats={{ open: open.length, atRisk: open.reduce((t, a) => t + (hereOf.get(a.id) ?? 0), 0), replies, decided: d.telco.filter((t) => t.at >= start).length }} />;
       })()}
-      <p className="mt-3 text-[14px]" data-testid="telco-need">{open.length + openAsks.length + backOpen.length + toSign.length} need you: {count(open.length, "alerts")} to decide, {count(openAsks.length, "bank requests")}, {count(backOpen.length, "numbers")} coming back{toSign.length ? `, ${count(toSign.length, "calls")} to sign off` : ""}.{waiting.length - toSign.length > 0 ? ` ${count(waiting.length - toSign.length, "calls")} waiting for Ravi to sign.` : ""}</p>
+      <p className="mt-3 text-[14px]" data-testid="telco-need">{open.length + openAsks.length + backOpen.length + toSign.length + police.length + rechecks.length} need you: {count(open.length, "alerts")} to decide, {count(openAsks.length, "bank requests")}, {count(backOpen.length, "numbers")} coming back, {count(rechecks.length, "re-checks")}, {count(police.length, "police requests")}{toSign.length ? `, ${count(toSign.length, "calls")} to sign off` : ""}.{" "}Waiting on the bank for {count(bankPending, "replies")}.{waiting.length - toSign.length > 0 ? ` ${count(waiting.length - toSign.length, "calls")} waiting for Ravi to sign.` : ""}</p>
       <section className="card board mt-5" data-testid="alerts">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line-strong)] px-4 py-3">
           <h2>{count(open.length, "alerts")} to decide</h2>
@@ -299,7 +302,7 @@ export default async function Telco() {
           <ul className="mt-3 space-y-3" data-testid="spoofed">
             {shown.map((n) => {
               const t = phoneTarget("MSISDN", n, d.now, d.checks);
-              const owner = W.spoofedOwners.find((o) => o.msisdn === n)?.holder.name ?? W.protectedNumbers.find((p) => p.msisdn === n)?.owner ?? "a genuine subscriber";
+              const owner = presentedOwner(n) ?? "a genuine subscriber";
               const tried = d.actions.filter((a) => a.value === n).at(-1);
               return (
                 <li key={n} className="border-t border-[var(--line)] pt-3 text-[13.5px] first:border-0 first:pt-0">

@@ -8,7 +8,7 @@ import { ActForm } from "./ActForm";
 import { telcoRecheckAction } from "@/app/actions";
 
 export interface TelcoAfterProps {
-  action: string; cut: boolean; ago: string;
+  lead?: boolean; action: string; cut: boolean; ago: string;
   since: { calls: number; last: string | null };
   before: { calls: number; perDay: number };
   follow: { id: string; title: string; rule: string; decided: string | null }[];
@@ -26,7 +26,7 @@ export function TelcoAfter(p: TelcoAfterProps) {
         <div className={`rounded-xl px-3 py-2.5 ${stopped ? "bg-[var(--good-tint,#eaf7ef)]" : p.cut ? "bg-[var(--bad-tint,#fdecec)]" : "bg-white/70"}`} data-testid="after-calls" data-stopped={stopped ? "yes" : "no"}>
           <span className="label block">Calls from this line since</span>
           <b className="block text-[18px]">{p.since.calls}</b>
-          <span className="block text-[12.5px]">{stopped ? <><Check size={12} className="mr-1 inline" aria-hidden />The calls stopped. Before your call it made {p.before.calls.toLocaleString("en-IN")} ({p.before.perDay} new numbers a day).</>
+          <span className="block text-[12.5px]">{stopped ? <><Check size={12} className="mr-1 inline" aria-hidden />The calls stopped. Before {p.lead ? "Imran’s" : "your"} call it made {p.before.calls.toLocaleString("en-IN")} ({p.before.perDay} new numbers a day).</>
             : p.cut ? `Still calling after the cut${p.since.last ? `, last ${p.since.last}` : ""}: check the network block went through.`
             : `The line stays live, as you decided${p.since.last ? `; last call ${p.since.last}` : ""}.`}</span>
         </div>

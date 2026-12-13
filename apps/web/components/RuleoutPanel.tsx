@@ -10,7 +10,7 @@ import { inr } from "@/lib/format";
 
 export function RuleoutPanel(p: {
   rid: string; lead: boolean; by: string; at: string;
-  links: { key: string; who: string; paid: number; opened: boolean; reason: string; code: string }[];
+  links: { key: string; who: string; paid: number; opened: boolean; explain: boolean; reason: string; code: string }[];
   done: { verdict: "agree" | "putback"; note: string; by: string; at: string } | null;
 }) {
   const [v, setV] = useState<Record<string, string>>({});
@@ -34,7 +34,7 @@ export function RuleoutPanel(p: {
                 <option value="agree">Agree: it doesn&apos;t belong to this line</option>
                 <option value="putback">Put it back: the bank is told</option>
               </select>
-              {v[l.key] === "putback" && <input name={`why:${l.key}`} placeholder="Why it belongs to the line (your words)" className="input min-w-[240px] flex-1 py-1.5" data-testid="ruleout-why" />}
+              {(v[l.key] === "putback" || (v[l.key] === "agree" && l.explain)) && <input name={`why:${l.key}`} placeholder={v[l.key] === "agree" ? "Why you agree (your words)" : "Why it belongs to the line (your words)"} className="input min-w-[240px] flex-1 py-1.5" data-testid="ruleout-why" />}
             </label>
           ))}
           <input name="note" placeholder="Your review in a line (your words)" className="input w-full py-2" data-testid="ruleout-note" />

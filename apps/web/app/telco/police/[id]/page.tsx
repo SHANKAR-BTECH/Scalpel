@@ -8,12 +8,12 @@ import { ActForm } from "@/components/ActForm";
 import { LeaDecideForm } from "@/components/LeaDecideForm";
 import { leaOfficerAction, leaCallbackAction, leaNumberAction } from "@/app/actions";
 import { when } from "@/lib/format";
-import { userById } from "@/lib/users";
+import { isLead, userById } from "@/lib/users";
 
 const OUT: Record<string, string> = { RELEASE: "Released as asked", NARROW: "Released less than asked", REFUSE: "Refused" };
 
 export default async function PoliceRequest({ params }: { params: Promise<{ id: string }> }) {
-  await requireUser("telco");
+  const lead = isLead(await requireUser("telco"));
   const { id } = await params;
   const r = leaById(id);
   if (!r) notFound();
@@ -51,14 +51,14 @@ export default async function PoliceRequest({ params }: { params: Promise<{ id: 
             <div className="mt-4 border-t border-[var(--line)] pt-3">
               <p className="font-medium">1 · Who is the officer?</p>
               {officer && <p className={`mt-1 text-[13.5px] ${officer.ok ? "" : "text-[var(--warn)]"}`} data-testid="lea-officer-done">{officer.text}</p>}
-              {!done && !officer?.ok && <ActForm action={leaOfficerAction} hidden={{ req: r.id }} label="Look up in the directory" variant="ghost" size="sm" testid="lea-officer" className="mt-2 flex flex-wrap items-center gap-2">
+              {!lead && !done && !officer?.ok && <ActForm action={leaOfficerAction} hidden={{ req: r.id }} label="Look up in the directory" variant="ghost" size="sm" testid="lea-officer" className="mt-2 flex flex-wrap items-center gap-2">
                 <input name="name" className="input max-w-[280px]" placeholder="Officer's name, as on the request" data-testid="lea-officer-name" />
               </ActForm>}
             </div>
             <div className="mt-4 border-t border-[var(--line)] pt-3">
               <p className="font-medium">2 · Did the station really send it?</p>
               {callback ? <p className={`mt-1 text-[13.5px] ${callback.ok ? "" : "font-medium text-[var(--bad)]"}`} data-testid="lea-callback-done">Called {callback.ref}&apos;s office on the directory number: {callback.text}</p>
-                : !done && <ActForm action={leaCallbackAction} hidden={{ req: r.id }} label="Call the station back on the directory number" variant="ghost" size="sm" testid="lea-callback" className="mt-2" />}
+                : !lead && !done && <ActForm action={leaCallbackAction} hidden={{ req: r.id }} label="Call the station back on the directory number" variant="ghost" size="sm" testid="lea-callback" className="mt-2" />}
             </div>
             <div className="mt-4 border-t border-[var(--line)] pt-3">
               <p className="font-medium">3 · Does each number belong to the case?</p>
@@ -68,7 +68,7 @@ export default async function PoliceRequest({ params }: { params: Promise<{ id: 
                   return (
                     <li key={n} data-testid="lea-number">
                       <span className="mono">{n}</span>
-                      {c ? <span className="mt-0.5 block" data-testid="lea-number-done">{c.text}</span> : !done && (
+                      {c ? <span className="mt-0.5 block" data-testid="lea-number-done">{c.text}</span> : !lead && !done && (
                         <ActForm action={leaNumberAction} hidden={{ req: r.id, number: n }} label="Look it up" variant="ghost" size="sm" testid="lea-number-check" className="mt-1" />
                       )}
                     </li>
@@ -102,7 +102,7 @@ export default async function PoliceRequest({ params }: { params: Promise<{ id: 
                 {done.flags.map((f) => <p key={f} className="mt-2 rounded-xl bg-[var(--bad-tint,#fdecec)] px-3 py-2 text-[var(--bad)]" data-testid="lea-flag">{f}</p>)}
                 {done.numbers.length > 0 && <a href={`/api/lea/${r.id}`} className="btn btn-sm mt-3" download data-testid="lea-download">Download the file for {r.officer} (CSV)</a>}
               </div>
-            ) : (
+            ) : lead ? <p>Imran checks and answers the request.</p> : (
               <LeaDecideForm req={r.id} numbers={r.numbers} from={leaDay(r.from)} to={leaDay(r.to)} reasons={LEA_REASONS} ready={{ officer: Boolean(officer), callback: Boolean(callback), looked: r.numbers.filter((n) => numberCheck(n)) }} />
             )}
           </section>

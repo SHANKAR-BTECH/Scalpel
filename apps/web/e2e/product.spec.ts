@@ -180,7 +180,7 @@ async function leadCall(ravi: Page, action: string, note: string) {
   const piece = (await tabs.nth(0).getAttribute("data-testid"))!.replace(/^piece-/, "");
   if (await ravi.getByTestId("trace-show-all").count()) await ravi.getByTestId("trace-show-all").click();
   await ravi.getByTestId(`blind-opt-${action}`).locator("input").check();
-  await ravi.getByTestId("blind-note").fill(note);
+  await ravi.getByTestId("blind-note").fill(`${piece === "calls" ? "Call records" : piece === "switch" ? "Switch log" : piece}: ${note}`);
   await ravi.getByTestId("blind-piece").selectOption(piece);
   await ravi.getByTestId("blind-record").click();
 }
@@ -205,10 +205,16 @@ async function raviSigns(browser: Browser, alert: string, action: string) {
   // His own verdict on every link Imran ruled out.
   const outs = ravi.getByTestId("out-verdict");
   for (let i = 0; i < await outs.count(); i++) await outs.nth(i).selectOption("agree");
+  for (const why of await ravi.getByTestId("out-why").all()) await why.fill("The timing agrees with the separate parcel enquiry on this line");
   // He signs in his own words, every time.
   await ravi.getByTestId("signoff-why").fill("I checked the record myself and agree with this call");
   await ravi.getByTestId("signoff-sign").click();
   await expect(ravi.getByTestId("flash")).toContainText("Signed", { timeout: 10_000 });
+  await expect(ravi.getByTestId("review-fingerprint")).toContainText("Fingerprint matches");
+  await expect(ravi.getByTestId("decision-record")).toContainText("Signed by Ravi Menon at");
+  await expect(ravi.getByTestId("draft-sign")).toHaveCount(0);
+  await expect(ravi.getByTestId("my-trace")).toContainText("Imran's trace");
+  await expect(ravi.getByTestId("next-alert")).toHaveCount(0);
   await ravi.context().close();
 }
 
@@ -1044,7 +1050,7 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await expect(imran.getByTestId("count-ok")).toHaveCount(0);
   // A wrong count is refused and kept in the record.
   await imran.getByTestId("count-check").click();
-  await expect(imran.getByTestId("flash")).toContainText("doesn't match", { timeout: 10_000 });
+  await expect(imran.getByTestId("count-check-result")).toContainText("doesn't match", { timeout: 10_000 });
   await imran.getByTestId("piece-switch").click();
   await expect(imran.getByTestId("evidence-piece")).toContainText("18 of 18 calls carried a caller ID");
   // A link is kept only after its evidence is opened: the first click on Keep opens it.
@@ -1062,7 +1068,7 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await own.getByTestId("link-code").selectOption("PAID_BEFORE");
   await own.getByTestId("link-reason").fill("The payment was made before this line ever called");
   await own.getByTestId("link-rule-confirm").click();
-  await expect(imran.getByTestId("flash")).toContainText("records disagree", { timeout: 10_000 });
+  await expect(imran.getByTestId("link-rule-confirm-result")).toContainText("records disagree", { timeout: 10_000 });
   // One line says what to do next, from the same gates the server checks.
   await expect(imran.getByTestId("next-step")).toContainText("Open the evidence first");
   // The decision form is there from the start; a click says the checks come first.
@@ -1086,16 +1092,19 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await expect(imran.getByTestId("desk-second")).toContainText("high impact");
   // The red "who shares the line" check argues against it: only his own words get past it, and "ok ok ok ok" doesn't.
   await imran.getByTestId("desk-answer").fill("ok ok ok ok ok ok");
-  await imran.getByTestId("desk-reason").selectOption("Signals match the suggestion");
+  await expect(imran.getByTestId("desk-reason").locator("option", { hasText: "Signals match the suggestion" })).toHaveCount(0);
+  await imran.getByTestId("desk-reason").selectOption("Other");
+  await imran.getByTestId("alert-desk").locator('input[name="note"]').fill("The gateway shares the spoofed traffic across lines");
   await expect(imran.getByTestId("desk-why-not")).toBeVisible({ timeout: 10_000 });
   // The button never greys out: a click says what is still missing.
   await imran.getByTestId("desk-decide").click();
   await expect(imran.getByTestId("desk-decide-missing")).toBeVisible();
   await imran.getByTestId("desk-answer").fill("The gateway carried every spoofed call, so the business lines must move");
-  await imran.getByTestId("desk-reason").selectOption("Signals match the suggestion");
   await expect(imran.getByTestId("desk-why-not")).toHaveCount(0, { timeout: 10_000 });
   // The pre-send check reads back what the call does before it goes.
   await expect(imran.getByTestId("precheck")).toContainText("whole gateway");
+  await expect(imran.getByTestId("precheck")).toContainText(await imran.getByTestId("desk-second").innerText());
+  await expect(imran.getByTestId("precheck")).toContainText("the business lines must move");
   await expect(imran.getByTestId("precheck")).toContainText("The bank hears");
   await imran.getByTestId("desk-decide").click();
   await expect(imran.getByTestId("pending-signoff")).toBeVisible({ timeout: 10_000 });
@@ -1107,6 +1116,7 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await leadCall(ravi, "SUSPEND_TRUNK", "Suspending the trunk stops every spoofed call without the business lines");
   await expect(ravi.getByTestId("blind-result")).toContainText("different", { timeout: 10_000 });
   await expect(ravi.getByTestId("pending-signoff")).toContainText("Overrules a red check");
+  await expect(ravi.getByTestId("pending-signoff")).toContainText("trunk alone");
   await ravi.getByTestId("signoff-note").fill("Two genuine business lines share that gateway. Suspend the trunk.");
   await ravi.getByTestId("signoff-sendback").click();
   await expect(ravi.getByTestId("flash")).toContainText("Sent back", { timeout: 10_000 });

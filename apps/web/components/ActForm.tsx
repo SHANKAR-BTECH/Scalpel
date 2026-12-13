@@ -21,7 +21,7 @@ export function ActForm({ action, children, label, variant = "primary", size, cl
     // Clear what was typed once it is saved, so it can never ride along to the next item.
     if (r?.ok) form.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input[type=text], input:not([type]), textarea").forEach((el) => { el.value = ""; });
     // Also shown at the corner of the screen: the button may disappear once the page refreshes (e.g. an approved item).
-    if (r) window.dispatchEvent(new CustomEvent("scalpel-flash", { detail: r }));
+    if (r) window.dispatchEvent(new CustomEvent("scalpel-flash", { detail: { ...r, inline: testid === "count-check" || testid === "blind-record" || testid === "link-rule-confirm" || (testid?.startsWith("signoff-") && !r.ok) } }));
     if (r?.ok && onDone) onDone();
     return r;
   }, null);

@@ -22,13 +22,13 @@ export interface AlertDeskProps {
   options: { action: TAction; ready: boolean; missing: string[] }[];
   meanings: PinMeaning[];
   reportable: boolean; linked: string[];
-  pending: { sid: string; by: string; mine: boolean; action: string; why: string[]; at: string; overrules: boolean;
+  pending: { gatewayCalls: number | null; sid: string; by: string; mine: boolean; action: string; why: string[]; at: string; overrules: boolean;
     /** The shift lead's own call, made before he sees the analyst's (null until he makes it). */
     blind: { action: string; note: string; same: boolean } | null;
     /** What the shift lead must still open before the server lets him sign (shown up front). */
     needs?: string[];
     /** Paid links the analyst ruled out: the shift lead gives each his own verdict when he signs. */
-    outs?: { key: string; who: string; paid: string; reason: string; code: string; facts: string[]; refused: string[] }[];
+    outs?: { explain: boolean; conflict?: boolean; key: string; who: string; paid: string; reason: string; code: string; facts: string[]; refused: string[] }[];
     /** Why the ask came to him, in one line (shown on his panel). */
     whyAsk?: string } | null;
   sentBack: { by: string; note: string; to: string; mine: boolean } | null;
@@ -44,10 +44,12 @@ export interface AlertDeskProps {
 }
 
 export function AlertDesk(p: AlertDeskProps) {
-  const store = `scalpel-alert:${p.alert}`;
+  const store = `scalpel-alert:${p.lead ? "lead" : "analyst"}:${p.alert}`;
   const [outV, setOutV] = useState<Record<string, string>>({});
   const [act, setAct] = useState<TAction | null>(null);
-  const [reason, setReason] = useState("");
+  const [storedReason, setReason] = useState("");
+  const reason = act !== p.ai.suggest && storedReason === "Signals match the suggestion" ? "" : storedReason;
+  const [note, setNote] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [check, setCheck] = useState<CallCheck | null>(null);
   const [pre, setPre] = useState<Precheck | null>(null);
@@ -67,7 +69,7 @@ export function AlertDesk(p: AlertDeskProps) {
   const cite = useMemo(() => (act ? p.meanings.filter((m) => !m.against.includes(act)).map((m) => m.key) : []), [act, p.meanings]);
   const key = JSON.stringify([act, cite, answers]);
   useEffect(() => {
-    if (!act) { setCheck(null); return; }
+    if (!act || p.lead) { setCheck(null); return; }
     let live = true;
     const t = setTimeout(() => {
       callCheckAction(p.alert, act, cite, answers).then((c) => { if (live) setCheck(c); }).catch(() => {});
@@ -76,13 +78,14 @@ export function AlertDesk(p: AlertDeskProps) {
     return () => { live = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, p.alert, tick]);
-  const h = act ? p.hurt.find((x) => x.action === act) : null;
   const against = check?.against ?? [];
-  const needsSecond = Boolean(act && (h?.second || h?.high || against.length > 0 || (pre?.ravi.length ?? 0) > 0));
-  const blockers = !p.checks ? ["Run the checks first (in “The checks” above): police letter, company papers, SIM swap, who shares the line."] : !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : [...(check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins")), ...(pre?.missing ?? []), ...(p.sentBack?.mine && !reply.trim() ? [`Answer ${p.sentBack.by.split(" ")[0]}'s note in a line first.`] : [])];
+  const reasons = [...(pre?.ravi ?? []).filter(Boolean), ...against.map(x => `you overrule the red check on ${x.label}`)];
+  const needsSecond = !!act && reasons.length > 0;
+  const signoff = needsSecond ? `Ravi Menon must sign. ${reasons.map(r => r[0]!.toUpperCase() + r.slice(1) + ".").join(" ")}` : "";
+  const blockers = !p.checks ? ["Run the checks first (in “The checks” above): police letter, company papers, SIM swap, who shares the line."] : !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : reason === "Other" && note.trim().length < 5 ? ["Explain your reason in the note."] : [...(check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins")), ...(pre?.missing ?? []), ...(p.sentBack?.mine && !reply.trim() ? [`Answer ${p.sentBack.by.split(" ")[0]}'s note in a line first.`] : [])];
   // Smallest cut first: the actions in order of genuine lines they cut off.
   const order = [...p.options].sort((x, y) => (p.hurt.find((h) => h.action === x.action)?.genuine ?? 0) - (p.hurt.find((h) => h.action === y.action)?.genuine ?? 0));
-  const ready = Boolean(act && reason && check && blockers.length === 0);
+  const ready = Boolean(act && reason && pre && check && blockers.length === 0);
 
   if (p.decided) return null;
   return (
@@ -115,7 +118,7 @@ export function AlertDesk(p: AlertDeskProps) {
                 </li>
               ))}
             </ul>
-          ) : (
+          ) : p.lead ? <p>Imran runs the checks.</p> : (
             <div className="mt-1.5 text-[13px]">
               <p className="muted">Police letter, company papers, SIM swap and who shares the line: Telco-A&apos;s system looks each one up and adds the result to your trace.</p>
               <ActForm action={runChecksAction} hidden={{ alert: p.alert }} label="Run the checks" variant="phone" size="sm" testid="run-checks" className="mt-2" pendingLabel="Checking…" />
@@ -148,7 +151,7 @@ export function AlertDesk(p: AlertDeskProps) {
                     </label>
                   ))}
                 </fieldset>
-                <input name="note" placeholder="Why, in your own words" className="input w-full py-2" data-testid="blind-note" />
+                <input name="note" placeholder="Name the piece you read and explain your call in at least six words" maxLength={300} className="input w-full py-2" data-testid="blind-note" />
                 <label className="flex flex-wrap items-center gap-2 text-[13px]">The evidence your call rests on:
                   <select name="piece" className="input max-w-[280px] py-1.5" data-testid="blind-piece" defaultValue="">
                     <option value="">Pick a piece you opened…</option>
@@ -170,15 +173,15 @@ export function AlertDesk(p: AlertDeskProps) {
                   <p className="text-[12px] muted">What you open counts at once. The server checks this list again when you press Sign.</p></div>
               )}
               {!p.pending.mine && (
-                <div className="mt-3 flex flex-wrap items-start gap-3">
-                  <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "yes" }} label="Sign it off" variant="phone" testid="signoff-sign" className="flex min-w-[260px] flex-1 flex-wrap items-center gap-2"
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "yes" }} label="Sign it off" variant="phone" testid="signoff-sign" className="contents [&>button]:row-start-4 [&>button]:col-start-1 [&>p]:col-span-2"
                     blocked={(p.pending.outs ?? []).some((o) => !outV[o.key]) ? "Give your own verdict on each link the analyst ruled out first." : null}>
                     {(p.pending.outs ?? []).length > 0 && (
-                      <div className="w-full space-y-2 border-l-[3px] border-[var(--warn)] px-3 py-1.5 text-[13px]" data-testid="signoff-outs">
+                      <div className="col-span-2 row-start-1 w-full space-y-2 border-l-[3px] border-[var(--warn)] px-3 py-1.5 text-[13px]" data-testid="signoff-outs">
                         <p><b>Your verdict on each link {p.pending.by.split(" ")[0]} ruled out.</b> Put back sends the payment to the bank with the cut.</p>
                         {p.pending.outs!.map((o) => (
                           <div key={o.key} data-testid="signoff-out">
-                            <p><b>{o.who}</b> paid {o.paid} · {o.code}: &ldquo;{o.reason}&rdquo;</p>
+                            <p>{o.conflict && <strong className="text-[var(--bad)]">Records disagree. </strong>}<b>{o.who}</b> paid {o.paid} · {o.code}: &ldquo;{o.reason}&rdquo;</p>
                             {o.refused.length > 0 && <p className="text-[var(--warn)]" data-testid="out-refused">Tried first and refused by the records: {o.refused.join("; ")}.</p>}
                             <ul className="list-disc pl-5 muted" data-testid="out-facts">{o.facts.map((f) => <li key={f}>{f}</li>)}</ul>
                             <select name={`verdict:${o.key}`} value={outV[o.key] ?? ""} onChange={(e) => setOutV((v) => ({ ...v, [o.key]: e.target.value }))} className="input mt-1 py-1.5" data-testid="out-verdict">
@@ -186,15 +189,18 @@ export function AlertDesk(p: AlertDeskProps) {
                               <option value="agree">Agree: it doesn&apos;t belong to this line</option>
                               <option value="putback">Put it back: it belongs to the line</option>
                             </select>
-                            {outV[o.key] === "putback" && <input name={`why:${o.key}`} placeholder="Why it belongs to the line (your words)" className="input mt-1 w-full py-1.5" data-testid="out-why" />}
+                            {(outV[o.key] === "putback" || (o.explain && outV[o.key] === "agree")) && <input name={`why:${o.key}`} placeholder={outV[o.key] === "agree" ? "Why you agree (your words)" : "Why it belongs to the line (your words)"} className="input mt-1 w-full py-1.5" data-testid="out-why" />}
                           </div>
                         ))}
                       </div>
                     )}
-                    <input name="note" placeholder={p.pending.overrules ? "Why the red check doesn't change it (your words)" : "Why you sign it (your words)"} className="input flex-1 py-2" data-testid="signoff-why" />
+                    <label className="col-span-2 row-start-2 text-[13px]">
+                      {p.pending.gatewayCalls ? `The AI says suspending the trunk stops all ${p.pending.gatewayCalls} calls. Why isn’t the trunk alone enough? Name the trunk in your answer.` : p.pending.overrules ? "Why doesn’t the red check change your call?" : "Why do you agree?"}
+                      <input name="note" placeholder="Explain in your own words (at least six words)" maxLength={500} className="input mt-1 py-2" data-testid="signoff-why" />
+                    </label>
                   </ActForm>
-                  <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "no" }} label="Send back" variant="danger" testid="signoff-sendback" className="flex min-w-[260px] flex-1 items-center gap-2">
-                    <input name="note" placeholder="Why (the analyst sees this)" className="input flex-1 py-2" data-testid="signoff-note" />
+                  <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "no" }} label="Send back" variant="danger" testid="signoff-sendback" className="contents [&>button]:row-start-4 [&>button]:col-start-2 [&>p]:col-span-2">
+                    <input name="note" placeholder="If sending back, tell Imran what to change" className="input col-span-2 row-start-3 py-2" data-testid="signoff-note" />
                   </ActForm>
                 </div>
               )}
@@ -212,7 +218,7 @@ export function AlertDesk(p: AlertDeskProps) {
           <fieldset className="grid gap-1.5 sm:grid-cols-2">
             {order.map((o) => (
               <label key={o.action} className={`flex items-start gap-2 rounded-xl px-2.5 py-2 text-[13.5px] ${o.ready ? "cursor-pointer hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" : "opacity-60"}`} data-testid={`desk-opt-${o.action}`}>
-                <input type="radio" name="action" value={o.action} disabled={!o.ready} checked={act === o.action} onChange={() => { setAct(o.action); setAnswers({}); }} className="mt-1 accent-[var(--phone)]" />
+                <input type="radio" name="action" value={o.action} disabled={!o.ready} checked={act === o.action} onChange={() => { setAct(o.action); setAnswers({}); setCheck(null); setPre(null); if (o.action !== p.ai.suggest && reason === "Signals match the suggestion") setReason(""); }} className="mt-1 accent-[var(--phone)]" />
                 <span>{p.labels[o.action]}{o.action === p.ai.suggest && <span className="chip chip-grey ml-1.5">AI</span>}
                   {(() => { const g = p.hurt.find((x) => x.action === o.action)?.genuine ?? 0; return <span className={`block text-[12px] ${g ? "text-[var(--warn)]" : "muted"}`} data-testid="opt-cuts">{g ? `Cuts ${g} genuine line${g === 1 ? "" : "s"}` : "Cuts no genuine line"}</span>; })()}
                   {!o.ready && <span className="block text-[12px] muted">Needs: {o.missing.join("; ")}. <a className="link" href={`/telco/work?alert=${p.alert}`} data-testid={`desk-find-${o.action}`}>Find it</a></span>}</span>
@@ -234,23 +240,26 @@ export function AlertDesk(p: AlertDeskProps) {
           <div className="flex flex-wrap gap-3">
             <select name="reason" className="input max-w-[360px]" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="desk-reason">
               <option value="">Why (pick one)…</option>
-              {p.reasons.map((r) => <option key={r} value={r}>{r}</option>)}
+              {p.reasons.filter(r => act === p.ai.suggest || r !== "Signals match the suggestion").map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
-            <input name="note" placeholder="Note (optional; needed for Other)" className="input min-w-[200px] flex-1" />
+            <input name="note" value={note} onChange={e => setNote(e.target.value)} placeholder="Note (optional; needed for Other)" className="input min-w-[200px] flex-1" />
           </div>
           {p.reportable && p.linked.length > 0 && (
             <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" name="report" defaultChecked className="mt-0.5" data-testid="desk-report" />
               <span>Report the linked phones to DoT ({p.linked.join(", ")}). The report states only what your trace shows.</span></label>
           )}
-          {needsSecond && <p className="text-[12.5px]" data-testid="desk-second">Ravi Menon, the shift lead, signs this on his own login, because {[h?.high && "it is high impact", h?.second && "it cuts off genuine lines", against.length > 0 && "you overrule a red check", ...(pre?.ravi ?? []).filter((r) => !/genuine|gateway|handset/.test(r))].filter(Boolean).join(" and ")}.</p>}
+          {needsSecond && <p className="text-[12.5px]" data-testid="desk-second">{signoff}</p>}
           {act && pre && (
             <div className="rounded-xl border border-[var(--line-strong)] p-3" data-testid="precheck">
               <p className="label">Before it goes out: read it back</p>
               <dl className="mt-1.5 grid gap-x-4 gap-y-1 text-[13px] sm:grid-cols-[150px_1fr]">
+                <dt>Reason</dt><dd>{reason}{note.trim() && ` — ${note.trim()}`}</dd>
+                {reply.trim() && <><dt>Your reply</dt><dd>{reply}</dd></>}
+                {against.map(x => <div className="contents" key={x.key}><dt>{x.label}</dt><dd>{answers[x.key]}</dd></div>)}
                 {pre.lines.map((x) => (
                   <div key={x.label} className="contents" data-testid="precheck-line" data-tone={x.tone}>
                     <dt className="font-medium">{x.label}</dt>
-                    <dd className={x.tone === "bad" ? "text-[var(--bad)]" : x.tone === "warn" ? "text-[var(--warn)]" : x.tone === "good" ? "text-[var(--good,#1a7f4b)]" : ""}>{x.text}</dd>
+                    <dd className={x.tone === "bad" ? "text-[var(--bad)]" : x.tone === "warn" ? "text-[var(--warn)]" : x.tone === "good" ? "text-[var(--good,#1a7f4b)]" : ""}>{x.label === "Sign-off" && needsSecond ? signoff : x.text}</dd>
                   </div>
                 ))}
               </dl>
