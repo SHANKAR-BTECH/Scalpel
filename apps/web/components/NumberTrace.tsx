@@ -271,13 +271,17 @@ function BlastLine({ b, action }: { b?: BlastView; action: TAction }) {
 }
 
 /** Four columns joined by threads. Columns appear as the trace reaches them. */
-export function Graph({ view, step, out, glow, mark, onPick }: { view: TraceView; step: number; out?: Set<string>;
+export function Graph({ view, step, out, glow, mark, onPick, calm, next }: { view: TraceView; step: number; out?: Set<string>;
   /** Money paths shine and flow toward the bank (the AI's analysis graph). */
   glow?: boolean;
   /** People to point out: the AI's doubts (yellow) and the links to check (dashed). */
   mark?: Record<string, "doubt" | "spot" | "done">;
   /** A click on a person in the graph. */
-  onPick?: (id: string) => void }) {
+  onPick?: (id: string) => void;
+  /** Work map: neutral boxes and grey lines, so only the marks stand out. */
+  calm?: boolean;
+  /** The person to work next (drawn in ink, tagged NEXT). */
+  next?: string | null }) {
   const cols: { title: string; nodes: TNode[]; more: number; at: number }[] = [
     { title: "SIMs", nodes: view.sims, more: view.simsMore, at: 2 },
     { title: "People called", nodes: view.people, more: view.peopleMore, at: 4 },
@@ -292,7 +296,7 @@ export function Graph({ view, step, out, glow, mark, onPick }: { view: TraceView
   const pos = new Map<string, { x: number; y: number; w: number }>();
   cols.forEach((c, ci) => { const n = c.nodes.length + (c.more ? 1 : 0); c.nodes.forEach((nd, i) => pos.set(nd.id, { x: xs[ci + 1]!, y: y(i, n), w: NW[ci + 1]! })); });
   const dev = { x: xs[0]!, y: y(0, 1), w: NW[0]! };
-  const tone = (t: TNode["tone"]) => t === "victim" ? "var(--bad)" : t === "bank" ? "var(--accent)" : t === "forward" ? "var(--warn)" : t === "customer" ? "var(--good)" : "var(--phone)";
+  const tone = (t: TNode["tone"]) => calm ? "#bdbdbd" : t === "victim" ? "var(--bad)" : t === "bank" ? "var(--accent)" : t === "forward" ? "var(--warn)" : t === "customer" ? "var(--good)" : "var(--phone)";
   return (
     <div className="mt-4 overflow-x-auto" data-testid="trace-graph">
       <svg viewBox={`0 0 ${W} ${H}`} className="min-w-[760px]" role="img" aria-label="Trace from the handset to its SIMs, the people called and the bank complaints">
@@ -308,16 +312,17 @@ export function Graph({ view, step, out, glow, mark, onPick }: { view: TraceView
           if (!a || !b) return null;
           const late = t.startsWith("b:");
           const cut = out?.has(f) || out?.has(t);
-          return <path key={i} d={curve(a.x + a.w, a.y + 18, b.x, b.y + 18)} fill="none" stroke={cut ? "#bbb" : late ? "var(--accent)" : "var(--bad)"} strokeDasharray={cut ? "4 4" : undefined} strokeWidth={glow && !cut ? 1.8 : 1.2} opacity={step >= (late ? 6 : 4) ? (cut ? 0.6 : glow ? 0.85 : 0.4) : 0}
+          const hot = calm && next === t;
+          return <path key={i} d={curve(a.x + a.w, a.y + 18, b.x, b.y + 18)} fill="none" stroke={calm ? (hot ? "var(--fg)" : "#d6d6d6") : cut ? "#bbb" : late ? "var(--accent)" : "var(--bad)"} strokeDasharray={cut ? "4 4" : undefined} strokeWidth={glow && !cut ? 1.8 : 1.2} opacity={step >= (late ? 6 : 4) ? (calm ? (hot ? 0.9 : 1) : cut ? 0.6 : glow ? 0.85 : 0.4) : 0}
             className={glow && !cut ? "flow" : undefined} filter={glow && !cut ? "url(#money-glow)" : undefined} style={{ transition: `opacity .6s ${i * 40}ms` }} />;
         })}
-        <Node x={dev.x} y={dev.y} w={dev.w} label={view.device.label} sub={view.device.sub} color="var(--phone)" on={step >= 1} strong />
+        <Node x={dev.x} y={dev.y} w={dev.w} label={view.device.label} sub={view.device.sub} color={calm ? "var(--fg)" : "var(--phone)"} on={step >= 1} strong calm={calm} />
         {cols.map((c, ci) => {
           const n = c.nodes.length + (c.more ? 1 : 0);
           return (
             <g key={c.title}>
               {c.nodes.map((nd, i) => <Node key={nd.id} x={xs[ci + 1]!} y={y(i, n)} w={NW[ci + 1]!} label={nd.label} sub={out?.has(nd.id) ? "ruled out" : nd.sub} color={out?.has(nd.id) ? "#bbb" : tone(nd.tone)} on={step >= c.at} delay={i * 70} struck={out?.has(nd.id)}
-                mark={mark?.[nd.id]} onPick={onPick && mark?.[nd.id] ? () => onPick(nd.id) : undefined} />)}
+                mark={mark?.[nd.id]} onPick={onPick && mark?.[nd.id] ? () => onPick(nd.id) : undefined} calm={calm} next={next === nd.id} />)}
               {c.more > 0 && <text x={xs[ci + 1]! + 10} y={y(c.nodes.length, n) + 22} fontSize={12} fill="var(--muted)" opacity={step >= c.at ? 1 : 0} style={{ transition: "opacity .4s" }}>+ {c.more} more</text>}
             </g>
           );
@@ -327,15 +332,24 @@ export function Graph({ view, step, out, glow, mark, onPick }: { view: TraceView
   );
 }
 
-function Node({ x, y, w, label, sub, color, on, delay = 0, strong, struck, mark, onPick }: { x: number; y: number; w: number; label: string; sub: string; color: string; on: boolean; delay?: number; strong?: boolean; struck?: boolean; mark?: "doubt" | "spot" | "done"; onPick?: () => void }) {
+function Node({ x, y, w, label, sub, color, on, delay = 0, strong, struck, mark, onPick, calm, next }: { x: number; y: number; w: number; label: string; sub: string; color: string; on: boolean; delay?: number; strong?: boolean; struck?: boolean; mark?: "doubt" | "spot" | "done"; onPick?: () => void; calm?: boolean; next?: boolean }) {
   const still = useStill();
   // Waiting nodes stay readable (grey edge); when the trace reaches them they spring in with their colour.
   return (
     <motion.g initial={false} animate={{ opacity: on ? 1 : 0, scale: on ? 1 : 0.9, x: on ? 0 : -12, y: on ? 0 : 10 }} transition={still ? {duration:0} : { type: "spring", stiffness: 420, damping: 26, delay: on ? delay / 1000 : 0 }} style={{ transformOrigin: `${x + w / 2}px ${y + 19}px` }}>
-      {mark && on && <rect x={x - 4} y={y - 4} width={w + 8} height={46} fill={mark === "doubt" ? "var(--hi, #ffe14d)" : "none"} opacity={mark === "doubt" ? 0.55 : 1} stroke={mark === "done" ? "var(--good)" : "var(--fg)"} strokeWidth={1.2} strokeDasharray={mark === "spot" ? "4 3" : undefined} data-mark={mark} />}
-      <rect x={x} y={y} width={w} height={38} rx={4} fill="#fff" stroke={on ? color : "#d4d4d4"} strokeWidth={on && strong ? 1.6 : 1} onClick={onPick} style={onPick ? { cursor: "pointer" } : undefined} />
-      <rect x={x} y={y + 8} width={3} height={22} fill={on ? color : "#c8c8c8"} />
-      <text x={x + 11} y={y + 16} fontSize={12.5} fontWeight={600} fill={struck ? "var(--muted)" : "var(--fg)"} textDecoration={struck ? "line-through" : undefined} fontFamily={label.startsWith("+") || /^\d/.test(label) ? "var(--font-mono)" : undefined}>{clip(label, Math.floor(w / 7.4))}</text>
+      {!calm && mark && on && <rect x={x - 4} y={y - 4} width={w + 8} height={46} fill={mark === "doubt" ? "var(--hi, #ffe14d)" : "none"} opacity={mark === "doubt" ? 0.55 : 1} stroke={mark === "done" ? "var(--good)" : "var(--fg)"} strokeWidth={1.2} strokeDasharray={mark === "spot" ? "4 3" : undefined} data-mark={mark} />}
+      <rect x={x} y={y} width={w} height={38} rx={calm ? 0 : 4} fill="#fff" stroke={on ? (calm && (mark === "doubt" || mark === "spot") ? "var(--fg)" : color) : "#d4d4d4"} strokeWidth={next ? 2.4 : calm && (mark === "doubt" || mark === "spot") ? 1.4 : on && strong ? 1.6 : 1} onClick={onPick} style={onPick ? { cursor: "pointer" } : undefined} data-mark={calm ? mark : undefined} data-next={next ? "yes" : undefined} />
+      {!calm && <rect x={x} y={y + 8} width={3} height={22} fill={on ? color : "#c8c8c8"} />}
+      {calm && mark && on && (() => {
+        // One tag per person, top right: what to do with it, or that it's done.
+        const t = mark === "done" ? "✓ DONE" : next ? (mark === "doubt" ? "NEXT · DOUBT" : "NEXT · CHECK") : mark === "doubt" ? "DOUBT" : "CHECK";
+        const tw = t.length * 6.4 + 10;
+        return <g onClick={onPick} style={onPick ? { cursor: "pointer" } : undefined} data-testid="map-tag">
+          <rect x={x + w - tw - 4} y={y + 4} width={tw} height={14} fill={mark === "done" ? "#fff" : next ? "var(--fg)" : "var(--hi, #ffe14d)"} stroke={mark === "done" ? "none" : "var(--fg)"} strokeWidth={0.8} />
+          <text x={x + w - tw + 1} y={y + 14.5} fontSize={9.5} fontFamily="var(--font-mono)" letterSpacing=".04em" fill={mark === "done" ? "var(--good)" : next ? "#fff" : "var(--fg)"}>{t}</text>
+        </g>;
+      })()}
+      <text x={x + 11} y={y + 16} fontSize={12.5} fontWeight={600} fill={struck ? "var(--muted)" : "var(--fg)"} textDecoration={struck ? "line-through" : undefined} fontFamily={label.startsWith("+") || /^\d/.test(label) ? "var(--font-mono)" : undefined}>{clip(label, Math.floor((calm && mark ? w - 90 : w) / 7.4))}</text>
       <text x={x + 11} y={y + 31} fontSize={11} fill="var(--muted)">{clip(sub, Math.floor(w / 6))}</text>
     </motion.g>
   );
