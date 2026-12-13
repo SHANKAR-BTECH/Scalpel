@@ -123,13 +123,13 @@ export function AlertDesk(p: AlertDeskProps) {
           )}
         </div>
         {p.hideAi ? (
-          <p className="border border-[var(--line)] p-3 text-[13px]" data-testid="ai-hidden">Telco-A&apos;s AI suggestion and {p.pending?.by.split(" ")[0] ?? "the analyst"}&apos;s call stay hidden until you record your own call. Who gets hurt and the checks are facts from the records: use them.</p>
+          <p className="border border-[var(--line)] p-3 text-[13px]" data-testid="ai-hidden">Telco-A&apos;s AI suggestion and {p.pending ? <>{p.pending.by.split(" ")[0]}&apos;s call stay hidden until you record your own call.</> : <>the analyst&apos;s work stay hidden from you on an open alert: you see them when the analyst asks you to sign and you have recorded your own call.</>} Who gets hurt and the checks are facts from the records: use them.</p>
         ) : (
         <div data-testid="ai-suggests">
           <p className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />Telco-A&apos;s AI suggests</p>
           <p className="mt-1.5 text-[13.5px] font-semibold">{p.labels[p.ai.suggest]} <span className="font-normal muted">(scorecard {Math.round(p.ai.confidence * 100)}/100, network signals only)</span></p>
           <ul className="mt-1 list-disc pl-5 text-[12.5px] muted">{p.ai.drivers.map((d) => <li key={d}>{d}</li>)}</ul>
-          <p className="mt-1 text-[12px] muted">The scorecard counts network signals. It does not read the checks or the trace links ruled out. {p.lead ? "Your signature is yours." : "The call is yours."}</p>
+          <p className="mt-1 text-[12px] muted">The scorecard counts network signals. It does not read the checks or the trace links ruled out. {p.lead ? "" : "The call is yours."}</p>
         </div>
         )}
       </div>

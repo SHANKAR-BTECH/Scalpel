@@ -146,13 +146,13 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
           opened={Object.fromEntries([...mine.entries()].map(([k, v]) => [k, when(v)]))}
           strip={people.filter((uid) => uid !== me.id).map((uid) => `${first(uid)} ${myPieces(d, a.id, uid).size} of ${keys.length}`)}
           count={{ ok: Boolean(ok), typed: ok?.typed ?? null, wrong, locked: countLocked(d, a.id, me.id), left: Math.max(0, COUNT_TRIES - wrong) }}
-          lead={lead && !leadCounts ? { analyst: first(analystId), result: hideAi ? `${first(analystId)}'s count shows after you record your own call.` : ok ? `${first(analystId)} counted ${ok.typed}: it matches the records${wrong ? ` (after ${wrong} wrong tr${wrong === 1 ? "y" : "ies"})` : ""}.` : countLocked(d, a.id, analystId) ? `${first(analystId)}'s count missed ${COUNT_TRIES} times and is locked: check this piece yourself.` : `${first(analystId)} has not counted it yet.` } : null} /></div>;
+          lead={lead && !leadCounts ? { analyst: first(analystId), result: hideAi ? (pendNow ? `${first(analystId)}'s count shows after you record your own call.` : `${first(analystId)}'s count shows when he asks you to sign and you have recorded your own call.`) : ok ? `${first(analystId)} counted ${ok.typed}: it matches the records${wrong ? ` (after ${wrong} wrong tr${wrong === 1 ? "y" : "ies"})` : ""}.` : countLocked(d, a.id, analystId) ? `${first(analystId)}'s count missed ${COUNT_TRIES} times and is locked: check this piece yourself.` : `${first(analystId)} has not counted it yet.` } : null} /></div>;
       })()}
       {(() => {
         const at = atMe;
         const pend = pendNow;
         const ai = new Set((aiDraftTrace(a.id)?.pins ?? []).map(pinKey)), auto = new Set(autoChecks(a.id).pins.map(pinKey));
-        const who = (uid: string) => userById(uid)?.name.split(" ")[0] ?? uid;
+        const who = (uid: string) => (uid === me.id ? "you" : userById(uid)?.name.split(" ")[0] ?? uid);
         const view = traceView(a);
         // The graph's people show what the bank can still hold from each one's payment.
         const here = new Map(at.links.map((l) => [l.key, l]));
@@ -163,7 +163,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
             putBack: Boolean(l.review.putBack), was: l.review.putBack ? (() => { const w = [...d.reviewLog].reverse().find((r) => r.alert === a.id && r.link === l.key && r.verdict === "ruled-out"); return w ? `${who(w.by)} had ruled it out (${CODE[w.code ?? "OTHER"] ?? "Other"}): "${w.reason}".` : null; })() : null } : null }))}
           lead={lead ? { analyst: first(analystId) } : null} codes={RULEOUT_CODES}
           all={at.all} kept={hideAi ? at.all : at.kept} ruledOut={hideAi ? 0 : at.ruledOut} smallest={hideAi ? null : a.ai.smallest ?? null}
-          aiNote={hideAi ? `${at.all.paidLinks} of ${at.all.people} people paid after a call. The AI's view and the analyst's verdicts show after you record your own call.` : at.aiNote}
+          aiNote={hideAi ? `${at.all.paidLinks} of ${at.all.people} people paid after a call. ${pendNow ? "The AI's view and the analyst's verdicts show after you record your own call." : "The AI's view and the analyst's verdicts show when he asks you to sign and you have recorded your own call."}` : at.aiNote}
           pins={hideAi ? [] : (tr?.pins ?? []).map((x) => ({ label: x.label, source: ai.has(pinKey(x)) ? "AI" : auto.has(pinKey(x)) ? "Automatic" : who(tr!.by) }))}
           locked={t ? "Decided: the trace is locked as the evidence on file." : pend ? (lead ? `Waiting for your sign-off: the trace is frozen as ${first(analystId)} sent it.` : "Waiting for the shift lead's sign-off: the trace is frozen until he signs or sends it back.") : null} /></div>;
       })()}
@@ -209,10 +209,10 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
                 const putBack = Object.values(rec.lead?.verdicts ?? {}).filter((v) => v === "putback").length;
                 return <>
                   <li>{A} opened {rec.pieces.length} of {keys.length} evidence pieces and {rec.linksOpened} trace links.</li>
-                  <li data-testid="record-links">{rec.paidKept !== undefined ? <>Of {(rec.paidKept ?? 0) + (rec.paidRuledOut ?? 0)} paid links counted here {A} kept {rec.paidKept} and ruled out {rec.paidRuledOut}{putBack ? `; ${L} put ${putBack} back` : ""}{rec.otherAlert ? `. ${rec.otherAlert} more are counted on other alerts` : ""}.</> : <>Links judged: {rec.kept} kept, {rec.ruledOut} ruled out.</>}{rec.fastBulk ? " Paid links kept within seconds of opening (flagged to the shift lead)." : ""}</li>
+                  <li data-testid="record-links">{rec.paidKept !== undefined ? <>Of {(rec.paidKept ?? 0) + (rec.paidRuledOut ?? 0)} paid links counted here, {A === "You" ? "you" : A} kept {rec.paidKept} and ruled out {rec.paidRuledOut}{putBack ? `; ${L === "You" ? "you" : L} put ${putBack} back` : ""}{rec.otherAlert ? `. ${rec.otherAlert} more are counted on other alerts` : ""}.</> : <>Links judged: {rec.kept} kept, {rec.ruledOut} ruled out.</>}{rec.fastBulk ? " Paid links kept within seconds of opening (flagged to the shift lead)." : ""}</li>
                   <li>{A === "You" ? "Your" : `${A}'s`} count: {rec.counts.some((c) => c.ok) ? `right${rec.counts.length > 1 ? ` after ${rec.counts.length - 1} wrong tr${rec.counts.length === 2 ? "y" : "ies"}` : " first time"}` : rec.countLocked ? `locked after ${COUNT_TRIES} wrong tries` : "not done"}.</li>
                   {rec.reply && <li>Answer to the shift lead&apos;s send-back: &ldquo;{rec.reply}&rdquo;</li>}
-                  {rec.lead ? <li data-testid="record-lead">{L} made {L === "You" ? "your" : "his"} own call first: {ACTION_LABEL[rec.lead.action as keyof typeof ACTION_LABEL] ?? rec.lead.action} ({rec.lead.same ? "same as the analyst" : "different from the analyst"}), resting on {rec.lead.piece ? PIECE_TITLE[rec.lead.piece as keyof typeof PIECE_TITLE] ?? rec.lead.piece : "no piece"}: &ldquo;{rec.lead.note}&rdquo;. {L} opened {rec.lead.pieces.length} pieces and {rec.lead.linksOpened} links, then signed{rec.lead.countLocked ? `; ${L === "You" ? "your" : "his"} own count also missed ${COUNT_TRIES} times (compliance was told)` : rec.lead.counted ? ` after counting it ${L === "You" ? "yourself" : "himself"}` : ""}.</li>
+                  {rec.lead ? <li data-testid="record-lead">{L} made {L === "You" ? "your" : "his"} own call first: {ACTION_LABEL[rec.lead.action as keyof typeof ACTION_LABEL] ?? rec.lead.action} ({rec.lead.same ? `same as ${A === "You" ? "yours" : `${A}'s`}` : `different from ${A === "You" ? "yours" : `${A}'s`}`}), resting on {rec.lead.piece ? PIECE_TITLE[rec.lead.piece as keyof typeof PIECE_TITLE] ?? rec.lead.piece : "no piece"}: &ldquo;{rec.lead.note}&rdquo;. {L} opened {rec.lead.pieces.length} pieces and {rec.lead.linksOpened} links, then signed{rec.lead.countLocked ? `; ${L === "You" ? "your" : "his"} own count also missed ${COUNT_TRIES} times (compliance was told)` : rec.lead.counted ? ` after counting it ${L === "You" ? "yourself" : "himself"}` : ""}.</li>
                     : <li>{t.second ? `Signed by ${t.second}.` : "Made alone: the shift lead may spot-check it."}</li>}
                   {rec.lead?.verdicts && Object.keys(rec.lead.verdicts).length > 0 && <li data-testid="record-verdicts">{L === "You" ? "Your" : `${L}'s`} verdict on the links {A === "You" ? "you" : A} ruled out: {Object.entries(rec.lead.verdicts).map(([k, v]) => `${atMe.links.find((l) => l.key === k)?.who ?? k} ${v === "putback" ? "put back (the bank was told)" : "agreed"}`).join("; ")}.</li>}
                   {rec.leadNote && <li>{L} signed it with: &ldquo;{rec.leadNote}&rdquo;</li>}
@@ -249,7 +249,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
       <details className="mt-5" open={Boolean(more) || Boolean(t)} data-testid="investigate">
         <summary className="cursor-pointer text-[14px] font-medium">More tools: the workbench, the call-by-call replay, numbers shown on screens, and the police packet</summary>
       <div className="mt-3">
-        {hideAi ? <p className="text-[13px] muted" data-testid="tools-hidden">The workbench shows the AI&apos;s suggestion and the analyst&apos;s pins: it opens after you record your own call.</p> : <NumberTrace
+        {hideAi ? <p className="text-[13px] muted" data-testid="tools-hidden">The workbench shows the AI&apos;s suggestion and the analyst&apos;s pins: it opens {pendNow ? "after you record your own call" : "when the analyst asks you to sign and you have recorded your own call"}.</p> : <NumberTrace
           a={a} view={traceView(a)} labels={ACTION_LABEL} reasons={TREASONS} now={d.now} trace={trace} needs={checkTrace(a.id, []).actions} packetAt={d.packets.get(a.id) ?? null}
           blasts={blasts} peers={TELCO_PEERS} groups={groups} groupLog={groupLog} shops={shops} groupLabels={GROUP_LABEL}
           linked={a.linked.map((l) => ({ ...l, band: BAND[band(l.msisdn)] ?? band(l.msisdn) }))}

@@ -34,9 +34,10 @@ export function RuleoutPanel(p: {
                 <option value="agree">Agree: it doesn&apos;t belong to this line</option>
                 <option value="putback">Put it back: the bank is told</option>
               </select>
+              {v[l.key] === "putback" && <input name={`why:${l.key}`} placeholder="Why it belongs to the line (your words)" className="input min-w-[240px] flex-1 py-1.5" data-testid="ruleout-why" />}
             </label>
           ))}
-          <input name="note" placeholder="Why (your words)" className="input w-full py-2" data-testid="ruleout-note" />
+          <input name="note" placeholder="Your review in a line (your words)" className="input w-full py-2" data-testid="ruleout-note" />
         </ActForm>
       ) : <p className="mt-2 text-[13px] muted" data-testid="ruleout-waiting">Waiting for the shift lead&apos;s review. The line is already cut.</p>}
     </section>

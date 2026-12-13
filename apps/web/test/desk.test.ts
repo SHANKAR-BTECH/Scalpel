@@ -1819,3 +1819,50 @@ describe("Imran cycle 5: burst opens count as fast even if the keep waits", () =
     } finally { vi.useRealTimers(); }
   });
 });
+
+describe("Imran cycle 6: the lead only reads and signs; nothing changes while a call waits", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("the shift lead can't run checks, save a trace, act on a group or a shop", async () => {
+    const { runAlertChecks, saveTrace, telcoGroup, telcoShop } = await import("@/lib/server/desk");
+    await expect(runAlertChecks(ravi, "GW-1")).rejects.toThrow(/shift lead reads and signs/);
+    await expect(saveTrace(ravi, "GW-1", [], [], "")).rejects.toThrow(/shift lead reads and signs/);
+    await expect(telcoGroup(ravi, "GW-1", "x", "LEAVE", ["x"], "")).rejects.toThrow(/shift lead reads and signs/);
+    await expect(telcoShop(ravi, "GW-1", "x")).rejects.toThrow(/shift lead reads and signs/);
+  });
+  it("a group action is refused while the call waits for Ravi's sign-off", async () => {
+    const { runAlertChecks, telcoGroup } = await import("@/lib/server/desk");
+    const { alertTrace } = await import("@/lib/server/telcotrace");
+    await runAlertChecks(imran, "GW-1");
+    const paid = alertTrace(await desk(), alertById("GW-1")!).links.find((l) => l.paid && !l.alsoOn)!;
+    await reviewLink(imran, "GW-1", paid.key, "ruled-out", "This person called the trunk's owner back about a parcel, not a scam");
+    await readEvidence(imran, "GW-1"); await keepOne(imran, "GW-1");
+    const tr = (await desk()).traces.get("GW-1")!;
+    const cite = checkTrace("GW-1", tr.pins).pins.filter((x) => !x.against.includes("SUSPEND_TRUNK")).map((x) => x.key);
+    await telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} });
+    expect((await desk()).telcoPending.at(-1)!.status).toBe("pending");
+    await expect(telcoGroup(imran, "GW-1", "x", "LEAVE", ["x"], "")).rejects.toThrow(/waits for the shift lead/);
+  });
+  it("verdicts for links that weren't ruled out are ignored, and a put-back changes the fingerprint", async () => {
+    const { runAlertChecks } = await import("@/lib/server/desk");
+    const { alertTrace } = await import("@/lib/server/telcotrace");
+    await runAlertChecks(imran, "GW-1");
+    const links = alertTrace(await desk(), alertById("GW-1")!).links.filter((l) => l.paid && !l.alsoOn);
+    const [out, other] = links;
+    await reviewLink(imran, "GW-1", out!.key, "ruled-out", "This person called the trunk's owner back about a parcel, not a scam");
+    await readEvidence(imran, "GW-1"); await keepOne(imran, "GW-1");
+    const h0 = reviewsHash(await desk(), "GW-1");
+    const tr = (await desk()).traces.get("GW-1")!;
+    const cite = checkTrace("GW-1", tr.pins).pins.filter((x) => !x.against.includes("SUSPEND_TRUNK")).map((x) => x.key);
+    await telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} });
+    const x = (await desk()).telcoPending.at(-1)!;
+    await telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The switch log shows the trunk carried every spoofed call", await leadReads("GW-1"));
+    await telcoSignoff(ravi, x.sid, true, "The trunk called this person first so the payment belongs here",
+      { [out!.key]: "putback", [other!.key]: "putback", junk: "putback" },
+      { [out!.key]: "The trunk called this person first, then the payment followed", [other!.key]: "Not a rule-out but trying anyway here" });
+    const d = await desk();
+    expect(d.linkReviews.get("GW-1")!.get(out!.key)).toMatchObject({ by: "ravi", putBack: true });
+    expect(d.linkReviews.get("GW-1")!.get(other!.key)?.putBack).toBeFalsy();
+    expect(d.linkReviews.get("GW-1")!.has("junk")).toBe(false);
+    expect(reviewsHash(d, "GW-1")).not.toBe(h0);
+  });
+});

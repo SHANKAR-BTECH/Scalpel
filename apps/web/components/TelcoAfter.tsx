@@ -20,7 +20,7 @@ export function TelcoAfter(p: TelcoAfterProps) {
   const stopped = p.cut && p.since.calls === 0;
   return (
     <section className="card p-4" data-testid="telco-after">
-      <h2 className="flex items-center gap-2"><Activity size={17} aria-hidden />4 · After your call</h2>
+      <h2 className="flex items-center gap-2"><Activity size={17} aria-hidden />4 · After the call</h2>
       <p className="mt-1 text-[13px] muted">{p.action}, {p.ago}. Telco-A&apos;s records since then:</p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <div className={`rounded-xl px-3 py-2.5 ${stopped ? "bg-[var(--good-tint,#eaf7ef)]" : p.cut ? "bg-[var(--bad-tint,#fdecec)]" : "bg-white/70"}`} data-testid="after-calls" data-stopped={stopped ? "yes" : "no"}>

@@ -107,7 +107,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
                   {mine && out && <ActForm action={reviewLinkAction} hidden={{ alert: p.alert, link: l.key, verdict: "kept" }} label={<><Undo2 size={12} aria-hidden />Put back</>} variant="ghost" size="sm" testid="link-put-back" />}
                 </span>
               </div>
-              {l.review?.putBack && <p className="mt-1 text-[12.5px]" data-testid="link-putback">{l.review.was ? <>{l.review.was} </> : null}{l.review.by} put it back, {l.review.at}: &ldquo;{l.review.reason.replace(/^Put back by the shift lead: /, "")}&rdquo;</p>}
+              {l.review?.putBack && <p className="mt-1 text-[12.5px]" data-testid="link-putback">{l.review.was ? <>{l.review.was} </> : null}{l.review.by.charAt(0).toUpperCase() + l.review.by.slice(1)} put it back, {l.review.at}: &ldquo;{l.review.reason.replace(/^Put back by the shift lead: /, "")}&rdquo;</p>}
               {(out || l.review?.putBack) && (l.review!.refused?.length ?? 0) > 0 && <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-testid="link-refused">Tried first, refused by the records: {l.review!.refused!.join("; ")}.</p>}
               {out && (l.review!.facts?.length ?? 0) > 0 && <ul className="mt-1 list-disc pl-5 text-[12px] muted" data-testid="link-facts"><li className="list-none -ml-5 font-medium">What the records say:</li>{l.review!.facts!.map((f) => <li key={f}>{f}</li>)}</ul>}
               {out && <p className="mt-1 text-[12.5px] text-[var(--warn)]" data-testid="link-ruled">Ruled out by {l.review!.by}, {l.review!.at}{l.review!.code && p.codes?.[l.review!.code] ? <> · <b>{(p.codes[l.review!.code] ?? "").replace(/ \(.*\)$/, "")}</b></> : null}: &ldquo;{l.review!.reason}&rdquo;</p>}
@@ -116,7 +116,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
                   blocked={l.paid && p.codes && !code ? "Pick the reason the records can check." : null}>
                   {l.paid && p.codes && <select name="code" value={code} onChange={(e) => setCode(e.target.value)} className="input py-1.5" data-testid="link-code">
                     <option value="">Why? The records check it</option>
-                    {Object.entries(p.codes).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    {Object.entries(p.codes).map(([k, v]) => <option key={k} value={k}>{k === "OTHER" ? "Other (the shift lead checks it before the cut)" : v}</option>)}
                   </select>}
                   <input name="reason" placeholder="Why this person doesn't belong to this line (your words)" className="input min-w-[260px] flex-1 py-1.5" data-testid="link-reason" />
                 </ActForm>
