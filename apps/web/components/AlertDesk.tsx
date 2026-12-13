@@ -76,7 +76,7 @@ export function AlertDesk(p: AlertDeskProps) {
   }, [key, p.alert, tick]);
   const h = act ? p.hurt.find((x) => x.action === act) : null;
   const against = check?.against ?? [];
-  const needsSecond = Boolean(act && (h?.second || h?.high || against.length > 0));
+  const needsSecond = Boolean(act && (h?.second || h?.high || against.length > 0 || (pre?.ravi.length ?? 0) > 0));
   const blockers = !p.checks ? ["Run the checks first (in “The checks” above): police letter, company papers, SIM swap, who shares the line."] : !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : [...(check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins")), ...(pre?.missing ?? []), ...(p.sentBack?.mine && !reply.trim() ? [`Answer ${p.sentBack.by.split(" ")[0]}'s note in a line first.`] : [])];
   // Smallest cut first: the actions in order of genuine lines they cut off.
   const order = [...p.options].sort((x, y) => (p.hurt.find((h) => h.action === x.action)?.genuine ?? 0) - (p.hurt.find((h) => h.action === y.action)?.genuine ?? 0));
@@ -127,7 +127,7 @@ export function AlertDesk(p: AlertDeskProps) {
           <p className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />Telco-A&apos;s AI suggests</p>
           <p className="mt-1.5 text-[13.5px] font-semibold">{p.labels[p.ai.suggest]} <span className="font-normal muted">(scorecard {Math.round(p.ai.confidence * 100)}/100, network signals only)</span></p>
           <ul className="mt-1 list-disc pl-5 text-[12.5px] muted">{p.ai.drivers.map((d) => <li key={d}>{d}</li>)}</ul>
-          <p className="mt-1 text-[12px] muted">The scorecard counts network signals. It does not read the checks or the trace links you rule out. The call is yours.</p>
+          <p className="mt-1 text-[12px] muted">The scorecard counts network signals. It does not read the checks or the trace links ruled out. {p.lead ? "The analyst's call and your signature are yours." : "The call is yours."}</p>
         </div>
         )}
       </div>
@@ -157,10 +157,10 @@ export function AlertDesk(p: AlertDeskProps) {
             </>
           ) : (
             <>
-              <p className="font-semibold">Waiting for Ravi Menon (shift lead) to sign: {p.pending.action}</p>
+              <p className="font-semibold">{p.pending.mine ? `Waiting for Ravi Menon (shift lead) to sign: ${p.pending.action}` : `${p.pending.by.split(" ")[0]} asks you to sign: ${p.pending.action}`}</p>
               <p className="mt-0.5 text-[12.5px] muted">Asked by {p.pending.by}, {p.pending.at}. Nothing changes on the network until it is signed. The sign-off covers the trace as it stood when asked.</p>
               {p.pending.blind && <p className={`mt-1.5 rounded-xl px-3 py-2 text-[13px] ${p.pending.blind.same ? "bg-[var(--good-tint)]" : "bg-[var(--warn-tint)] text-[var(--warn)]"}`} data-testid="blind-result">
-                {p.pending.blind.same ? "The shift lead's own call matched: " : "The shift lead's own call was different: "}{p.pending.blind.action}. &ldquo;{p.pending.blind.note}&rdquo;</p>}
+                {p.pending.mine ? (p.pending.blind.same ? "The shift lead's own call matched: " : "The shift lead's own call was different: ") : (p.pending.blind.same ? "Your own call matched: " : "Your own call was different: ")}{p.pending.blind.action}. &ldquo;{p.pending.blind.note}&rdquo;</p>}
               <ul className="mt-1.5 list-disc pl-5 text-[13px]">{p.pending.why.map((w) => <li key={w}>{w}</li>)}</ul>
               {!p.pending.mine && (p.pending.needs?.length ?? 0) > 0 && (
                 <div className="mt-2 border-l-[3px] border-[var(--warn)] px-3 py-1.5 text-[13px]" data-testid="signoff-needs"><b>Before you sign:</b>
@@ -239,7 +239,7 @@ export function AlertDesk(p: AlertDeskProps) {
             <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" name="report" defaultChecked className="mt-0.5" data-testid="desk-report" />
               <span>Report the linked phones to DoT ({p.linked.join(", ")}). The report states only what your trace shows.</span></label>
           )}
-          {needsSecond && <p className="text-[12.5px]" data-testid="desk-second">Ravi Menon, the shift lead, signs this on his own login, because {[h?.high && "it is high impact", h?.second && "it cuts off genuine lines", against.length > 0 && "you overrule a red check"].filter(Boolean).join(" and ")}.</p>}
+          {needsSecond && <p className="text-[12.5px]" data-testid="desk-second">Ravi Menon, the shift lead, signs this on his own login, because {[h?.high && "it is high impact", h?.second && "it cuts off genuine lines", against.length > 0 && "you overrule a red check", ...(pre?.ravi ?? []).filter((r) => !/genuine|gateway|handset/.test(r))].filter(Boolean).join(" and ")}.</p>}
           {act && pre && (
             <div className="rounded-xl border border-[var(--line-strong)] p-3" data-testid="precheck">
               <p className="label">Before it goes out: read it back</p>

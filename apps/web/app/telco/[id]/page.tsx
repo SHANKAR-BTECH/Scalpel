@@ -159,7 +159,8 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         const drawn = { ...view, people: view.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `bank holds ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
         return <div className="mt-5"><TelcoTrace alert={a.id} device={view.device} simCount={a.sims.length} view={drawn}
           links={at.links.map((l) => ({ ...l, review: l.review && !hideAi ? { verdict: l.review.verdict, reason: l.review.reason, by: who(l.review.by), at: when(l.review.at), code: l.review.code ?? null,
-            facts: l.paid && l.review.verdict === "ruled-out" && (l.review.code ?? "OTHER") === "OTHER" ? factsOf(l.key) : [], refused: l.review.verdict === "ruled-out" ? refusedOf(l.key) : [] } : null }))}
+            facts: l.paid && l.review.verdict === "ruled-out" && (l.review.code ?? "OTHER") === "OTHER" ? factsOf(l.key) : [], refused: l.review.verdict === "ruled-out" || l.review.putBack ? refusedOf(l.key) : [],
+            putBack: Boolean(l.review.putBack), was: l.review.putBack ? (() => { const w = [...d.reviewLog].reverse().find((r) => r.alert === a.id && r.link === l.key && r.verdict === "ruled-out"); return w ? `${who(w.by)} had ruled it out (${CODE[w.code ?? "OTHER"] ?? "Other"}): "${w.reason}".` : null; })() : null } : null }))}
           lead={lead ? { analyst: first(analystId) } : null} codes={RULEOUT_CODES}
           all={at.all} kept={hideAi ? at.all : at.kept} ruledOut={hideAi ? 0 : at.ruledOut} smallest={hideAi ? null : a.ai.smallest ?? null}
           aiNote={hideAi ? `${at.all.paidLinks} of ${at.all.people} people paid after a call. The AI's view and the analyst's verdicts show after you record your own call.` : at.aiNote}
@@ -207,7 +208,10 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
               {t.record.reply && <li>His answer to the shift lead&apos;s send-back: &ldquo;{t.record.reply}&rdquo;</li>}
               {t.record.lead ? <li data-testid="record-lead">{first(t.record.lead.by)} made his own call first: {ACTION_LABEL[t.record.lead.action as keyof typeof ACTION_LABEL] ?? t.record.lead.action} ({t.record.lead.same ? "same as the analyst" : "different from the analyst"}), resting on {t.record.lead.piece ? PIECE_TITLE[t.record.lead.piece as keyof typeof PIECE_TITLE] ?? t.record.lead.piece : "no piece"}: &ldquo;{t.record.lead.note}&rdquo;. He opened {t.record.lead.pieces.length} pieces and {t.record.lead.linksOpened} links himself, then signed.</li>
                 : <li>{t.second ? `Signed by ${t.second}.` : "Made alone: the shift lead may spot-check it."}</li>}
-              <li>The record keeps a fingerprint of every link verdict.</li>
+              {t.record.lead?.verdicts && Object.keys(t.record.lead.verdicts).length > 0 && <li data-testid="record-verdicts">{first(t.record.lead.by)}&apos;s verdict on the links {userById(t.by)?.name.split(" ")[0]} ruled out: {Object.entries(t.record.lead.verdicts).map(([k, v]) => `${atMe.links.find((l) => l.key === k)?.who ?? k} ${v === "putback" ? "put back (the bank was told)" : "agreed"}`).join("; ")}.</li>}
+              {t.record.leadNote && <li>{first(t.record.lead?.by ?? "")} signed it in his words: &ldquo;{t.record.leadNote}&rdquo;</li>}
+              {(t.record.refused?.length ?? 0) > 0 && <li data-testid="record-refused">Rule-out reasons the records refused first: {t.record.refused!.map((r) => `${atMe.links.find((l) => l.key === r.link)?.who ?? r.link} (${CODE[r.code] ?? r.code})`).join("; ")}.</li>}
+              <li>The record keeps a fingerprint of every link verdict, the shift lead&apos;s included.</li>
             </ul>
           ) : <p className="mt-2 text-[13px] muted">Decided before the record kept this detail.</p>}
         </section>

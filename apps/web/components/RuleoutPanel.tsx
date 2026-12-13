@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 /**
  * A line cut at once while the analyst ruled out paid links for reasons the records confirmed: the shift lead reviews
  * those links afterwards. He opens each one, then agrees, or puts them back (the bank then hears about the payments).
@@ -12,6 +13,7 @@ export function RuleoutPanel(p: {
   links: { key: string; who: string; paid: number; opened: boolean; reason: string; code: string }[];
   done: { verdict: "agree" | "putback"; note: string; by: string; at: string } | null;
 }) {
+  const [v, setV] = useState<Record<string, string>>({});
   return (
     <section id="ruleout-review" className="card p-4" data-testid="ruleout-review">
       <h2>Rule-out review</h2>
@@ -23,14 +25,19 @@ export function RuleoutPanel(p: {
         <p className={`mt-2 px-3 py-2 text-[13px] ${p.done.verdict === "agree" ? "bg-[var(--good-tint)]" : "bg-[var(--warn-tint)] text-[var(--warn)]"}`} data-testid="ruleout-done">
           {p.done.by} {p.done.verdict === "agree" ? "agreed" : "put the links back; the bank was told"}, {p.done.at}: &ldquo;{p.done.note}&rdquo;</p>
       ) : p.lead ? (
-        <div className="mt-3 flex flex-wrap items-start gap-3">
-          <ActForm action={ruleoutVerdictAction} hidden={{ rid: p.rid, verdict: "agree" }} label="Agree with the rule-out" variant="phone" testid="ruleout-agree" className="flex min-w-[260px] flex-1 items-center gap-2">
-            <input name="note" placeholder="Why it doesn't belong (your words)" className="input flex-1 py-2" data-testid="ruleout-note" />
-          </ActForm>
-          <ActForm action={ruleoutVerdictAction} hidden={{ rid: p.rid, verdict: "putback" }} label="Put them back" variant="danger" testid="ruleout-putback" className="flex min-w-[260px] flex-1 items-center gap-2">
-            <input name="note" placeholder="Why they belong to the line (your words)" className="input flex-1 py-2" data-testid="ruleout-putback-note" />
-          </ActForm>
-        </div>
+        <ActForm action={ruleoutVerdictAction} hidden={{ rid: p.rid, verdict: "each" }} label="Record my verdicts" variant="phone" testid="ruleout-record" className="mt-3 space-y-2"
+          blocked={p.links.some((l) => !v[l.key]) ? "Give each link a verdict: agree or put it back." : null}>
+          {p.links.map((l) => (
+            <label key={l.key} className="flex flex-wrap items-center gap-2 text-[13px]"><b>{l.who}</b>
+              <select name={`each:${l.key}`} value={v[l.key] ?? ""} onChange={(e) => setV((x) => ({ ...x, [l.key]: e.target.value }))} className="input py-1.5" data-testid="ruleout-each">
+                <option value="">Your verdict…</option>
+                <option value="agree">Agree: it doesn&apos;t belong to this line</option>
+                <option value="putback">Put it back: the bank is told</option>
+              </select>
+            </label>
+          ))}
+          <input name="note" placeholder="Why (your words)" className="input w-full py-2" data-testid="ruleout-note" />
+        </ActForm>
       ) : <p className="mt-2 text-[13px] muted" data-testid="ruleout-waiting">Waiting for the shift lead&apos;s review. The line is already cut.</p>}
     </section>
   );

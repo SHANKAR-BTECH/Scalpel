@@ -4,16 +4,24 @@ import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { W } from "@/lib/server/world";
 import { alerts, alertById, alertShown, ACTION_LABEL } from "@/lib/server/telco";
-import { userById } from "@/lib/users";
+import { userById, isLead } from "@/lib/users";
 import { SimWorkbench } from "@/components/SimWorkbench";
 import { aiDraftTrace } from "@/lib/server/tracecheck";
 
 /** Imran's SIM trace workbench: Telco-A's AI drafts the pins its suggestion rests on; he looks things up, edits
  *  the trace, and asks the AI to check it. The call is his. */
 export default async function Workbench({ searchParams }: { searchParams: Promise<{ n?: string; alert?: string; tool?: string; q?: string }> }) {
-  await requireUser("telco");
+  const me = await requireUser("telco");
   const { n, alert: alertId, tool, q } = await searchParams;
   const d = await desk();
+  // The shift lead sees the AI's draft and the analyst's pins only after he records his own call on the ask.
+  const ask = alertId ? d.telcoPending.find((x) => x.alert === alertId && x.status === "pending") : undefined;
+  if (isLead(me) && ask && ask.blind?.by !== me.id) return (
+    <div>
+      <Link href={`/telco/${alertId}`} className="link inline-flex items-center gap-1 text-[13.5px]"><ChevronLeft size={15} aria-hidden />Back to {alertId}</Link>
+      <p className="mt-3 text-[14px]" data-testid="work-hidden">The workbench shows the AI&apos;s draft and the analyst&apos;s pins. It opens after you record your own call on {alertId}.</p>
+    </div>
+  );
   const al0 = alertId ? alertById(alertId) : undefined;
   const al = al0 && alertShown(al0, d.telcoByAlert) ? al0 : undefined;
   const leads = [

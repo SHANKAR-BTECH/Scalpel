@@ -345,7 +345,8 @@ export async function telcoSpotAction(_: Result | null, f: FormData) {
   return run(async () => D.telcoSpot(await me(), str(f, "tid"), str(f, "verdict"), str(f, "note")));
 }
 export async function ruleoutVerdictAction(_: Result | null, f: FormData) {
-  return run(async () => D.ruleoutVerdict(await me(), str(f, "rid"), str(f, "verdict"), str(f, "note")));
+  return run(async () => D.ruleoutVerdict(await me(), str(f, "rid"), str(f, "verdict"), str(f, "note"),
+    Object.fromEntries([...f.keys()].filter((k) => k.startsWith("each:")).map((k) => [k.slice(5), str(f, k)]))));
 }
 export async function telcoRecheckAction(_: Result | null, f: FormData) {
   return run(async () => D.telcoRecheck(await me(), str(f, "tid"), str(f, "outcome"), str(f, "note")));
