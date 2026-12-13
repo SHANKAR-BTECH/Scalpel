@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "./surfaces.css";
 import "./sharp.css";
+import "./edges.css";
 import { Header } from "@/components/Header";
 import { Flash } from "@/components/Flash";
 import { Motion } from "@/components/Motion";
