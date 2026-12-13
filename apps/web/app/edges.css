@@ -1,62 +1,43 @@
-/*
- * Box edges (Shankar, 13 Dec): boxes blended into the white page, so every box now has a firm outline and a thin
- * hatched strip on its right and bottom edge, like the shadow in a technical drawing. Boxes inside boxes get the
- * firm line only, so busy pages stay calm. Loaded after sharp.css; corners stay square, the page stays white, and
- * yellow, red and green keep their meaning. The hatch is drawn outside the box, so it never sits under text.
- */
-@property --hw { syntax: "<length>"; inherits: true; initial-value: 6px; }
-
+/* Solid offset layers form a continuous edge above a diffuse cast shadow. */
 :root {
-  --edge: #15171c8c;          /* the outline of a box on the page */
-  --edge-soft: #15171c26;     /* the outline of a grey panel */
-  --hatch: repeating-linear-gradient(-45deg, var(--ink) 0 1px, transparent 1px 4px);
-  --line: #e3e3e3; --line-strong: #c6c6c6;  /* inner hairlines and quiet fields, one step firmer */
+  --edge: #15171c8c;
+  --edge-soft: #15171c26;
+  --thin-edge: 1px 1px #b3b6bc, 2px 2px #969ba3, 3px 3px #818690;
+  --deep-edge: var(--thin-edge), 4px 4px #818690, 5px 5px #797f89, 6px 6px #656b75;
+  --compact-shadow: var(--thin-edge), 4px 6px 8px -4px #15171c40;
+  --surface-shadow: var(--deep-edge), 8px 11px 14px -6px #15171c45;
+  --raised-shadow: var(--deep-edge), 7px 7px #656b75, 8px 8px #5c626d, 11px 16px 20px -8px #15171c50;
+  --line: #e3e3e3; --line-strong: #c6c6c6;
 }
 
-/* The boxes: cards, sheets, queue rows and the floating panels. */
-.card, .sheet, .queue-item, .glass:not(.glass-round) {
-  --hw: 6px;
+.card, .sheet, .queue-item, .glass:not(.glass-round), .steps > .step, .focus-shade aside, .planet-note {
   border: 1px solid var(--edge);
-  box-shadow: none;
+  box-shadow: var(--surface-shadow);
 }
+.bank-summary.card, .network-space { box-shadow: var(--surface-shadow); }
 .sheet, .queue-item, .glass:not(.glass-round, .fixed, .absolute) { position: relative; }
 .glass-round { border: 1px solid var(--edge); box-shadow: none; }
-.queue-item-on { border-color: var(--ink); box-shadow: inset 4px 0 0 var(--hi); }
-.card .card, .card .sheet { --hw: 4px; }
-/* The landing's three steps are boxes too (their dot sits on ::before). Its live summary keeps its yellow rim. */
-.steps > .step { --hw: 6px; border: 1px solid var(--edge); box-shadow: none; }
+.queue-item { box-shadow: var(--compact-shadow); }
+.queue-item-on { border-color: var(--ink); box-shadow: inset 4px 0 0 var(--hi), var(--compact-shadow); }
+.card .card, .card .sheet { box-shadow: var(--compact-shadow); }
+.board { overflow: clip; overflow-clip-margin: 16px; }
 
-/* The hatched strip: an L along the right and bottom edges, set off by --hw. Empty-state boxes keep their picture
- * on ::before, so their strip goes on ::after. */
-:is(.card:not([data-testid$="-empty"], .empty, .bank-summary), .sheet:not(.empty, p.muted:only-child), .queue-item, .glass:not(.glass-round))::before,
-:is(.card:is([data-testid$="-empty"], .empty), .sheet:is(.empty, p.muted:only-child), .steps > .step)::after {
-  content: ""; position: absolute; pointer-events: none;
-  inset: -1px calc(-1px - var(--hw)) calc(-1px - var(--hw)) -1px;
-  background: var(--hatch);
-  clip-path: polygon(
-    calc(100% - var(--hw)) var(--hw), 100% var(--hw), 100% 100%, var(--hw) 100%,
-    var(--hw) calc(100% - var(--hw)), calc(100% - var(--hw)) calc(100% - var(--hw))
-  );
-}
-/* The case board clips its rows; let the strip show past the edge. */
-.board { overflow: clip; overflow-clip-margin: 12px; }
-
-/* A box that lifts toward you (hover, the 3D lean) shows a deeper strip instead of a blurry shadow. */
-.card { transition: transform .35s var(--ease), box-shadow .35s var(--ease), --hw .3s var(--ease); }
-.card.tilting:not(:has(button,input,textarea,select)), .lift.tilting:not(:has(button,input,textarea,select)) { box-shadow: none; --hw: 9px; }
-.lift:hover { border-color: var(--ink); box-shadow: none; }
+.card { transition: transform .35s var(--ease), box-shadow .35s var(--ease); }
+.lift:hover { border-color: var(--ink); box-shadow: var(--surface-shadow); }
+.card.tilting:not(:has(button,input,textarea,select)), .lift.tilting:not(:has(button,input,textarea,select)) { box-shadow: var(--raised-shadow); }
 .bank-summary.card.tilting:not(:has(button,input,textarea,select)) {
-  box-shadow: inset 0 1px 0 #fff, 0 2px 4px rgba(13,13,13,.05), var(--sx, 0px) var(--sy, 26px) 46px -24px rgba(13,13,13,.32);
+  box-shadow: var(--deep-edge), var(--sx, 0px) var(--sy, 26px) 46px -24px rgba(13,13,13,.32);
 }
 @media (prefers-reduced-motion: no-preference) and (min-width: 768px) {
-  [data-testid=case-row].card:hover { box-shadow: none; --hw: 9px; border-color: var(--ink); }
-  [data-testid=case-row].card { transition: transform .3s var(--ease), translate .28s var(--spring), box-shadow .3s, background .2s, --hw .3s var(--ease); }
-  .queue-item:hover:not(:has(button,input,form,a,select,textarea)) { box-shadow: none; border-color: var(--ink); }
-  .queue-item-on:hover:not(:has(button,input,form,a,select,textarea)) { box-shadow: inset 4px 0 0 var(--hi); }
+  [data-testid=case-row].card:hover { box-shadow: var(--raised-shadow); border-color: var(--ink); }
+  [data-testid=case-row].card { transition: transform .3s var(--ease), translate .28s var(--spring), box-shadow .3s, background .2s; }
+  .queue-item:hover:not(:has(button,input,form,a,select,textarea)) { box-shadow: var(--raised-shadow); border-color: var(--ink); }
+  .queue-item-on:hover:not(:has(button,input,form,a,select,textarea)) { box-shadow: inset 4px 0 0 var(--hi), var(--raised-shadow); }
 }
 
-/* Grey panels get a crisp hairline so they read as a box too. */
-.panel { box-shadow: inset 0 0 0 1px var(--edge-soft); }
-
-/* Paper copies (the one-page hold memo) print without the strip. */
-@media print { .card, .sheet, .queue-item, .glass, .step { --hw: 0px !important; } }
+.panel { box-shadow: inset 0 0 0 1px var(--edge-soft), var(--compact-shadow); }
+[role=tab].btn[aria-selected=true]:not(:active) { box-shadow: var(--compact-shadow); }
+@media (max-width: 640px) {
+  :root { --surface-shadow: var(--compact-shadow); }
+}
+@media print { .card, .sheet, .queue-item, .glass, .steps > .step, .panel, .focus-shade aside, .planet-note, .network-space, [role=tab].btn[aria-selected=true] { box-shadow: none !important; } }
