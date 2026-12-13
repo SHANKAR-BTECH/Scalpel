@@ -48,7 +48,8 @@ export function AlertDesk(p: AlertDeskProps) {
   const [outV, setOutV] = useState<Record<string, string>>({});
   const [act, setAct] = useState<TAction | null>(null);
   const [storedReason, setReason] = useState("");
-  const reason = act !== p.ai.suggest && storedReason === "Signals match the suggestion" ? "" : storedReason;
+  // Agreeing with the AI: its reason is filled in. Disagreeing: he picks his own.
+  const reason = act !== p.ai.suggest && storedReason === "Signals match the suggestion" ? "" : storedReason || (act && act === p.ai.suggest && !p.hideAi ? "Signals match the suggestion" : "");
   const [note, setNote] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [check, setCheck] = useState<CallCheck | null>(null);
@@ -67,6 +68,11 @@ export function AlertDesk(p: AlertDeskProps) {
   }, [store]);
   useEffect(() => { try { sessionStorage.setItem(store, JSON.stringify({ act, reason, answers })); } catch { /* storage blocked */ } }, [store, act, reason, answers]);
   const cite = useMemo(() => (act ? p.meanings.filter((m) => !m.against.includes(act)).map((m) => m.key) : []), [act, p.meanings]);
+  // He points at the one or two things his call rests on, from what his trace holds.
+  const [picked, setPicked] = useState<string[]>([]);
+  const citable = useMemo(() => (act ? p.meanings.filter((m) => !m.against.includes(act) && m.positive) : []), [act, p.meanings]);
+  const pickedNow = picked.filter((k) => citable.some((m) => m.key === k));
+  const citing = pickedNow.map((k) => citable.find((m) => m.key === k)!.label);
   const key = JSON.stringify([act, cite, answers]);
   useEffect(() => {
     if (!act || p.lead) { setCheck(null); return; }
@@ -82,7 +88,8 @@ export function AlertDesk(p: AlertDeskProps) {
   const reasons = [...(pre?.ravi ?? []).filter(Boolean), ...against.map(x => `you overrule the red check on ${x.label}`)];
   const needsSecond = !!act && reasons.length > 0;
   const signoff = needsSecond ? `Ravi Menon must sign. ${reasons.map(r => r[0]!.toUpperCase() + r.slice(1) + ".").join(" ")}` : "";
-  const blockers = !p.checks ? ["Run the checks first (in “The checks” above): police letter, company papers, SIM swap, who shares the line."] : !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : reason === "Other" && note.trim().length < 5 ? ["Explain your reason in the note."] : [...(check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins")), ...(pre?.missing ?? []), ...(p.sentBack?.mine && !reply.trim() ? [`Answer ${p.sentBack.by.split(" ")[0]}'s note in a line first.`] : [])];
+  const blockers0 = !p.checks ? ["Run the checks first (in “The checks” above): police letter, company papers, SIM swap, who shares the line."] : !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : reason === "Other" && note.trim().length < 5 ? ["Explain your reason in the note."] : [...(check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins")), ...(pre?.missing ?? []), ...(p.sentBack?.mine && !reply.trim() ? [`Answer ${p.sentBack.by.split(" ")[0]}'s note in a line first.`] : [])];
+  const blockers = blockers0.length || !act || !citable.length || pickedNow.length ? blockers0 : ["Point at 1 or 2 things your call rests on."];
   // Smallest cut first: the actions in order of genuine lines they cut off.
   const order = [...p.options].sort((x, y) => (p.hurt.find((h) => h.action === x.action)?.genuine ?? 0) - (p.hurt.find((h) => h.action === y.action)?.genuine ?? 0));
   const ready = Boolean(act && reason && pre && check && blockers.length === 0);
@@ -90,7 +97,7 @@ export function AlertDesk(p: AlertDeskProps) {
   if (p.decided) return null;
   return (
     <section className="card p-4" data-testid="alert-desk">
-      <h2>3 · Decide</h2>
+      <h2>Your call</h2>
 
       {p.did && (p.pending?.blind || !p.lead) && (
         <details className="mt-2 text-[13px]" data-testid="what-analyst-did">
@@ -98,15 +105,15 @@ export function AlertDesk(p: AlertDeskProps) {
           <ul className="mt-1 list-disc pl-5">{p.did.rows.map((r) => <li key={r}>{r}</li>)}</ul>
         </details>
       )}
-      <div className="mt-3 grid gap-4 lg:grid-cols-3">
-        <div data-testid="hurt">
+      <div className={`mt-3 grid gap-4 ${p.lead ? "lg:grid-cols-3" : ""}`}>
+        {p.lead && <div data-testid="hurt">
           <p className="label flex items-center gap-1.5"><Users size={12} aria-hidden />Who gets hurt</p>
           <ul className="mt-1.5 space-y-1.5 text-[13px]">
             {p.hurt.map((x) => (
               <li key={x.action}><b>{p.labels[x.action]}</b>: {x.line}{x.genuine > 0 && <span className="text-[var(--warn)]"> {x.genuine} genuine line{x.genuine === 1 ? "" : "s"} cut.</span>}</li>
             ))}
           </ul>
-        </div>
+        </div>}
         <div data-testid="auto-checks">
           <p className="label">The checks</p>
           {p.checks ? (
@@ -125,7 +132,7 @@ export function AlertDesk(p: AlertDeskProps) {
             </div>
           )}
         </div>
-        {p.hideAi ? (
+        {!p.lead ? null : p.hideAi ? (
           <p className="border border-[var(--line)] p-3 text-[13px]" data-testid="ai-hidden">Telco-A&apos;s AI suggestion and {p.pending ? <>{p.pending.by.split(" ")[0]}&apos;s call stay hidden until you record your own call.</> : <>the analyst&apos;s work stay hidden from you on an open alert: you see them when the analyst asks you to sign and you have recorded your own call.</>} Who gets hurt and the checks are facts from the records: use them.</p>
         ) : (
         <div data-testid="ai-suggests">
@@ -220,12 +227,22 @@ export function AlertDesk(p: AlertDeskProps) {
               <label key={o.action} className={`flex items-start gap-2 rounded-xl px-2.5 py-2 text-[13.5px] ${o.ready ? "cursor-pointer hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" : "opacity-60"}`} data-testid={`desk-opt-${o.action}`}>
                 <input type="radio" name="action" value={o.action} disabled={!o.ready} checked={act === o.action} onChange={() => { setAct(o.action); setAnswers({}); setCheck(null); setPre(null); if (o.action !== p.ai.suggest && reason === "Signals match the suggestion") setReason(""); }} className="mt-1 accent-[var(--phone)]" />
                 <span>{p.labels[o.action]}{o.action === p.ai.suggest && <span className="chip chip-grey ml-1.5">AI</span>}
-                  {(() => { const g = p.hurt.find((x) => x.action === o.action)?.genuine ?? 0; return <span className={`block text-[12px] ${g ? "text-[var(--warn)]" : "muted"}`} data-testid="opt-cuts">{g ? `Cuts ${g} genuine line${g === 1 ? "" : "s"}` : "Cuts no genuine line"}</span>; })()}
+                  {(() => { const h = p.hurt.find((x) => x.action === o.action); const g = h?.genuine ?? 0; return <span className={`block text-[12px] ${g ? "text-[var(--warn)]" : "muted"}`} data-testid="opt-cuts">{h?.line || (g ? `Cuts ${g} genuine line${g === 1 ? "" : "s"}` : "Cuts no genuine line")}{h?.second || h?.high ? " Needs the shift lead's signature." : ""}</span>; })()}
                   {!o.ready && <span className="block text-[12px] muted">Needs: {o.missing.join("; ")}. <a className="link" href={`/telco/work?alert=${p.alert}`} data-testid={`desk-find-${o.action}`}>Find it</a></span>}</span>
               </label>
             ))}
           </fieldset>
           {cite.map((k) => <input key={k} type="hidden" name="cite" value={k} />)}
+          {act && citable.length > 0 && (
+            <div data-testid="cite-chips">
+              <p className="text-[13px]"><b>Your call rests on</b> (pick 1 or 2 things you checked):</p>
+              <div className="mt-1 flex flex-wrap gap-1.5">{citable.map((m) => {
+                const on = pickedNow.includes(m.key);
+                return <button key={m.key} type="button" className={`chip chip-wrap ${on ? "chip-good" : "chip-grey"}`} aria-pressed={on} data-testid="cite-chip"
+                  onClick={() => setPicked((x) => on ? x.filter((k) => k !== m.key) : [...x.filter((k) => citable.some((c) => c.key === k)).slice(-1), m.key])}>{on && <Check size={11} aria-hidden />}{m.label}</button>;
+              })}</div>
+            </div>
+          )}
           {against.length > 0 && (
             <div className="space-y-2" data-testid="desk-against">
               <p className="text-[13px] font-semibold text-[var(--bad)]">Red checks against this call</p>
@@ -242,11 +259,12 @@ export function AlertDesk(p: AlertDeskProps) {
               <option value="">Why (pick one)…</option>
               {p.reasons.filter(r => act === p.ai.suggest || r !== "Signals match the suggestion").map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
-            <input name="note" value={note} onChange={e => setNote(e.target.value)} placeholder="Note (optional; needed for Other)" className="input min-w-[200px] flex-1" />
+            <input value={note} onChange={e => setNote(e.target.value)} placeholder={reason === "Other" ? "Your reason, in your words" : "Anything Ravi should know? (optional)"} className="input min-w-[200px] flex-1" data-testid="desk-note" />
+            <input type="hidden" name="note" value={[citing.length ? `Citing: ${citing.join("; ")}.` : "", note.trim()].filter(Boolean).join(" ")} />
           </div>
           {p.reportable && p.linked.length > 0 && (
             <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" name="report" defaultChecked className="mt-0.5" data-testid="desk-report" />
-              <span>Report the linked phones to DoT ({p.linked.join(", ")}). The report states only what your trace shows.</span></label>
+              <span title={p.linked.join(", ")}>Report the {p.linked.length} linked phone{p.linked.length === 1 ? "" : "s"} to DoT. The report states only what your trace shows.</span></label>
           )}
           {needsSecond && <p className="text-[12.5px]" data-testid="desk-second">{signoff}</p>}
           {act && pre && (
@@ -266,6 +284,7 @@ export function AlertDesk(p: AlertDeskProps) {
             </div>
           )}
           {!ready && <p className="text-[12.5px] text-[var(--warn)]" data-testid="desk-why-not">{blockers[0] ?? "Checking…"}</p>}
+          {!ready && blockers.length > 1 && <ul className="list-disc pl-5 text-[12.5px] text-[var(--warn)]" data-testid="verdict-blocked">{blockers.slice(1).map((b) => <li key={b}>{b}</li>)}</ul>}
         </ActForm>
       )}
     </section>

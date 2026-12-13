@@ -358,3 +358,6 @@ export async function ruleoutVerdictAction(_: Result | null, f: FormData) {
 export async function telcoRecheckAction(_: Result | null, f: FormData) {
   return run(async () => D.telcoRecheck(await me(), str(f, "tid"), str(f, "outcome"), str(f, "note")));
 }
+export async function acceptAiLinksAction(_: Result | null, f: FormData) {
+  return run(async () => D.acceptAiLinks(await me(), str(f, "alert")));
+}

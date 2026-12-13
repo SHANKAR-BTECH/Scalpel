@@ -198,7 +198,7 @@ async function raviSigns(browser: Browser, alert: string, action: string) {
   await expect(ravi.getByTestId("blind-result")).toContainText("matched", { timeout: 10_000 });
   await expect(ravi.getByTestId("what-analyst-did")).toBeVisible();
   // Imran kept paid links within seconds of opening them, so the page names links Ravi must open himself before he signs.
-  if (alert === "RIG-1") await expect(ravi.getByTestId("signoff-needs")).toContainText("within seconds");
+  if (alert === "RIG-1") await expect(ravi.getByTestId("signoff-needs")).toContainText(/AI's rule|within seconds|tied against/);
   if (await ravi.getByTestId("trace-show-all").count() && (await ravi.getByTestId("trace-show-all").innerText()).includes("Show all")) await ravi.getByTestId("trace-show-all").click();
   const ev = ravi.getByTestId("link-evidence");
   for (let i = 0; i < await ev.count(); i++) if ((await ev.nth(i).getAttribute("data-read")) !== "yes") { await ev.nth(i).locator("summary").click(); await expect(ev.nth(i)).toHaveAttribute("data-read", "yes"); }
@@ -218,25 +218,47 @@ async function raviSigns(browser: Browser, alert: string, action: string) {
   await ravi.context().close();
 }
 
-/** He checks a link of the trace himself (the server won't take a decision without one): he opens its evidence, then
- *  keeps it. Then he works the alert's evidence: every piece opened, and his own count from the rows. */
+/** His work on the trace: he checks the AI's sample links himself (open the rows, then Matches), ties each of the AI's
+ *  doubts in his own words, and accepts the rest on the AI's rule. When a check failed, he judges each paid link himself
+ *  in the full record. Then he works the evidence: every piece opened, and his own count. */
 async function keepLink(p: Page, alert: string) {
   await p.goto(`/telco/${alert}`);
-  await expect(p.getByTestId("telco-trace")).toBeVisible();
-  // Every paid link needs his verdict before a cut: he opens each link's evidence, then keeps what he opened.
-  if (await p.getByTestId("trace-show-all").count()) await p.getByTestId("trace-show-all").click();
-  const ev = p.getByTestId("link-evidence");
-  for (let i = 0; i < await ev.count(); i++) if ((await ev.nth(i).getAttribute("data-read")) !== "yes") { await ev.nth(i).locator("summary").click(); await expect(ev.nth(i)).toHaveAttribute("data-read", "yes"); }
-  if (await p.getByTestId("keep-opened").count()) {
-    await p.getByTestId("keep-opened").click();
-    // Server actions run one at a time: the keep waits behind the open logs, so allow for a slow machine.
-    await expect(p.getByTestId("link-kept").first()).toBeVisible({ timeout: 30_000 });
-  } else {
-    const first = p.getByTestId("trace-link").first();
-    await first.getByTestId("link-keep").click();
-    await expect(first.getByTestId("link-kept")).toBeVisible({ timeout: 10_000 });
+  await expect(p.getByTestId("telco-work")).toBeVisible();
+  const cards = p.locator("[data-testid=spot-check][data-done=no], [data-testid=doubt][data-done=no]");
+  for (let guard = 0; guard < 40 && await cards.count(); guard++) {
+    const key = (await cards.first().getAttribute("data-work"))!;
+    const c = p.locator(`[data-work="${key}"]`);
+    const ev = c.getByTestId("link-evidence");
+    if ((await ev.getAttribute("data-read")) !== "yes") { await ev.locator("summary").click(); await expect(ev).toHaveAttribute("data-read", "yes"); }
+    if ((await c.getAttribute("data-testid")) === "doubt") {
+      await c.getByTestId("link-reason").fill("The victim was told to wait before paying, so it fits this line");
+      await c.getByTestId("doubt-fits").click();
+    } else await c.getByTestId("link-keep").click();
+    await expect(c).toHaveAttribute("data-done", "yes", { timeout: 30_000 });
+  }
+  if (await p.getByTestId("accept-ai-links").count()) {
+    await p.getByTestId("accept-ai-links").click();
+    await expect(p.getByTestId("accepted-line")).toBeVisible({ timeout: 30_000 });
+  } else if (await p.getByTestId("ai-missed").count()) {
+    // The AI missed one: every other paid link gets his own verdict in the full record.
+    await p.getByTestId("full-record").locator("summary").first().click();
+    if (await p.getByTestId("trace-show-all").count() && (await p.getByTestId("trace-show-all").innerText()).includes("Show all")) await p.getByTestId("trace-show-all").click();
+    const open = p.locator("[data-testid=trace-link][data-paid=yes][data-out=no]").filter({ has: p.getByTestId("link-keep") });
+    for (let guard = 0; guard < 40 && await open.count(); guard++) {
+      const r = open.first();
+      const ev = r.getByTestId("link-evidence");
+      if ((await ev.getAttribute("data-read")) !== "yes") { await ev.locator("summary").click(); await expect(ev).toHaveAttribute("data-read", "yes"); }
+      await r.getByTestId("link-keep").click();
+      await expect(r.getByTestId("link-kept")).toBeVisible({ timeout: 30_000 });
+    }
   }
   await readEvidence(p);
+}
+
+/** He points at what his call rests on: the first thing his trace holds for it, unless one is already picked. */
+async function pickCite(p: Page) {
+  const chips = p.getByTestId("cite-chip");
+  if (await chips.count() && !(await p.locator("[data-testid=cite-chip][aria-pressed=true]").count())) await chips.first().click();
 }
 
 /** Opens every piece of the alert's evidence and counts the figure it asks for, from the rows on screen. */
@@ -1028,6 +1050,7 @@ async function imranDecidesGw1(imran: Page) {
   await keepLink(imran, "GW-1");
   await imran.getByTestId("desk-opt-SUSPEND_TRUNK").locator("input").check();
   await imran.getByTestId("desk-reason").selectOption("Signals match the suggestion");
+  await pickCite(imran);
   await expect(imran.getByTestId("desk-why-not")).toHaveCount(0, { timeout: 10_000 });
   await imran.getByTestId("desk-decide").click();
   await expect(imran.getByTestId("telco-decided")).toContainText("Suspend", { timeout: 10_000 });
@@ -1054,7 +1077,8 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await imran.getByTestId("piece-switch").click();
   await expect(imran.getByTestId("evidence-piece")).toContainText("18 of 18 calls carried a caller ID");
   // A link is kept only after its evidence is opened: the first click on Keep opens it.
-  // A payment counted on another alert is greyed out here, with no Keep or Rule out.
+  // The full record holds every link the AI drew. A payment counted on another alert is greyed out, with no Keep or Rule out.
+  await imran.getByTestId("full-record").locator("summary").first().click();
   await expect(imran.getByTestId("trace-link").filter({ has: imran.getByTestId("link-also-on") }).first().getByTestId("link-keep")).toHaveCount(0);
   const own = imran.getByTestId("trace-link").filter({ hasNot: imran.getByTestId("link-also-on") }).first();
   await expect(own.getByTestId("link-evidence")).toHaveAttribute("data-read", "no");
@@ -1069,8 +1093,6 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await own.getByTestId("link-reason").fill("The payment was made before this line ever called");
   await own.getByTestId("link-rule-confirm").click();
   await expect(imran.getByTestId("link-rule-confirm-result")).toContainText("records disagree", { timeout: 10_000 });
-  // One line says what to do next, from the same gates the server checks.
-  await expect(imran.getByTestId("next-step")).toContainText("Open the evidence first");
   // The decision form is there from the start; a click says the checks come first.
   await imran.getByTestId("desk-decide").click();
   await expect(imran.getByTestId("desk-decide-missing")).toContainText("Run the checks");
@@ -1088,13 +1110,17 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await expect(imran.getByTestId("trace-ai-note")).toContainText("Suspending trunk");
   await keepLink(imran, "GW-1");
   // Blocking the whole gateway is high impact and cuts genuine lines: it goes to Ravi.
+  // Each call says who else it cuts: the trunk alone spares the business lines, the route takes them down.
+  await expect(imran.getByTestId("desk-opt-BLOCK_ROUTE")).toContainText("registered business line");
+  await expect(imran.getByTestId("desk-opt-SUSPEND_TRUNK")).toContainText("keep working");
   await imran.getByTestId("desk-opt-BLOCK_ROUTE").locator("input").check();
   await expect(imran.getByTestId("desk-second")).toContainText("high impact");
   // The red "who shares the line" check argues against it: only his own words get past it, and "ok ok ok ok" doesn't.
   await imran.getByTestId("desk-answer").fill("ok ok ok ok ok ok");
   await expect(imran.getByTestId("desk-reason").locator("option", { hasText: "Signals match the suggestion" })).toHaveCount(0);
   await imran.getByTestId("desk-reason").selectOption("Other");
-  await imran.getByTestId("alert-desk").locator('input[name="note"]').fill("The gateway shares the spoofed traffic across lines");
+  await pickCite(imran);
+  await imran.getByTestId("alert-desk").getByTestId("desk-note").fill("The gateway shares the spoofed traffic across lines");
   await expect(imran.getByTestId("desk-why-not")).toBeVisible({ timeout: 10_000 });
   // The button never greys out: a click says what is still missing.
   await imran.getByTestId("desk-decide").click();
@@ -1126,6 +1152,7 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await imran.getByTestId("desk-reply").fill("Agreed, the trunk alone carried every spoofed call");
   await imran.getByTestId("desk-opt-SUSPEND_TRUNK").locator("input").check();
   await imran.getByTestId("desk-reason").selectOption("Signals match the suggestion");
+  await pickCite(imran);
   await expect(imran.getByTestId("desk-why-not")).toHaveCount(0, { timeout: 10_000 });
   await imran.getByTestId("desk-decide").click();
   await expect(imran.getByTestId("telco-decided")).toContainText("Suspend", { timeout: 10_000 });

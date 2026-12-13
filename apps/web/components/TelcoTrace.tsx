@@ -7,9 +7,8 @@
 import { useState } from "react";
 import { Bot, Check, ChevronDown, Undo2, X } from "lucide-react";
 import { ActForm } from "./ActForm";
-import { keepOpenedAction, openLinkAction, reviewLinkAction } from "@/app/actions";
+import { openLinkAction, reviewLinkAction } from "@/app/actions";
 import { inr, when } from "@/lib/format";
-import { GraphButton } from "./GraphPanel";
 import { CountUp } from "./CountUp";
 import type { TraceView } from "@/lib/server/telco";
 
@@ -58,14 +57,12 @@ export function TelcoTrace(p: TelcoTraceProps) {
   const [code, setCode] = useState("");
   const paidHere = p.links.filter((l) => l.paid && !l.alsoOn);
   const reviewedPaid = paidHere.filter((l) => l.review).length;
-  const bulk = p.links.filter((l) => read(l) && !l.review && !l.alsoOn).length;
   return (
     <section className="card p-4" data-testid="telco-trace">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2>2 · The trace</h2>
+        <h3>Every link the AI drew</h3>
         <div className="flex flex-wrap items-center gap-3">
           <p className="flex items-center gap-1.5 text-[12.5px] muted"><Bot size={13} aria-hidden />Drawn by Telco-A&apos;s AI from the call records. {p.lead ? `${p.lead.analyst} keeps or rules out each link; you read them.` : "You keep or rule out each link."}</p>
-          <GraphButton view={p.view} title={p.device.label} out={new Set(p.links.filter((l) => l.review?.verdict === "ruled-out").map((l) => l.key))} />
         </div>
       </div>
 
@@ -82,9 +79,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
       {p.lead && <p className="mt-1 text-[12.5px]" data-testid="trace-read-only"><b>{p.lead.analyst}&apos;s trace, read only.</b> Open any link&apos;s evidence to check it yourself; your opens are in the record.</p>}
       {paidHere.length > 0 && !p.lead && (
         <div className="mt-2 flex flex-wrap items-center gap-3 text-[13px]" data-testid="trace-reviewed">
-          <span className={reviewedPaid === paidHere.length ? "text-[var(--good,#1a7f4b)]" : ""}>Reviewed <b>{reviewedPaid} of {paidHere.length}</b> paid links. Every paid link needs a verdict before a line is cut.</span>
-          {edit && <ActForm action={keepOpenedAction} hidden={{ alert: p.alert, links: p.links.filter((l) => read(l)).map((l) => l.key).join(",") }} label="Keep every link I opened" variant="ghost" size="sm" testid="keep-opened"
-            blocked={bulk ? null : "Open a link's evidence first: only links you opened can be kept."} onBlocked={() => { const l = p.links.find((x) => !x.review && x.calls > 0); if (l) { setAll(true); openLink(l); } }} />}
+          <span className={reviewedPaid === paidHere.length ? "text-[var(--good,#1a7f4b)]" : ""}><b>{reviewedPaid} of {paidHere.length}</b> paid links have a verdict.</span>
         </div>
       )}
 
