@@ -22,7 +22,7 @@ import { alertTrace } from "@/lib/server/telcotrace";
 import { TelcoHandoffStatus } from "@/components/TelcoHandoff";
 import { AlertDesk } from "@/components/AlertDesk";
 import { RuleoutPanel } from "@/components/RuleoutPanel";
-import { reviewsHash, needsLinkReason, highImpact, rechecksDue, RULEOUT_CODES, signoffNeeds, ruleoutFacts, fastKeeps, myPieces, myLinks, countLocked, COUNT_TRIES, evidenceGaps, FAST_BULK_MS, aiRuleCheck, spotSample, paidHereOf } from "@/lib/server/desk";
+import { reviewsHash, needsLinkReason, highImpact, rechecksDue, RULEOUT_CODES, signoffNeeds, ruleoutFacts, fastKeeps, myPieces, myLinks, countLocked, COUNT_TRIES, evidenceGaps, FAST_BULK_MS, aiRuleCheck, crossSample, paidHereOf } from "@/lib/server/desk";
 import { isLead, USERS } from "@/lib/users";
 import { alertHere } from "@/lib/server/telcotrace";
 import { pieceKeys, PIECE_TITLE } from "@/lib/server/telcoevidence";
@@ -122,29 +122,40 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
   const refusedOf = (key: string) => d.ruleoutRefused.filter((x) => x.alert === a.id && x.link === key).map((x) => CODE[x.code] ?? x.code);
   const outs = lead && pendNow?.blind ? atMe.links.filter((l) => l.paid && !l.alsoOn && l.review?.verdict === "ruled-out")
     .map((l) => ({ key: l.key, who: l.who, paid: inr(l.paid!), conflict: requirements?.conflicts.includes(l.key), explain: needsLinkReason(a, l, l.review!), reason: l.review!.reason, code: CODE[l.review!.code ?? "OTHER"] ?? "Other", facts: factsOf(l.key), refused: refusedOf(l.key) })) : [];
-  // The analyst's work: the AI's doubts, the links he checks himself, the rest he can accept on the AI's rules.
+  // The analyst's work: a blind sample of the AI's links and the AI's doubts, in one table; the rest kept on its rule.
   const work = (() => {
     const revs = d.linkReviews.get(a.id);
     const byKey = new Map(atMe.links.map((l) => [l.key, l]));
     const paid = paidHereOf(a);
-    const spotKeys = spotSample(a, analystId);
+    const x = crossSample(a, analystId, revs);
     const asWork = (l: (typeof paid)[number]) => {
       const r = revs?.get(l.key);
-      return { key: l.key, who: l.who, paid: l.paid!, mins: l.mins, opened: byKey.get(l.key)?.opened ?? false, fails: aiRuleCheck(a, l).fails,
-        line: `${l.phone} · ${l.calls} call${l.calls === 1 ? "" : "s"}, ${Math.round(l.seconds / 60)} min · ${l.shown.length ? `showed ${l.shown.join(", ")}` : "showed the line's own number"} · paid ${inr(l.paid!)} ${l.paidAt ? when(l.paidAt) : ""} · ${l.caseId ?? "no bank case"}`,
-        review: r && !hideAi ? { verdict: r.verdict, reason: r.basis === "ai-rules" ? "" : r.reason, by: r.by === me.id ? "You" : first(r.by) } : null };
+      return { key: l.key, who: l.who, paid: l.paid!, mins: l.mins, callEnd: l.callEnd ? when(l.callEnd) : "–", paidAt: l.paidAt ? when(l.paidAt) : "–",
+        review: r && !hideAi ? { verdict: r.verdict, reason: r.basis === "ai-rules" ? "" : r.reason, by: r.by === me.id ? "You" : first(r.by), blind: r.blind ?? null } : null };
     };
     const doubts = paid.filter((l) => !aiRuleCheck(a, l).pass).map(asWork);
-    const spots = paid.filter((l) => spotKeys.includes(l.key)).map(asWork);
-    const restL = paid.filter((l) => aiRuleCheck(a, l).pass && !spotKeys.includes(l.key) && !revs?.get(l.key));
-    return { doubts, spots, failed: spots.filter((l) => l.review?.verdict === "ruled-out").map((l) => l.who),
+    const sample = x.keys.map((k) => paid.find((l) => l.key === k)).filter((l): l is (typeof paid)[number] => Boolean(l)).map(asWork);
+    const restL = paid.filter((l) => aiRuleCheck(a, l).pass && !x.keys.includes(l.key) && !revs?.get(l.key));
+    return { doubts, sample, state: { redrawn: x.redrawn, misses: x.misses.map((k) => paid.find((l) => l.key === k)?.who ?? k), passed: x.passed },
       rest: { left: restL.length, locks: restL.reduce((s, l) => s + (byKey.get(l.key)?.stillHere ?? 0), 0), accepted: [...(revs?.values() ?? [])].filter((r) => r.basis === "ai-rules").length } };
   })();
   const workView = (() => {
-    const v = traceView(a, [...work.doubts, ...work.spots].map((l) => l.key));
+    const focus = [...work.doubts, ...work.sample].map((l) => l.key);
+    const v = traceView(a, focus);
     const here = new Map(atMe.links.map((l) => [l.key, l]));
-    return { ...v, people: v.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `bank holds ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
+    // A small map: the SIMs that reached a marked person first, at most 6.
+    const hot = new Set(v.edges.filter(([, t]) => focus.includes(t)).map(([f]) => f));
+    const sims = [...v.sims].sort((p1, p2) => Number(hot.has(p2.id)) - Number(hot.has(p1.id))).slice(0, 6);
+    return { ...v, sims, simsMore: v.simsMore + v.sims.length - sims.length, people: v.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `bank holds ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
   })();
+  const ev = alertEvidence(a);
+  const sourceLine = `Sources ${ev.sources.length} of ${ev.sources.length}${ev.window ? ` · ${ev.window}` : ""} · AI read ${ev.sources.map((x) => x.read === x.total ? `${x.total.toLocaleString("en-IN")} ${x.total === 1 ? x.unit.replace(/s$/, "") : x.unit}` : `${x.read} of ${x.total} ${x.unit}`).join(" · ")}`;
+  const minePieces = myPieces(d, a.id, me.id);
+  const problems = t || lead ? [] : ev.exceptions.filter((x) => x.piece !== "checks").map((x) => {
+    const pc = ev.pieces.find((q) => q.key === x.piece)!;
+    const src = ev.sources.find((q) => q.piece === x.piece);
+    return { text: x.text.replace(/ This counter doesn't look like fraud\./, " Doesn't look like fraud."), piece: x.piece, title: pc.title, cols: pc.cols, rows: pc.rows, total: src?.total ?? pc.rows.length, opened: minePieces.has(x.piece) };
+  });
   // When the analyst's count is locked, the shift lead counts it himself.
   const leadCounts = lead && Boolean(pendNow) && countLocked(d, a.id, analystId);
   return (
@@ -176,8 +187,8 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         return null;
       })()}
       <div className="mt-5"><TelcoWork alert={a.id} title={a.title} view={workView} out={hideAi ? [] : atMe.links.filter((l) => l.review?.verdict === "ruled-out").map((l) => l.key)}
-        doubts={work.doubts} spots={work.spots} rest={work.rest} failed={work.failed} codes={Object.fromEntries(Object.entries(RULEOUT_CODES).filter(([k]) => k !== "NO_TIE"))} readOnly={lead}
-        exceptions={t || lead ? [] : alertEvidence(a).exceptions.map((x) => ({ text: x.text, piece: x.piece, pieceTitle: x.piece === "checks" ? "checks" : PIECE_TITLE[x.piece], affects: a.options.filter((o) => blasts[o]!.genuine > 0).map((o) => ACTION_LABEL[o]).join("; ") || null }))}
+        sourceLine={sourceLine} unavailable="other operators' records" problems={problems}
+        sample={work.sample} doubts={work.doubts} sampleState={work.state} rest={work.rest} codes={Object.fromEntries(Object.entries(RULEOUT_CODES).filter(([k]) => k !== "NO_TIE"))} readOnly={lead}
         locked={t ? "Decided: the trace is locked as the evidence on file." : pendNow && !lead ? "Waiting for the shift lead's sign-off: the trace is frozen until he signs or sends it back." : null} /></div>
       {(() => {
         const mine = myPieces(d, a.id, me.id);
@@ -185,11 +196,11 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         const counts = (d.telcoCounts.get(a.id) ?? []).filter((c) => c.by === (lead && !leadCounts ? analystId : me.id));
         const ok = counts.find((c) => c.ok);
         const wrong = counts.filter((c) => !c.ok && (!ok || c.at < ok.at)).length;
-        return <div className="mt-5" id="records"><TelcoEvidence alert={a.id} ev={alertEvidence(a)} locked={Boolean(t)} hideExceptions={!lead && !t}
+        return <details className="card mt-5 p-4" id="records" data-testid="all-records" open={lead || undefined}><summary className="cursor-pointer"><h2 className="inline">All records</h2></summary><TelcoEvidence alert={a.id} ev={alertEvidence(a)} locked={Boolean(t)} hideExceptions={!lead && !t}
           opened={Object.fromEntries([...mine.entries()].map(([k, v]) => [k, when(v)]))}
           strip={people.filter((uid) => uid !== me.id).map((uid) => `${first(uid)} ${myPieces(d, a.id, uid).size} of ${keys.length}`)}
           count={{ ok: Boolean(ok), typed: ok?.typed ?? null, wrong, locked: countLocked(d, a.id, me.id), left: Math.max(0, COUNT_TRIES - wrong) }}
-          lead={lead && !leadCounts ? { analyst: first(analystId), result: hideAi ? (pendNow ? `${first(analystId)}'s count shows after you record your own call.` : `${first(analystId)}'s count shows when he asks you to sign and you have recorded your own call.`) : ok ? `${first(analystId)} counted ${ok.typed}: it matches the records${wrong ? ` (after ${wrong} wrong tr${wrong === 1 ? "y" : "ies"})` : ""}.` : countLocked(d, a.id, analystId) ? `${first(analystId)}'s count missed ${COUNT_TRIES} times and is locked: check this piece yourself.` : `${first(analystId)} has not counted it yet.` } : null} /></div>;
+          lead={lead && !leadCounts ? { analyst: first(analystId), result: hideAi ? (pendNow ? `${first(analystId)}'s count shows after you record your own call.` : `${first(analystId)}'s count shows when he asks you to sign and you have recorded your own call.`) : ok ? `${first(analystId)} counted ${ok.typed}: it matches the records${wrong ? ` (after ${wrong} wrong tr${wrong === 1 ? "y" : "ies"})` : ""}.` : countLocked(d, a.id, analystId) ? `${first(analystId)}'s count missed ${COUNT_TRIES} times and is locked: check this piece yourself.` : `${first(analystId)} has not counted it yet.` } : null} hideCount /></details>;
       })()}
       {(() => {
         const at = atMe;
@@ -200,7 +211,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         // The graph's people show what the bank can still hold from each one's payment.
         const here = new Map(at.links.map((l) => [l.key, l]));
         const drawn = { ...view, people: view.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `bank holds ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
-        return <details className="card mt-5 p-4" id="full-record" data-testid="full-record" open={lead || work.failed.length > 0 || undefined}><summary className="cursor-pointer"><h2 className="inline">Full record</h2></summary><div className="mt-3"><TelcoTrace alert={a.id} device={view.device} simCount={a.sims.length} view={drawn}
+        return <details className="card mt-5 p-4" id="full-record" data-testid="full-record" open={lead || work.state.misses.length >= 2 || undefined}><summary className="cursor-pointer"><h2 className="inline">Full record</h2></summary><div className="mt-3"><TelcoTrace alert={a.id} device={view.device} simCount={a.sims.length} view={drawn}
           links={at.links.map((l) => ({ ...l, review: l.review && !hideAi ? { verdict: l.review.verdict, reason: l.review.reason, by: who(l.review.by), at: when(l.review.at), code: l.review.code ?? null, recordsDisagree: l.review.recordsDisagree,
             facts: l.paid && l.review.verdict === "ruled-out" && (l.review.code ?? "OTHER") === "OTHER" ? factsOf(l.key) : [], refused: l.review.verdict === "ruled-out" || l.review.putBack ? refusedOf(l.key) : [],
             putBack: Boolean(l.review.putBack), was: l.review.putBack ? (() => { const w = [...d.reviewLog].reverse().find((r) => r.alert === a.id && r.link === l.key && r.verdict === "ruled-out"); return w ? `${who(w.by)} had ruled it out (${CODE[w.code ?? "OTHER"] ?? "Other"}): "${w.reason}".` : null; })() : null } : null }))}
@@ -253,7 +264,8 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
                 return <>
                   <li>{A} opened {rec.pieces.length} of {keys.length} evidence pieces and {rec.linksOpened} trace links.</li>
                   <li data-testid="record-links">{rec.paidKept !== undefined ? <>Of {(rec.paidKept ?? 0) + (rec.paidRuledOut ?? 0)} paid links counted here, {A === "You" ? "you" : A} tied {rec.paidKeptOnAiRules ? `${rec.paidKeptByHand} by hand and ${rec.paidKeptOnAiRules} on the AI's rule after ${rec.spotChecked ?? 0} checks` : rec.paidKept} and ruled out {rec.paidRuledOut}{rec.noTie ? ` (${rec.noTie} no tie)` : ""}{putBack ? `; ${L === "You" ? "you" : L} put ${putBack} back` : ""}{rec.otherAlert ? `. ${rec.otherAlert} more are counted on other alerts` : ""}.</> : <>Links judged: {rec.kept} kept, {rec.ruledOut} ruled out.</>}{rec.fastBulk ? " Paid links kept within seconds of opening (flagged to the shift lead)." : ""}</li>
-                  <li>{A === "You" ? "Your" : `${A}'s`} count: {rec.counts.some((c) => c.ok) ? `right${rec.counts.length > 1 ? ` after ${rec.counts.length - 1} wrong tr${rec.counts.length === 2 ? "y" : "ies"}` : " first time"}` : rec.countLocked ? `locked after ${COUNT_TRIES} wrong tries` : "not done"}.</li>
+                  {rec.spotChecked ? <li data-testid="record-sample">Blind sample: {rec.spotChecked} links checked against the raw times before seeing the AI&apos;s answer.</li> : null}
+                  {rec.counts.length > 0 && <li>{A === "You" ? "Your" : `${A}'s`} count: {rec.counts.some((c) => c.ok) ? `right${rec.counts.length > 1 ? ` after ${rec.counts.length - 1} wrong tr${rec.counts.length === 2 ? "y" : "ies"}` : " first time"}` : rec.countLocked ? `locked after ${COUNT_TRIES} wrong tries` : "not done"}.</li>}
                   <li data-testid="review-fingerprint">Review fingerprint <code>{rec.reviews}</code> · {reviewsHash(d, a.id) === rec.reviews ? "Fingerprint matches" : "Fingerprint differs from current reviews"}</li>
                   {rec.lead && <li>Signed by {userById(rec.lead.by)?.name} at {when(d.telcoPending.find(x => x.alert === a.id && x.status === "signed")?.signedAt ?? t.at)}. {rec.lead.opened?.map(o =>
                     <span key={o.piece} className="block">{PIECE_TITLE[o.piece as keyof typeof PIECE_TITLE]} · {when(o.at)} · {o.before ? "before" : "after"} the blind call</span>)}</li>}

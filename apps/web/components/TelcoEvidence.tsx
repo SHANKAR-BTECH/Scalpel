@@ -17,6 +17,8 @@ export interface TelcoEvidenceProps {
   /** Everyone's opens on this alert, one line each ("Imran 5 of 5", "Ravi 0 of 5"). */
   strip: string[];
   count: { ok: boolean; typed: number | null; wrong: number; locked: boolean; left: number };
+  /** The count is no longer a gate: the blind sample is the cross-check. */
+  hideCount?: boolean;
   locked: boolean;
   /** The shift lead reads; the count is the analyst's own check, so he sees its result instead. */
   lead?: { analyst: string; result: string } | null;
@@ -104,7 +106,7 @@ export function TelcoEvidence(p: TelcoEvidenceProps) {
         </div>
       )}
 
-      <div className="mt-4 rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3" data-testid="evidence-count">
+      <div className="mt-4 rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3" data-testid="evidence-count" hidden={p.hideCount}>
         <p className="label">{p.lead ? `${p.lead.analyst}'s count` : "Count it yourself"}</p>
         {p.lead ? <p className="mt-1 text-[13px]" data-testid="count-lead">{p.ev.count.q} <span className="muted">(from the {lower(countPiece)}).</span> {p.lead.result}</p> : p.count.ok ? (
           <p className="mt-1 text-[13.5px] text-[var(--good,#1a7f4b)]" data-testid="count-ok"><Check size={13} className="mr-1 inline" aria-hidden />{p.ev.count.q} You counted <b>{p.count.typed}</b>: it matches the records.{p.count.wrong ? <span className="muted"> ({p.count.wrong} wrong tr{p.count.wrong === 1 ? "y" : "ies"} before, kept in the record.)</span> : null}</p>

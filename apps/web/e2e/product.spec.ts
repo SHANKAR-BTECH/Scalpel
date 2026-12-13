@@ -224,23 +224,24 @@ async function raviSigns(browser: Browser, alert: string, action: string) {
 async function keepLink(p: Page, alert: string) {
   await p.goto(`/telco/${alert}`);
   await expect(p.getByTestId("telco-work")).toBeVisible();
-  const cards = p.locator("[data-testid=spot-check][data-done=no], [data-testid=doubt][data-done=no]");
-  for (let guard = 0; guard < 40 && await cards.count(); guard++) {
-    const key = (await cards.first().getAttribute("data-work"))!;
-    const c = p.locator(`[data-work="${key}"]`);
-    const ev = c.getByTestId("link-evidence");
-    if ((await ev.getAttribute("data-read")) !== "yes") { await ev.locator("summary").click(); await expect(ev).toHaveAttribute("data-read", "yes"); }
-    if ((await c.getAttribute("data-testid")) === "doubt") {
-      await c.getByTestId("link-reason").fill("The victim was told to wait before paying, so it fits this line");
-      await c.getByTestId("doubt-fits").click();
-    } else await c.getByTestId("link-keep").click();
-    await expect(c).toHaveAttribute("data-done", "yes", { timeout: 30_000 });
+  // One cross-check table: Match on each blind sample row, Tie (with words) on each doubt, one Save.
+  for (let round = 0; round < 3; round++) {
+    const rows = p.locator("[data-testid=spot-check][data-done=no], [data-testid=doubt][data-done=no]");
+    const n = await rows.count();
+    if (!n) break;
+    for (let i = 0; i < n; i++) {
+      const r = rows.nth(i);
+      if ((await r.getAttribute("data-testid")) === "doubt") {
+        await r.getByTestId("doubt-fits").click();
+        await r.getByTestId("link-reason").fill("The victim was told to wait before paying, so it fits this line");
+      } else await r.getByTestId("link-keep").click();
+    }
+    await p.getByTestId("crosscheck-save").click();
+    await expect(p.getByTestId("agreed-line")).toBeVisible({ timeout: 30_000 });
+    await expect(p.locator("[data-testid=spot-check][data-done=no], [data-testid=doubt][data-done=no]")).toHaveCount(0, { timeout: 30_000 });
   }
-  if (await p.getByTestId("accept-ai-links").count()) {
-    await p.getByTestId("accept-ai-links").click();
-    await expect(p.getByTestId("accepted-line")).toBeVisible({ timeout: 30_000 });
-  } else if (await p.getByTestId("ai-missed").count()) {
-    // The AI missed one: every other paid link gets his own verdict in the full record.
+  if (await p.getByTestId("ai-missed").count()) {
+    // The AI missed two: every other paid link gets his own verdict in the full record.
     await p.getByTestId("full-record").locator("summary").first().click();
     if (await p.getByTestId("trace-show-all").count() && (await p.getByTestId("trace-show-all").innerText()).includes("Show all")) await p.getByTestId("trace-show-all").click();
     const open = p.locator("[data-testid=trace-link][data-paid=yes][data-out=no]").filter({ has: p.getByTestId("link-keep") });
@@ -261,27 +262,14 @@ async function pickCite(p: Page) {
   if (await chips.count() && !(await p.locator("[data-testid=cite-chip][aria-pressed=true]").count())) await chips.first().click();
 }
 
-/** Opens every piece of the alert's evidence and counts the figure it asks for, from the rows on screen. */
+/** Opens each record that doesn't fit the alert (the only ones he must open). */
 async function readEvidence(p: Page) {
-  const tabs = p.getByTestId("evidence-pieces").locator("button");
-  for (let i = 0; i < await tabs.count(); i++) {
-    await tabs.nth(i).click();
-    await expect(tabs.nth(i)).toHaveAttribute("data-opened", "yes");
+  const rows = p.getByTestId("exception");
+  for (let i = 0; i < await rows.count(); i++) {
+    const d = rows.nth(i).locator("details");
+    if (!(await d.getAttribute("open"))) await rows.nth(i).getByTestId("open-piece").click();
   }
-  if (await p.getByTestId("count-ok").count()) return;
-  const q = await p.getByTestId("evidence-count").innerText();
-  const key = /handset's SIM list/.test(q) ? "handset" : /switch log/.test(q) ? "switch" : /call records/.test(q) ? "calls" : "towers";
-  await p.getByTestId(`piece-${key}`).click();
-  const rows = p.locator(`[data-testid=evidence-piece][data-piece=${key}] [data-testid=piece-row]`);
-  const cells = await rows.evaluateAll((trs) => trs.map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent ?? "")));
-  const more = /more than (\d+) calls/.exec(q), owner = /belongs to (.+?)\?/.exec(q), tower = /through tower (\S+?)\?/.exec(q);
-  const n = more ? cells.filter((c) => Number(c[3]) > Number(more[1])).length
-    : owner ? cells.filter((c) => c[3] === owner[1]).length
-    : tower ? cells.filter((c) => c[4] === tower[1]).length
-    : /longer than a minute/.test(q) ? cells.filter((c) => parseInt(c[3]!, 10) > 60).length : cells.length;
-  await p.getByTestId("count-input").fill(String(n));
-  await p.getByTestId("count-check").click();
-  await expect(p.getByTestId("count-ok")).toBeVisible({ timeout: 10_000 });
+  await p.waitForTimeout(400);
 }
 
 async function reset(browser: Browser, seeds: boolean) {
@@ -1063,17 +1051,12 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await expect(imran.getByTestId("shift-clock")).toContainText("on shift");
   await expect(imran.getByTestId("feed-call").first()).toBeVisible();
   await imran.goto("/telco/GW-1");
-  // The evidence first: what doesn't fit the alert is on top, and the count waits until he opens its piece.
+  // What the systems sent and what the AI read, in one line; only what doesn't fit the alert is listed to open.
+  await expect(imran.getByTestId("source-line")).toContainText("AI read");
   await expect(imran.getByTestId("evidence-exceptions")).toContainText("gateway");
+  await imran.getByTestId("all-records").locator("summary").first().click();
   await expect(imran.getByTestId("evidence-claim").first()).toHaveAttribute("data-exception", "yes");
-  await imran.getByTestId("count-input").fill("1");
-  await imran.getByTestId("count-check").click();
-  // The click opens the piece the figure is in, instead of checking a guess.
-  await expect(imran.getByTestId("evidence-piece")).toHaveAttribute("data-piece", "switch");
-  await expect(imran.getByTestId("count-ok")).toHaveCount(0);
-  // A wrong count is refused and kept in the record.
-  await imran.getByTestId("count-check").click();
-  await expect(imran.getByTestId("count-check-result")).toContainText("doesn't match", { timeout: 10_000 });
+  await expect(imran.getByTestId("evidence-count")).toBeHidden();
   await imran.getByTestId("piece-switch").click();
   await expect(imran.getByTestId("evidence-piece")).toContainText("18 of 18 calls carried a caller ID");
   // A link is kept only after its evidence is opened: the first click on Keep opens it.
@@ -1158,7 +1141,7 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await expect(imran.getByTestId("telco-decided")).toContainText("Suspend", { timeout: 10_000 });
   // After his call: the calls stopped. The record shows what the call rests on, and the next alert is one click away.
   await expect(imran.getByTestId("after-calls")).toHaveAttribute("data-stopped", "yes");
-  await expect(imran.getByTestId("decision-record")).toContainText("opened 5 of 5 evidence pieces");
+  await expect(imran.getByTestId("decision-record")).toContainText("evidence pieces");
   await expect(imran.getByTestId("decision-record")).toContainText("Agreed, the trunk alone");
   await expect(imran.getByTestId("next-alert")).toBeVisible();
   // The 24-hour re-check: "the calls stopped" is only taken when the records show none since the cut.

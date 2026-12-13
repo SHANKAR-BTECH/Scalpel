@@ -1192,10 +1192,10 @@ describe("Imran's one alert page: the checks run by themselves", () => {
     await reviewLink(imran, "GW-1", links[0]!.key, "opened", "");
     await reviewLink(imran, "GW-1", links[0]!.key, "kept", "");
     // Then he opens every piece of the alert's evidence and counts the figure himself.
-    await expect(telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} })).rejects.toThrow(/Open the evidence first/);
+    await expect(telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} })).rejects.toThrow(/Open what doesn't fit first/);
     await readEvidence(imran, "GW-1");
     // Cutting the line needs his verdict on every paid link first: he opens each one and keeps what he opened.
-    await expect(telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} })).rejects.toThrow(/every paid link a verdict/);
+    await expect(telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} })).rejects.toThrow(/Finish the cross-check/);
     await keepOne(imran, "GW-1");
     const r = await telcoDecide(imran, "GW-1", "SUSPEND_TRUNK", "Signals match the suggestion", "", false, { cite, answers: {} });
     expect(r.message).toMatch(/^Recorded/);
@@ -1418,22 +1418,21 @@ describe("Imran works the evidence before he agrees with the AI", () => {
     const d = await desk();
     expect(d.telcoCounts.get(a.id)!.map((c) => c.ok)).toEqual([false, true]);
     expect(d.evidenceOpened.get(a.id)!.get(piece)!.by).toBe("imran");
-    expect(evidenceGaps(d, a.id, "imran")[0]).toMatch(/Open the evidence first/);
+    // The count is no longer a gate: the blind sample is the cross-check.
     expect(evidenceGaps(d, a.id, "imran").join(" ")).not.toMatch(/Count it yourself/);
-    expect(evidenceGaps(d, a.id, "ravi").join(" ")).toMatch(/Count it yourself/);
     await expect(telcoCount(priya, a.id, String(right))).rejects.toThrow(/Telco-A/);
   });
   it("the pre-send check reads back what the call will do, and what is still missing", async () => {
     const pre = await telcoPrecheck(imran, "GW-1", "BLOCK_ROUTE");
     expect(pre.missing.length).toBe(3);
     const text = pre.lines.map((l) => `${l.label}: ${l.text}`).join("\n");
-    expect(text).toMatch(/Evidence: You opened 0 of 5 pieces/);
-    expect(text).toMatch(/Your count: Not done yet/);
+    expect(text).toMatch(/Records: You opened 0 of 5/);
+    expect(text).toMatch(/Cross-check: \d+ sample rows? to set/);
     expect(text).toMatch(/Paid links: Reviewed 0 of \d+/);
     expect(text).toMatch(/Who gets cut off/);
     expect(pre.ravi.join(" ")).toMatch(/whole gateway/);
     await readEvidence(imran, "GW-1");
-    expect((await telcoPrecheck(imran, "GW-1", "SUSPEND_TRUNK")).missing.join(" ")).toMatch(/every paid link/);
+    expect((await telcoPrecheck(imran, "GW-1", "SUSPEND_TRUNK")).missing.join(" ")).toMatch(/cross-check/);
     await keepOne(imran, "GW-1");
     const after = await telcoPrecheck(imran, "GW-1", "SUSPEND_TRUNK");
     expect(after.missing).toEqual([]);
@@ -1482,9 +1481,9 @@ describe("Imran cycle 1: personal evidence, Ravi as the real lead, every paid li
   it("evidence Ravi opens never counts for Imran, and the reverse", async () => {
     const a = alertById("GW-1")!;
     for (const k of pieceKeys(a)) await openEvidence(ravi, a.id, k);
-    expect(evidenceGaps(await desk(), a.id, "imran")[0]).toMatch(/Open the evidence first/);
+    expect(evidenceGaps(await desk(), a.id, "imran")[0]).toMatch(/Open what doesn't fit first/);
     await readEvidence(imran, a.id);
-    expect(evidenceGaps(await desk(), a.id, "imran")).toEqual([]);
+    expect(evidenceGaps(await desk(), a.id, "imran").join(" ")).not.toMatch(/Open what doesn't fit/);
   });
   it("the shift lead reads but never edits the trace, counts or decides; only he signs", async () => {
     const a = alertById("GW-1")!;
@@ -2002,5 +2001,53 @@ describe("Imran's page after the court: the AI's doubts, spot-checks, accept the
     const needs = await signoffNeeds(await desk(), (await desk()).telcoPending.at(-1)!, "ravi");
     expect(needs.missing.join(" ")).toMatch(/accepted on the AI's rule/);
     expect(needs.missing.join(" ")).toMatch(/No tie/);
+  });
+});
+
+import { crossSample, crossCheck } from "@/lib/server/desk";
+describe("Imran's cross-check: blind sample, doubts, rest kept on the AI's rule when he records", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  const rows = async (id: string) => {
+    const a = alertById(id)!;
+    const d = await desk();
+    const x = crossSample(a, "imran", d.linkReviews.get(a.id));
+    const doubts = paidHereOf(a).filter((l) => !aiRuleCheck(a, l).pass).map((l) => l.key);
+    return { a, sample: x.keys, doubts };
+  };
+  it("every row must be set; a tie needs words; matches are blind spot keeps, not fast keeps", async () => {
+    const { a, sample, doubts } = await rows("RIG-1");
+    expect(sample.length).toBeGreaterThanOrEqual(3);
+    expect(doubts.length).toBe(4);
+    await expect(crossCheck(imran, a.id, {}, {})).rejects.toThrow(/Set every row/);
+    const picks = Object.fromEntries([...sample.map((k) => [k, "match"]), ...doubts.map((k) => [k, "tie"])]);
+    await expect(crossCheck(imran, a.id, picks, {})).rejects.toThrow(/own words/);
+    const notie = Object.fromEntries([...sample.map((k) => [k, "match"]), ...doubts.map((k) => [k, "notie"])]);
+    const r = await crossCheck(imran, a.id, notie, {});
+    expect(r.message).toMatch(new RegExp(`agreed ${sample.length}/${sample.length}`));
+    const d = await desk();
+    const revs = d.linkReviews.get(a.id)!;
+    expect(sample.every((k) => revs.get(k)!.blind === "match" && revs.get(k)!.basis === "spot")).toBe(true);
+    expect(doubts.every((k) => revs.get(k)!.code === "NO_TIE")).toBe(true);
+    expect(fastKeeps(d, a, "imran")).toEqual([]);
+    expect(crossSample(a, "imran", revs).passed).toBe(true);
+    expect(evidenceGaps(d, a.id, "imran").join(" ")).not.toMatch(/cross-check/);
+  });
+  it("one miss draws more rows; a second miss turns the shortcut off", async () => {
+    const { a, sample, doubts } = await rows("RIG-1");
+    const picks: Record<string, string> = Object.fromEntries([...sample.map((k) => [k, "match"]), ...doubts.map((k) => [k, "notie"])]);
+    picks[sample[1]!] = "nomatch";
+    const words = { [sample[1]!]: "The payment time does not fit the call at all here" };
+    const r = await crossCheck(imran, a.id, picks, words);
+    expect(r.message).toMatch(/1 miss/);
+    const x = crossSample(a, "imran", (await desk()).linkReviews.get(a.id));
+    expect(x.redrawn).toBe(true);
+    const extra = x.keys.filter((k) => !sample.includes(k));
+    expect(extra.length).toBe(sample.length);
+    const p2: Record<string, string> = Object.fromEntries(extra.map((k) => [k, "match"]));
+    p2[extra[0]!] = "nomatch";
+    await crossCheck(imran, a.id, p2, { [extra[0]!]: "This one does not fit the call times either" });
+    const y = crossSample(a, "imran", (await desk()).linkReviews.get(a.id));
+    expect(y.misses.length).toBe(2);
+    expect(y.passed).toBe(false);
   });
 });

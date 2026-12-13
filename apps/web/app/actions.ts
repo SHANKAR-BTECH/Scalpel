@@ -361,3 +361,7 @@ export async function telcoRecheckAction(_: Result | null, f: FormData) {
 export async function acceptAiLinksAction(_: Result | null, f: FormData) {
   return run(async () => D.acceptAiLinks(await me(), str(f, "alert")));
 }
+export async function crossCheckAction(_: Result | null, f: FormData) {
+  const pick = (p: string) => Object.fromEntries([...f.keys()].filter((k) => k.startsWith(p)).map((k) => [k.slice(p.length), str(f, k)]));
+  return run(async () => D.crossCheck(await me(), str(f, "alert"), pick("pick:"), pick("why:"), pick("code:")));
+}
