@@ -1,6 +1,6 @@
 "use client";
 /**
- * Depth for the whole site: a card leans gently toward the pointer (a few degrees on small cards, barely at all on
+ * Depth on the homepage only (inside the role pages boxes stay flat, Shankar 13 Dec): a card leans gently toward the pointer (a few degrees on small cards, barely at all on
  * wide ones) and settles back when the pointer leaves. Cards with buttons or fields stay still. One listener for the page; off for touch screens and for
  * anyone whose device asks for less motion. Mark a card data-flat to keep it still.
  */
@@ -42,7 +42,7 @@ export function Depth() {
           button.style.translate = `${x * strength}px ${y * strength}px`;
         });
       }
-      const el = target?.closest<HTMLElement>(".card:not([data-flat]), .lift");
+      const el = target?.closest<HTMLElement>(".landing .card:not([data-flat]), .landing .lift");
       const stationary = el?.closest("[data-flat], form, .card:has(button, form, input, select, textarea, a, summary), .lift:has(button, form, input, select, textarea)");
       if (on && (on !== el || stationary)) { settle(on); on = null; }
       if (!el || stationary || button) return;

@@ -270,7 +270,7 @@ a.board-row { color: inherit; }
 @media (prefers-reduced-motion: no-preference) and (min-width: 768px) {
   .chip-warn, .tab-badge { animation: attention 2.8s ease-in-out infinite; }
   @supports (animation-timeline: view()) {
-    main section:not(:has(button, input, select, textarea, a, form, [tabindex])):not(.tilting) {
+    .landing section:not(:has(button, input, select, textarea, a, form, [tabindex])):not(.tilting) {
       animation: scroll-depth linear both;
       animation-timeline: view();
       animation-range: entry 0% entry 24%;

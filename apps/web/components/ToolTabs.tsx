@@ -11,7 +11,7 @@ export function ToolTabs<T extends string>({ tools, tool, select }: {
   const still = useStill();
   const bar = useRef<HTMLDivElement>(null);
   const id = useId();
-  return <div ref={bar} className="flex flex-wrap gap-1 border-b border-[var(--line)] pb-2" role="tablist">
+  return <div ref={bar} className="tool-tabs" role="tablist">
     {tools.map(([t, label], i) =>
       <button key={t} type="button" role="tab" aria-selected={tool === t}
         onClick={() => {
@@ -20,7 +20,7 @@ export function ToolTabs<T extends string>({ tools, tool, select }: {
             bar.current?.nextElementSibling?.animate([{ transform: `translateX(${x}px)`, opacity: .45 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "ease-out" });
           }
           select(t);
-        }} className="btn btn-sm btn-ghost" data-testid={`tool-${t}`}>
+        }} className={`tool-tab ${tool === t ? "tool-tab-on" : ""}`} data-testid={`tool-${t}`}>
         {tool === t && <motion.span aria-hidden className="tab-marker" layoutId={still ? undefined : id} />}
         {label}
       </button>)}

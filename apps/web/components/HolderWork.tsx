@@ -110,24 +110,28 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen, last }: { c
 
       <div className="mt-5 space-y-3 border-t border-[var(--line)] pt-4" id="step-send" data-testid="presend">
         {warnings.length > 0 && (
-          <div className="rounded-xl border-2 border-[var(--warn)] bg-[var(--warn-tint)] p-3 text-[13.5px]" data-testid="presend-warnings">
+          <div className="border-l-2 border-[var(--warn)] pl-3 text-[13.5px]" data-testid="presend-warnings">
             <p className="flex items-center gap-1.5 font-semibold"><Bot size={14} aria-hidden />Scalpel checked your plan before it goes</p>
-            <ul className="mt-1 list-disc space-y-0.5 pl-5">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
-            <input className={`input mt-2 ${sendFlag && needOverride ? "ring-2 ring-[var(--bad)]" : ""}`} placeholder="Your note to Vikram on this (at least 5 letters)" value={override} onChange={(e) => setOverride(e.target.value)} data-testid="override" />
+            <ul className="mt-0.5 space-y-0.5">{warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+            <input className={`input mt-2 max-w-[640px] ${sendFlag && needOverride ? "ring-2 ring-[var(--bad)]" : ""}`} placeholder="Your note to Vikram on this (at least 5 letters)" value={override} onChange={(e) => setOverride(e.target.value)} data-testid="override" />
           </div>
         )}
-        <label className="block text-[13.5px]"><span className="font-semibold">Handover note to Vikram</span>
-          <textarea className="input mt-1 min-h-[90px] font-[inherit]" value={handover ?? drafted} onChange={(e) => setHandover(e.target.value)} data-testid="handover" /></label>
-        <p className="text-[13.5px]" data-testid="send-blockers">
-          {blockers.length === 0 && !needOverride ? <span className="text-[var(--good)]">Ready to send.</span> : <>
-            <b>Before this can go: </b>
-            {blockers.map((b, i) => <span key={b.text}>{i > 0 && " · "}{b.text}: {b.items.slice(0, 4).map((x, j) => <span key={x.account}>{j > 0 && ", "}<button type="button" className="link underline underline-offset-2" onClick={() => setOpen(x.account)} data-testid="blocker-link">{x.name}</button></span>)}{b.items.length > 4 && ` and ${b.items.length - 4} more`}</span>)}
-            {needOverride && <span>{blockers.length > 0 && " · "}write your note on Scalpel&apos;s check above</span>}
-          </>}
-        </p>
-        <ActForm action={sendPlanAction} hidden={{ case: caseId, plan: "[]", extra: JSON.stringify({ handover: handover ?? drafted, warnings, override, opened }) }}
-          label="Send the plan to Vikram" testid="send-plan" blocked={sendMissing} onBlocked={onSendBlocked} pendingLabel="Sending…"
-          onDone={() => { try { localStorage.removeItem(key); } catch { /* storage blocked */ } }} />
+        <details className="fold">
+          <summary>Handover note to Vikram <span className="fold-hint">· Scalpel wrote it from your plan; open it to read or edit</span></summary>
+          <textarea aria-label="Handover note to Vikram" className="input min-h-[110px] font-[inherit] text-[13.5px]" value={handover ?? drafted} onChange={(e) => setHandover(e.target.value)} data-testid="handover" />
+        </details>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <p className="min-w-0 flex-1 text-[13.5px]" data-testid="send-blockers">
+            {blockers.length === 0 && !needOverride ? <span className="text-[var(--good)]">Ready to send.</span> : <>
+              <b>Before this can go: </b>
+              {blockers.map((b, i) => <span key={b.text}>{i > 0 && " · "}{b.text}: {b.items.slice(0, 4).map((x, j) => <span key={x.account}>{j > 0 && ", "}<button type="button" className="link underline underline-offset-2" onClick={() => setOpen(x.account)} data-testid="blocker-link">{x.name}</button></span>)}{b.items.length > 4 && ` and ${b.items.length - 4} more`}</span>)}
+              {needOverride && <span>{blockers.length > 0 && " · "}write your note on Scalpel&apos;s check above</span>}
+            </>}
+          </p>
+          <ActForm action={sendPlanAction} hidden={{ case: caseId, plan: "[]", extra: JSON.stringify({ handover: handover ?? drafted, warnings, override, opened }) }}
+            label="Send the plan to Vikram" testid="send-plan" blocked={sendMissing} onBlocked={onSendBlocked} pendingLabel="Sending…"
+            onDone={() => { try { localStorage.removeItem(key); } catch { /* storage blocked */ } }} />
+        </div>
       </div>
     </section>
   );

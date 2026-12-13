@@ -74,10 +74,10 @@ export function TelcoEvidence(p: TelcoEvidenceProps) {
         </table>
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-1.5" role="tablist" data-testid="evidence-pieces">
+      <div className="tool-tabs mt-4 !gap-5" role="tablist" data-testid="evidence-pieces">
         {p.ev.pieces.map((x) => (
           <button key={x.key} type="button" role="tab" aria-selected={show === x.key} onClick={() => open(x.key)} data-testid={`piece-${x.key}`} data-opened={isOpen(x.key) ? "yes" : "no"}
-            className={`btn btn-sm ${show === x.key ? "btn-phone" : "btn-ghost"}`}>
+            className={`tool-tab inline-flex items-center gap-1.5 ${show === x.key ? "tool-tab-on tool-tab-bar" : ""}`}>
             {isOpen(x.key) ? <Check size={12} aria-hidden /> : <span className="inline-block h-2 w-2 rounded-full bg-[var(--warn)]" aria-hidden />}{x.title}
           </button>
         ))}
