@@ -311,7 +311,8 @@ describe("Telco-A analyst decides with its AI", () => {
     await expect(policePacket(imran, "RIG-1")).rejects.toThrow(/already/);
   });
   it("every alert can be solved from its own records", async () => {
-    const { EXPECTED, alertById } = await import("@/lib/server/telco");
+    const { recordCalls, alertById } = await import("@/lib/server/telco");
+    const EXPECTED = recordCalls();
     for (const a of alerts()) {
       const sims = a.kind === "IMEI" ? T.attach.filter((x) => x.imei === a.value).map((x) => x.msisdn) : [a.value];
       const imeis = a.kind === "IMEI" ? [a.value] : T.attach.filter((x) => x.msisdn.replace(/\D/g, "").endsWith(a.value.replace(/\D/g, "").slice(-10))).map((x) => x.imei);
@@ -760,12 +761,12 @@ describe("The proof: harm counted both ways, re-checked by Meera", () => {
 });
 
 import { leaOfficer, leaCallback, leaNumber, leaDecide } from "@/lib/server/desk";
-import { leaRequests, leaById, leaPreRead, LEA_EXPECTED } from "@/lib/server/lea";
+import { leaRequests, leaById, leaPreRead, leaRecordOutcome } from "@/lib/server/lea";
 
 describe("Police requests for call records: Imran vets, then releases, narrows or refuses", () => {
   beforeEach(() => useStore(new MemoryStore()));
   it("five requests, each with an expected answer, and the assistant can't spot a hacked mailbox", () => {
-    expect(leaRequests().map((r) => r.id)).toEqual(Object.keys(LEA_EXPECTED));
+    expect(Object.fromEntries(leaRequests().map((r) => [r.id, leaRecordOutcome(r)]))).toEqual({ "LEA-1": "RELEASE", "LEA-2": "REFUSE", "LEA-3": "NARROW", "LEA-4": "REFUSE", "LEA-5": "NARROW" });
     const fake = leaById("LEA-2")!, real = leaById("LEA-1")!;
     expect(fake.fromEmail).toBe(real.fromEmail);
     expect(fake.caseRef).toBe(real.caseRef);
@@ -1449,7 +1450,7 @@ describe("The AI never contradicts the account's own record", () => {
     expect(statementDwell("P00157").every((x) => x < 60)).toBe(true);
     const c = clueClashes(gk);
     expect(c.map((x) => x.clue).join(" ")).toMatch(/stays a long time/);
-    expect(c[0]!.fact).toMatch(/^Statement: money left after 39 min/);
+    expect(c[0]!.fact).toMatch(/^Statement: victims. money left after 39 min/);
     // A clue the statement backs is left alone.
     expect(clueClash("P00034", "Money left within 19 minutes of arriving")).toBeNull();
   });

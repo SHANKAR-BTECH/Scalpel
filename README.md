@@ -9,8 +9,9 @@ it holds only the money traced to a complaint, checks every hold against the law
 
 ```
 cd pipeline
-.venv/bin/python -m scalpel_sim.all              # builds worlds, trains, grades, writes apps/web/data/demo.json
-.venv/bin/python -m scalpel_grade.demo_export    # only re-export the website data
+.venv/bin/python -m scalpel_sim.all              # builds worlds, trains, grades, writes the research results (demo.json)
+.venv/bin/python -m scalpel_sim.product          # the site's bank records (world.json) + mule-score model weights (mule-model.json)
+.venv/bin/python -m scalpel_sim.telco_world      # the site's Telco-A records (telco.json)
 cd ../apps/web
 npx -y pnpm@10.28.0 install
 npx next dev                                     # http://localhost:3000

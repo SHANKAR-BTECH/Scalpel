@@ -4,10 +4,12 @@
  * Each item appears only after the decision it follows (Lakshmi's report comes in on its own). He re-opens the
  * record, checks what the person brought against what Telco-A holds, and restores, keeps or cuts, with reasons.
  *
- * The right outcome is kept for the audit sample only and never shown before he decides.
+ * What the record supports is worked out for the audit sample only (returnRecordOutcome) and never shown
+ * before he decides.
  */
 import { alertById, type TAction } from "./telco";
 import { T, norm } from "./telcodata";
+import { W } from "./world";
 
 export type ReturnOutcome = "RESTORE" | "KEEP" | "DISCONNECT" | "CUT_OTHERS";
 export const RETURN_LABEL: Record<ReturnOutcome, string> = {
@@ -56,30 +58,50 @@ export function returnItems(): ReturnItem[] {
     const r = sub(s1.value);
     // Someone else comes to claim the swapped line, on another person's ID: the mule's handler.
     const other = T.subscribers.find((x) => x.kycDoc.startsWith("XXXX") && x.kycName !== r?.kycName && x.pos.startsWith("POS-") && !x.swaps.length && x.chakshu === 0 && Number(norm(x.msisdn).slice(-1)) === 7);
-    if (r) out.push({
+    if (r && other) out.push({
       id: "RET-2", kind: "reverify", title: "Someone came to re-verify", number: s1.value, after: { alert: "SIM-1", actions: ["REVERIFY"] },
       from: "New Star Telecom, Nalanda (retailer)", story: "A man came to the retailer to get outgoing calls back on this number. He showed an Aadhaar card; the retailer sent the scan to the fraud desk.",
-      shown: { name: other?.kycName ?? "Rajesh Kumar", doc: other?.kycDoc ?? "XXXX XXXX 5521", shop: "New Star Telecom, Nalanda" }, check: "kyc", options: ["RESTORE", "KEEP", "DISCONNECT"],
+      shown: { name: other.kycName, doc: other.kycDoc, shop: "New Star Telecom, Nalanda" }, check: "kyc", options: ["RESTORE", "KEEP", "DISCONNECT"],
     });
   }
   const appeal = (id: string, alert: string, actions: TAction[], title: string, fromWho: string, story: string, options: ReturnOutcome[] = ["RESTORE", "KEEP"]) => {
     const a = alertById(alert);
     if (a) out.push({ id, kind: "appeal", title, number: a.value, after: { alert, actions }, from: fromWho, story, shown: null, check: "evidence", options });
   };
+  // What a company says about its own lines comes from its papers on file: how many SIMs, which letter.
+  const papers = (alert: string) => {
+    const a = alertById(alert);
+    const subs = a ? (a.kind === "IMEI" ? T.attach.filter((x) => x.imei === a.value).map((x) => sub(x.msisdn)) : [sub(a.value)]).filter(Boolean) : [];
+    const b = subs[0]?.bulk;
+    return { n: subs.length, letter: b?.letter ?? "on file" };
+  };
+  const words = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+  const say = (n: number) => words[n] ?? String(n);
+  const cabs = papers("BULK-1"), parcel = papers("BIZ-1");
   appeal("RET-3", "BULK-1", ["BAR_IMEI", "REVERIFY"], "Metro Cabs appeals the block", "Sunil Hegde, Fleet Manager, Metro Cabs Pvt Ltd",
-    "Our eight dispatch lines went dead this morning. Drivers cannot reach the desk and riders are stranded. These SIMs are on our company papers at your enterprise desk (letter ENT/KA/2024/0918). Please restore them.");
+    `Our ${say(cabs.n)} dispatch lines went dead this morning. Drivers cannot reach the desk and riders are stranded. These SIMs are on our company papers at your enterprise desk (letter ${cabs.letter}). Please restore them.`);
   appeal("RET-4", "BIZ-1", ["BAR_IMEI", "REVERIFY"], "Swift Parcel appeals the block", "Meghna Rao, Operations Head, Swift Parcel Logistics Pvt Ltd",
-    "Our delivery agents' 24 SIMs stopped calling customers. Parcels are coming back undelivered. The SIMs are our registered business connection, and our messages go out under our registered header.");
+    `Our delivery agents' ${parcel.n} SIMs stopped calling customers. Parcels are coming back undelivered. The SIMs are our registered business connection, and our messages go out under our registered header.`);
   appeal("RET-5", "SPAM-1", ["LABEL_SPAM"], "City Care Hospital appeals the spam label", "Dr. Anand Kulkarni, Medical Director, City Care Hospital, Pune",
     "Patients now see a spam warning when our reminder line calls, and many have missed vaccination appointments. This is our registered transactional line.");
   appeal("RET-6", "ABUSE-1", ["DISCONNECT"], "QuickRupee appeals the disconnection", "Rohit Malhotra, Director, QuickRupee Finserv Pvt Ltd",
     "We are a registered company with a registered sender ID and our papers were checked at your enterprise desk. Disconnecting our line is unfair. Restore it today or we will escalate.");
   // Lakshmi's own report, through the government portal where people see every SIM on their ID.
-  const lak = sub("+91 94311 27608");
+  // She is found in the records: the longest-held line on an ID document that also carries SIMs sold recently,
+  // under other names, at another shop. The portal shows her all of them.
+  const now = W.now;
+  const byDoc = new Map<string, typeof T.subscribers>();
+  for (const x of T.subscribers) if (x.kycDoc.startsWith("XXXX")) byDoc.set(x.kycDoc, [...(byDoc.get(x.kycDoc) ?? []), x]);
+  const lak = [...byDoc.values()].map((v) => {
+    const own = [...v].sort((a, b) => a.activatedAt - b.activatedAt)[0]!;
+    const others = v.filter((x) => x !== own && x.kycName !== own.kycName && x.pos !== own.pos && x.activatedAt > now - 90 * 86_400_000);
+    return { own, ok: others.length >= 3 && others.length === v.length - 1 && own.activatedAt < now - 3 * 365 * 86_400_000 };
+  }).filter((x) => x.ok).sort((a, b) => a.own.activatedAt - b.own.activatedAt)[0]?.own;
+  const years = lak ? Math.floor((now - lak.activatedAt) / (365.25 * 86_400_000)) : 0;
   if (lak) out.push({
     id: "RET-7", kind: "report", title: "\"Not my number\" report from a customer", number: lak.msisdn, after: null,
-    from: "Lakshmi Kumari, through Sanchar Saathi (\"Not my number\")",
-    story: `I have only one mobile number, ${lak.msisdn}, for six years. The portal shows many more numbers on my Aadhaar that I never bought. Please cut those off. Do not cut my own number: my pension and bank messages come on it.`,
+    from: `${lak.kycName}, through Sanchar Saathi ("Not my number")`,
+    story: `I have only one mobile number, ${lak.msisdn}, for ${years > 1 ? `${years} years` : "years"}. The portal shows many more numbers on my Aadhaar that I never bought. Please cut those off. Do not cut my own number: my pension and bank messages come on it.`,
     shown: null, check: "doc", options: ["CUT_OTHERS", "KEEP"],
   });
   cache = out;
@@ -87,8 +109,25 @@ export function returnItems(): ReturnItem[] {
 }
 export const returnById = (id: string) => returnItems().find((r) => r.id === id);
 
-/** The right outcome, for the audit sample only. */
-export const RETURN_EXPECTED: Record<string, ReturnOutcome> = { "RET-1": "RESTORE", "RET-2": "DISCONNECT", "RET-3": "RESTORE", "RET-4": "RESTORE", "RET-5": "RESTORE", "RET-6": "KEEP", "RET-7": "CUT_OTHERS" };
+/** What the record supports on an item, for the audit sample only (never shown before he decides). Worked out
+ *  from the same record he re-opens, not from a list of answers: an ID shown at the shop either matches the KYC
+ *  on file or it doesn't; an appeal stands on company papers or a registered transactional sender unless citizens
+ *  report the line for fraud talk; a customer's own report cuts the SIMs on her ID sold to other names. */
+export function returnRecordOutcome(r: ReturnItem): ReturnOutcome {
+  const rec = sub(r.number) ?? sub(T.attach.find((x) => x.imei === r.number)?.msisdn ?? "-");
+  if (r.check === "kyc") return rec && r.shown && rec.kycDoc === r.shown.doc && rec.kycName === r.shown.name ? "RESTORE" : "DISCONNECT";
+  if (r.check === "doc") {
+    const others = T.subscribers.filter((s) => rec && s.kycDoc === rec.kycDoc && s.kycName !== rec.kycName);
+    return others.length ? "CUT_OTHERS" : "KEEP";
+  }
+  const a = r.after ? alertById(r.after.alert) : undefined;
+  const subs = (a?.kind === "IMEI" ? T.attach.filter((x) => x.imei === a.value).map((x) => sub(x.msisdn)) : [rec]).filter(Boolean);
+  const fraudTalk = subs.some((x) => x!.chakshu > 0 && /OTP|bank|KYC|money|pay/i.test(x!.chakshuKind ?? "") && !/no money/i.test(x!.chakshuKind ?? ""));
+  if (fraudTalk) return "KEEP";
+  const papers = subs.length > 0 && subs.every((x) => x!.bulk);
+  const transactional = Boolean(rec?.dlt && /transactional/i.test(rec.dlt.type));
+  return papers || transactional ? "RESTORE" : "KEEP";
+}
 
 /** Whether an item is on his desk: it follows one of his decisions (or comes in on its own). */
 export const returnShown = (r: ReturnItem, decided: Map<string, { action: TAction }>) => !r.after || r.after.actions.includes(decided.get(r.after.alert)?.action as TAction);

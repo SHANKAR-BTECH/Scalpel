@@ -145,16 +145,22 @@ export function lessonsOf(d: Desk): Lessons {
 }
 export const learned = (n: number) => n >= LEARN_AFTER;
 
-/** What Scalpel has learned, and how often people overrule each kind of draft, for the pages to show. */
+/** After this many people's decisions on one kind of draft, Scalpel starts listening to how often they change it. */
+export const LISTEN_AFTER = 4;
+/** When people change at least this share of one kind of draft, Scalpel stops batching or pre-grouping that kind
+ *  and sends every such account to a person's own call. */
+export const OVERRULE_SHARE = 0.5;
+
+/** How often people overrule each kind of Scalpel's drafts, and which kinds it now sends to a person because of
+ *  it: the part of Scalpel that learns from people, worked out from their decisions on record. */
 export function learningView(d: Desk) {
-  const L = lessonsOf(d);
-  const lessons: { id: string; title: string; caught: number; learned: boolean; now: string }[] = [];
   const drafted = d.decisions.filter((x) => x.draft && !x.by.startsWith("system"));
   const kinds = (["HOLD", "NO_HOLD", "SEND_BACK"] as Choice[]).map((c) => {
     const mine = drafted.filter((x) => x.draft!.choice === c);
-    return { choice: c, drafts: mine.length, overruled: mine.filter((x) => x.choice !== c || (c === "HOLD" && x.amount !== x.draft!.amount)).length };
+    const overruled = mine.filter((x) => x.choice !== c || (c === "HOLD" && x.amount !== x.draft!.amount)).length;
+    return { choice: c, drafts: mine.length, overruled, toPerson: mine.length >= LISTEN_AFTER && overruled / mine.length >= OVERRULE_SHARE };
   }).filter((k) => k.drafts > 0);
-  return { lessons, kinds };
+  return { kinds };
 }
 
 /** What Scalpel drafts for one account: the rules, then the trace, with the mule-score model's view alongside. */
@@ -259,8 +265,9 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
   const tr = d.trails.get(caseId);
   if (!c || !tr) return [];
   const reach = new Set(tr.reached);
-  const L = lessonsOf(d);
   const lv = liveOf(d, caseId);
+  // What people have taught it: a kind of draft they change half the time or more is never batched or grouped.
+  const toPerson = new Map(learningView(d).kinds.map((k) => [k.choice, k]));
   const vs = new Set(c.complaints.map((k) => k.victim));
   // Scalpel's draft treats every holder as innocent (fair share); her "mule" calls are what change the rule.
   const calls = tr.calls ?? {};
@@ -333,7 +340,16 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
   });
   // Every account needs her signed call. The ordinary-looking holders are her real calls; of the accounts where the
   // model and the trace agree, one is picked at random and must be opened before the plan goes.
-  for (const r of rows) r.must = r.group === "call";
+  for (const r of rows) {
+    const k = toPerson.get(r.choice);
+    if (k?.toPerson && r.group !== "call") {
+      r.group = "call";
+      r.flag = r.flag ?? `People changed ${k.overruled} of ${k.drafts} of my ${r.choice === "HOLD" ? "hold" : r.choice === "NO_HOLD" ? "don't-hold" : "send-back"} drafts, so I no longer group these. Your call.`;
+      r.doubt = r.doubt ?? r.flag;
+      r.strong = false;
+    }
+    r.must = r.group === "call";
+  }
   const sure = rows.filter((r) => r.group === "mule").sort((a, b) => a.account.localeCompare(b.account));
   if (sure.length) {
     // The random pick stays put when she rules an arrow out (the trail's version changes, the case doesn't).

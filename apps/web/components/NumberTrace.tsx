@@ -97,7 +97,7 @@ export function NumberTrace({ lead = false, a, view, labels, reasons, done, pack
                 </ul>
                 {a.clash && (
                   <p className="mt-3 flex gap-2 rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13.5px] text-[var(--warn)]" data-testid="telco-clash">
-                    <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden /><span><b>The trap on this alert:</b> {a.clash}</span>
+                    <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden /><span><b>What the records show against the scorecard:</b> {a.clash}</span>
                   </p>
                 )}
               </div>

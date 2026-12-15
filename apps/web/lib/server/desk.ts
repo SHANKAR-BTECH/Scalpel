@@ -2047,7 +2047,8 @@ export async function telcoCallCheck(u: User, alertId: string, action: string, c
   must(a && (a.options as string[]).includes(action), "Pick one of the actions.");
   const s = await store();
   const tr = fold(await s.chain(), await demoNow(s)).traces.get(a.id);
-  must(tr, "Save a trace first.");
+  // Asked before any trace is saved (the page checks as he picks an action): nothing to check yet, not an error.
+  if (!tr) return { ready: false, missing: [], badCites: [], cited: [], challenge: [], against: [], problems: ["Save a trace first."] };
   return checkCall(a.id, tr.pins, action as TAction, cite, answers);
 }
 

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Scalpel proof screens. Static site; reads data/demo.json only. Never reads the hidden answers.",
+  "description": "Scalpel: the bank and Telco-A fraud desks. Reads data/world.json and data/telco.json (records only) and works everything out live, including the mule-score model (data/mule-model.json holds its trained weights). Never reads the hidden answers.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

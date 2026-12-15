@@ -4,13 +4,15 @@ Built from the same simulator the research used (make_world), then dressed for a
 names, police hold requests, victims' complaints, the scam calls behind them, and the phones that made
 those calls (a SIM box with 47 SIMs, a handset with many SIMs, spoofed caller IDs).
 
-The mule-score model (logistic regression, trained on v1 worlds exactly as in scalpel_model.train) scores it.
+The mule-score model (logistic regression, trained on v1 worlds exactly as in scalpel_model.train) is NOT run here
+for the website: its trained weights go to apps/web/data/mule-model.json and the website scores every account itself,
+live, from the statement and phone rows below. Each statement keeps its last 30 days, the window the model reads.
 
 Only what the bank and the telecom company can see is written out. The answers (who really is a mule, which
 scam ring a victim belongs to) are used only to generate the world and are never exported: the website links
 cases itself from shared accounts and shared phones, and never sees a role.
 
-Run: python -m scalpel_sim.product   (writes apps/web/data/world.json)
+Run: python -m scalpel_sim.product   (writes apps/web/data/world.json and apps/web/data/mule-model.json)
 """
 from __future__ import annotations
 
@@ -28,6 +30,8 @@ SEED = 2611
 DEBUG = False
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "apps" / "web" / "data" / "world.json"
+MODEL_OUT = ROOT / "apps" / "web" / "data" / "mule-model.json"
+WINDOW_DAYS = 30  # the window the mule-score model's clues read (scalpel_model.features)
 
 FIRST = ["Aarav", "Priyanka", "Rohit", "Sunita", "Kiran", "Anil", "Meena", "Deepak", "Kavita", "Suresh", "Neha", "Rahul",
          "Pooja", "Vijay", "Lakshmi", "Arjun", "Fatima", "Joseph", "Harpreet", "Manoj", "Asha", "Ravi", "Geeta", "Imtiaz",
@@ -58,6 +62,10 @@ def _ack(rng: random.Random) -> str:
 
 
 def build(seed: int = SEED) -> dict:
+    return _build(seed)[0]
+
+
+def _build(seed: int = SEED) -> tuple[dict, object]:
     cfg = replace(v1_config(), name="product", seed=seed, id_prefix="P", n_accounts=1400, campaigns=9,
                   mule_share=0.05, shield_share=0.03, report_rate=(0.65, 0.85), report_delay_hours=(0, 36),
                   hops=(3, 4))
@@ -235,13 +243,9 @@ def build(seed: int = SEED) -> dict:
 
     # ---- the mule-score model ----
     world["phones"] = list(phones.values())
-    from scalpel_model.train import V1_TRAIN_SEEDS, assess, train_models
-    from .signals import compute_signals
+    from scalpel_model.train import V1_TRAIN_SEEDS, train_models
     models = train_models([make_world(v1_config().with_seed(s)) for s in V1_TRAIN_SEEDS])
     grey = _grey_zone(world, models["logistic"], truth, reached, holders, cut, random.Random(seed * 53 + 11))
-    scored = assess(models["logistic"], world)["accounts"]
-    signals = compute_signals(world)
-    _plain_reasons(models["logistic"], world, signals, scored)
 
     telecom = world["telecom"]
     phone_rows = []
@@ -259,11 +263,7 @@ def build(seed: int = SEED) -> dict:
         "seed": seed, "now": c,
         "bank": {"name": "SDB Bank", "code": "BDB"}, "telco": {"name": "Telco-A"},
         "accounts": [{**{k: a[k] for k in ("id", "type", "openedAt", "kycChangedAt")}, "opening": opening[a["id"]], "holder": holders[a["id"]],
-                      "phone": phones[a["id"]]["msisdn"],
-                      "score": (None if a["id"] not in scored else {"muleScore": scored[a["id"]]["muleScore"],
-                                                                     "reasons": scored[a["id"]]["reasons"],
-                                                                     "why": scored[a["id"]]["why"]}),
-                      "signals": signals.get(a["id"], []), **({"before": grey[a["id"]]} if a["id"] in grey else {})}
+                      "phone": phones[a["id"]]["msisdn"], **({"before": grey[a["id"]]} if a["id"] in grey else {})}
                      for a in world["accounts"] if a["id"] in reached],
         "txns": sorted(case_txns, key=lambda t: (t["at"], t["id"])),
         "complaints": [{"id": comp["id"], "ack": _ack(rng), "victim": comp["victim"], "txnId": comp["txnId"],
@@ -279,8 +279,72 @@ def build(seed: int = SEED) -> dict:
         "calls": sorted(calls, key=lambda x: (x["at"], x["id"])),
     }
     _realism(out, random.Random(seed * 97 + 5))
+    _history(out, world, reached, cut, random.Random(seed * 41 + 3))
     _check_no_answers(out)
-    return out
+    return out, models["logistic"]
+
+
+def _history(out: dict, world: dict, reached: set, cut: int, rng: random.Random) -> None:
+    """Each reached account's statement starts WINDOW_DAYS before now instead of at the first victim payment, so the
+    website's live mule-score model reads the same 30 days it was trained on. Rows before that are folded into the
+    opening balance. No victim money existed before the cut, so the money trail is exactly as before. Runs after
+    _realism with its own random stream, so every other row (names, places, SIM dates) stays byte-for-byte the same."""
+    start = out["now"] - WINDOW_DAYS * DAY
+    rows = [dict(t) for t in sorted(world["txns"], key=lambda t: (t["at"], t["id"]))
+            if start <= t["at"] < cut and (t["from"] in reached or t["to"] in reached)]
+    opening = {a["id"]: a for a in out["accounts"]}
+    for t in rows:
+        if t["from"] in opening:
+            opening[t["from"]]["opening"] += t["amount"]
+        if t["to"] in opening:
+            opening[t["to"]]["opening"] -= t["amount"]
+        dest = EXIT_OF.get(t["channel"])
+        if dest and t["to"].startswith("EXT-"):
+            t["to"] = dest
+            city = next((a["holder"]["city"] for a in out["accounts"] if a["id"] == t["from"]), "")
+            t["where"] = {"ATM_CASH": f"{rng.choice(ATMS)}, {city}", "CRYPTO": rng.choice(EXCHANGES),
+                          "GOLD": f"{rng.choice(GOLD)}, {city}", "CARD": "Online purchase"}[t["channel"]]
+    out["txns"] = sorted(out["txns"] + rows, key=lambda t: (t["at"], t["id"]))
+    out["statementFrom"] = start
+
+
+def website_view(out: dict) -> dict:
+    """The product world as the website sees it at `now`: the bank's statements, and Telco-A's flags on the phone rows."""
+    ph = out["phones"]
+    return dict(out, cutoff=out["now"], telecom={
+        "simSwaps": [{"msisdn": p["msisdn"], "at": p["swappedAt"]} for p in ph if p["swappedAt"] is not None],
+        "callForwarding": [p["msisdn"] for p in ph if p["forwarding"]],
+        "mnrl": [p["msisdn"] for p in ph if p["mnrl"]],
+        "fri": {p["msisdn"]: p["fri"] for p in ph},
+        "simbox": [p["msisdn"] for p in ph if p["simboxRoute"]],
+    })
+
+
+def model_export(model, out: dict) -> dict:
+    """The trained logistic regression as numbers the website runs itself (scaler, weights, calibration), plus the
+    scores this script works out on the same world, so a website test can check its own arithmetic against them."""
+    from scalpel_model.features import FEATURES
+    from scalpel_model.train import assess
+    from .signals import compute_signals
+    sc, lr = model.clf.named_steps["standardscaler"], model.clf.named_steps["logisticregression"]
+    view = website_view(out)
+    scored = assess(model, view)["accounts"]
+    signals = compute_signals(view)
+    _plain_reasons(model, view, signals, scored)
+    r = lambda xs: [round(float(x), 12) for x in xs]
+    return {
+        "schema": "scalpel-mule-model/1",
+        "note": "Logistic regression (scikit-learn), trained offline on simulated v1 worlds (seeds 101-103) by "
+                "pipeline/scalpel_model/train.py. The website computes every clue and score itself from these weights.",
+        "model": model.name, "trainedOn": "v1 seeds 101, 102, 103", "holdoutWorld": model.holdout_world,
+        "holdoutAuc": round(float(model.holdout_auc), 4), "windowDays": WINDOW_DAYS,
+        "features": FEATURES, "classes": [str(c) for c in lr.classes_],
+        "mean": r(sc.mean_), "scale": r(sc.scale_), "coef": [r(row) for row in lr.coef_], "intercept": r(lr.intercept_),
+        "calibration": {"a": round(float(model.calib.lr.coef_[0][0]), 12), "b": round(float(model.calib.lr.intercept_[0]), 12)},
+        "means": r(model.means.to_numpy()),
+        "check": {a: {"muleScore": scored[a]["muleScore"], "reasons": scored[a]["reasons"], "why": scored[a]["why"],
+                      "signals": signals.get(a, [])} for a in sorted(scored)},
+    }
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -504,9 +568,10 @@ def _check_no_answers(obj, path="") -> None:
 
 
 def main() -> None:
-    out = build()
+    out, model = _build()
     text = json.dumps(out, sort_keys=True, separators=(",", ":"))
     OUT.write_text(text + "\n", encoding="utf-8")
+    MODEL_OUT.write_text(json.dumps(model_export(model, out), sort_keys=True, indent=1) + "\n", encoding="utf-8")
     print(f"{OUT}: {len(out['accounts'])} accounts, {len(out['complaints'])} complaints, {len(out['requests'])} requests, "
           f"{len(out['txns'])} txns, {len(out['calls'])} calls, {len(text) // 1024} KB, sha {hashlib.sha256(text.encode()).hexdigest()[:12]}")
 

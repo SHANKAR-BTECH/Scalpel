@@ -1,7 +1,7 @@
 /** What the AI side says about one account: the suggestion, how sure it is, the clues behind it, and whether
- *  the evidence clashes so a person should look. Built from the mule-score model (scored offline) and the
+ *  the evidence clashes so a person should look. Built from the mule-score model (run live on the statement, lib/server/mulemodel.ts) and the
  *  rules engine (run live on the police request). Nothing here is random. */
-import { W, type AccountView } from "./world";
+import { W, model, type AccountView } from "./world";
 import { inr } from "@/lib/format";
 
 export type Choice = "HOLD" | "NO_HOLD" | "SEND_BACK";
@@ -36,12 +36,23 @@ export const CHOICE_LABEL: Record<Choice, string> = { HOLD: "Hold the victims' m
 export const SIGNOFF_AT = 0.8;
 const YEAR = 365 * 86_400_000;
 
-const firstIn = new Map<string, number>();
 const inTotal = new Map<string, { sum: number; n: number }>();
 for (const t of W.txns) {
-  if (!firstIn.has(t.to) || firstIn.get(t.to)! > t.at) firstIn.set(t.to, t.at);
   const x = inTotal.get(t.to) ?? { sum: 0, n: 0 };
   x.sum += t.amount; x.n++; inTotal.set(t.to, x);
+}
+/** When victims' money first reached each account (a victim's payment, or a move carrying traced victims' money).
+ *  A SIM swap "just before the money" is measured against this, not against the account's ordinary history. */
+let firstVictim: Map<string, number> | null = null;
+function firstVictimIn(account: string): number | undefined {
+  if (!firstVictim) {
+    firstVictim = new Map();
+    const tx = new Map(W.txns.map((t) => [t.id, t]));
+    const seen = (a: string, at: number) => { if (!firstVictim!.has(a) || firstVictim!.get(a)! > at) firstVictim!.set(a, at); };
+    for (const k of W.complaints) { const t = tx.get(k.txnId); if (t) seen(t.to, t.at); }
+    for (const f of model().trace.flows) if (Object.values(f.taint).some((p) => p > 0)) seen(f.to, f.at);
+  }
+  return firstVictim.get(account);
 }
 
 /** The smallest hold: under ₹1,000 there is nothing worth holding. */
@@ -64,20 +75,25 @@ export function networkRules(v: AccountView, now: number): NamedRule[] {
   return out;
 }
 
-/** The mule-score model's clues, hiding any the account itself contradicts (a "business current account" clue on
- *  a savings account, "opened only 577 days ago" on an account over a year old). */
-/** Minutes the money stayed after each payment into the account, from its own statement (in order). */
+/** Minutes the victims' money stayed: from each payment that brought victims' money into the account (a victim's own
+ *  payment, or a move carrying traced victims' money) to the next payment out, from its own statement (in order).
+ *  The mule-score model reads the account's whole 30-day statement; this reads only the victims' money in it. */
 export function statementDwell(account: string): number[] {
-  const ins = W.txns.filter((t) => t.to === account).sort((a, b) => a.at - b.at);
+  const tr = model().trace;
+  const victimPay = new Set(W.complaints.map((k) => k.txnId));
+  const carried = new Set(tr.flows.filter((f) => f.to === account && Object.values(f.taint).some((p) => p > 0)).map((f) => f.txnId));
+  const ins = W.txns.filter((t) => t.to === account && (victimPay.has(t.id) || carried.has(t.id))).sort((a, b) => a.at - b.at);
   const outs = W.txns.filter((t) => t.from === account).sort((a, b) => a.at - b.at);
   return ins.map((t) => outs.find((o) => o.at >= t.at)).map((o, i) => (o ? Math.round((o.at - ins[i]!.at) / 60_000) : null)).filter((x): x is number => x !== null);
 }
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]!; };
 const minsList = (xs: number[]) => { const s = xs.slice(0, 4).map((x) => (x >= 120 ? `${Math.round(x / 60)} h` : `${x} min`)); return s.length > 1 ? `${s.slice(0, -1).join(", ")} and ${s.at(-1)}` : s[0] ?? ""; };
 /**
- * A model clue checked against the account's own statement before it is shown. Returns what the statement shows
- * when it disproves the clue, or null. A disproved clue is shown struck through, can't be cited, and the account
- * goes to her own call whatever its score (the model read a different window than the statement she sees).
+ * A model clue checked against what the victims' money did on the account's own statement before it is shown. The
+ * model's dwell clue describes all the money over 30 days; when the victims' money behaved the other way (the account
+ * usually keeps money, but the victims' money left within the hour), the clue would mislead a reviewer. Returns what
+ * the statement shows when it disproves the clue for the victims' money, or null. A disproved clue is shown struck
+ * through, can't be cited, and the account goes to her own call whatever its score.
  */
 export function clueClash(account: string, clue: string): string | null {
   const stays = clue.match(/stays a long time \((\d+) minutes or more\)/i);
@@ -86,8 +102,8 @@ export function clueClash(account: string, clue: string): string | null {
   const dw = statementDwell(account);
   if (!dw.length) return null;
   const med = median(dw);
-  if (stays && med < Number(stays[1])) return `Statement: money left after ${minsList(dw)}${dw.length > 4 ? ` (half within ${med >= 120 ? `${Math.round(med / 60)} h` : `${med} min`})` : ""}.`;
-  if (leaves && med > 2 * Number(leaves[1])) return `Statement: money stayed ${minsList(dw)}${dw.length > 4 ? ` (half over ${med >= 120 ? `${Math.round(med / 60)} h` : `${med} min`})` : ""}.`;
+  if (stays && med < Number(stays[1]) / 2) return `Statement: victims' money left after ${minsList(dw)}${dw.length > 4 ? ` (half within ${med >= 120 ? `${Math.round(med / 60)} h` : `${med} min`})` : ""}.`;
+  if (leaves && med > 2 * Number(leaves[1])) return `Statement: victims' money stayed ${minsList(dw)}${dw.length > 4 ? ` (half over ${med >= 120 ? `${Math.round(med / 60)} h` : `${med} min`})` : ""}.`;
   return null;
 }
 /** Every model clue on an account that its own statement disproves, with what the statement shows. */
@@ -146,7 +162,7 @@ export function aiView(v: AccountView, now: number, fri?: string): AiView {
   if (score !== null && score < 0.5 && friNow === "VERY_HIGH") clashes.push("Low mule score, but the phone's fraud-risk rating is Very High.");
   if (score !== null && score >= 0.5 && friNow === "LOW") clashes.push(`${score >= 0.8 ? "High mule score" : "The mule score leans mule"}, but the phone's fraud-risk rating is Low.`);
   if (score !== null && score >= 0.2 && score < 0.8) clashes.push(`The mule-score model is unsure (${Math.round(score * 100)}/100).`);
-  const swap = v.phone?.swappedAt, first = firstIn.get(v.a.id);
+  const swap = v.phone?.swappedAt, first = firstVictimIn(v.a.id);
   if (swap && first && swap <= first && first - swap < 30 * 86_400_000) clashes.push("The SIM was swapped just before the money arrived: the real owner may have lost control of the account.");
   const clash = clashes.length ? clashes.join(" ") : null;
   // How sure the draft is comes from the trace alone: a direct or mostly-complaint account is surest. Clashes about

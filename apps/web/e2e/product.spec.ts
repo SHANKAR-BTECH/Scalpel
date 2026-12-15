@@ -349,7 +349,7 @@ test("each person only reaches their own pages", async ({ browser }) => {
 
 test("Telco-A engineer builds the trace, the decision opens only when the evidence fits, DoT gets the report; spoofed numbers are refused", async ({ browser }) => {
   const imran = await as(browser, "imran");
-  await expect(imran.getByTestId("alert-card")).toHaveCount(11);
+  await expect(imran.getByTestId("alert-card")).toHaveCount(12);
   await imran.goto("/telco/RIG-1?more=1");
   // Reset leaves a half-built trace: handset and tower only. Barring the handset is not open yet.
   await expect(imran.getByTestId("trace-saved")).toContainText("2 clues pinned");

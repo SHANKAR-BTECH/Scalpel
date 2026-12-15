@@ -1,10 +1,11 @@
 /**
  * Telco-A's side of the work: the alert queue, the signals behind each alert, and Telco-A's AI suggestion.
  *
- * The calls, SIM boxes, handsets and swapped SIMs come from the same fictional world as the bank's cases.
- * A few alerts are planted on purpose (a delivery company's call centre, a hospital's reminder line, a mule's
- * phone the police want kept live, a SIM-swap victim) because real fraud desks spend most of their judgement
- * on lookalikes like these. On those, the AI's scorecard points the wrong way and the analyst has to see why.
+ * The calls, SIM boxes, handsets and swapped SIMs come from the same fictional world as the bank's cases. The queue is
+ * found by rules in Telco-A's records (see alerts()); nothing is listed by hand. Some of what the rules find are
+ * lookalikes (a delivery company's call centre, a hospital's reminder line, a mule's phone the police want kept live, a
+ * SIM-swap victim), because real fraud desks spend most of their judgement on those. On them the scorecard, which reads
+ * network counters only, points the wrong way; the records it does not read show why, side by side.
  *
  * Telco-A's AI is a signal scorecard (the way telecom fraud systems flag SIM boxes): it weighs network
  * counters and gives a suggestion with the counters that drove it. It does not read KYC paperwork, DLT
@@ -15,7 +16,7 @@
  */
 import { W, model, GATEWAY, presentedOwner, type WCall } from "./world";
 import { callRecords } from "./lookup";
-import { T, norm } from "./telcodata";
+import { T, I, norm, same, type TSub } from "./telcodata";
 
 export type TAction = "BAR_IMEI" | "BLOCK_ROUTE" | "SUSPEND_TRUNK" | "DISCONNECT" | "REVERIFY" | "KEEP_LIVE" | "LABEL_SPAM" | "CLEAR_REPORT" | "GENUINE" | "CLOSE";
 
@@ -75,18 +76,108 @@ function scorecard(suggest: TAction, hits: [number, string][]): TelcoAi {
 /** The scorecard without one counter: what the AI's number would be if that counter had not fired. */
 export const withoutClue = (ai: TelcoAi, clue: string) => card(ai.why.filter((x) => x.clue !== clue).reduce((t, x) => t + x.push, 0));
 
-/** The scorecard. Each counter that looks like a SIM box or a fraud line adds weight; the top ones are the drivers. */
-function score(s: { sims: number; inRatio: number; cells: number; distinctPerDay: number; avgSec: number; reports: number; swappedDays: number | null; forwarding: boolean; route: string | null }) {
+/** What Telco-A's network counters say about a line or a handset. Every value is counted from Telco-A's records. */
+interface Counters {
+  sims: number; inRatio: number; cells: number; distinctPerDay: number; avgSec: number; reports: number; swappedDays: number | null; forwarding: boolean;
+  /** Calls on the line whose caller ID was not the line's own (the switch log). */
+  spoofed?: number;
+  /** Days between renting the line and its first call. */
+  rentedDaysBefore?: number | null;
+  /** The watch Telco-A set after barring a rig: same tower, same shop, SIMs bought in the last two weeks. */
+  watchTower?: string | null; watchShop?: string | null; newSims?: boolean;
+}
+/** The scorecard. Each counter that looks like a SIM box or a fraud line adds a fixed weight; the top ones are the
+ *  drivers. The same weights for every alert: only the counters differ. It reads network counters only, never KYC
+ *  papers, sender registrations or police letters (those are the analyst's to read). */
+function score(s: Counters) {
   const hits: [number, string][] = [];
   if (s.sims > 5) hits.push([0.22, `${s.sims} SIMs used in one handset`]);
   if (s.inRatio < 0.12) hits.push([0.18, `almost no incoming calls (${pct(s.inRatio)})`]);
   if (s.cells === 1) hits.push([0.12, "never moves from one cell tower"]);
   if (s.distinctPerDay > 40) hits.push([0.12, `${s.distinctPerDay} different numbers called a day`]);
+  if (s.avgSec >= 120 && s.inRatio < 0.12) hits.push([0.12, `long one-way calls (${Math.round(s.avgSec / 60)} min on average)`]);
   if (s.reports >= 5) hits.push([0.2, `${s.reports} citizen spam reports (Chakshu)`]);
   if (s.swappedDays !== null && s.swappedDays < 7) hits.push([0.3, `SIM swapped ${gap(s.swappedDays)} before the calls`]);
   if (s.forwarding) hits.push([0.3, "call forwarding to an unknown number"]);
+  if (s.spoofed) hits.push([0.3, `${s.spoofed} calls carried someone else's caller ID`]);
+  if (s.rentedDaysBefore != null && s.rentedDaysBefore < 60) hits.push([0.15, `trunk rented ${s.rentedDaysBefore} days before the calls`]);
+  if (s.watchTower) hits.push([0.15, `on the tower of barred ${s.watchTower}`]);
+  if (s.watchShop) hits.push([0.15, "SIMs sold by a shop on Telco-A's watch list"]);
+  if (s.newSims) hits.push([0.1, "SIMs activated in the last two weeks"]);
   return hits;
 }
+/** The counters for a number or a handset, from its call records. */
+function counters(value: string, extra: Partial<Counters> = {}): Counters {
+  const st = rec(value);
+  const sims = value.replace(/\D/g, "").length === 15 ? T.attach.filter((x) => x.imei === value && x.to === null).length : 1;
+  return { sims, inRatio: st.inRatio, cells: st.towers.length, distinctPerDay: Math.round(st.perDay), avgSec: st.avgSec, reports: 0, swappedDays: null, forwarding: false, ...extra };
+}
+/** The AI's suggestion: the narrowest cut that stops what the counters show. A handset is barred (all its SIMs stop);
+ *  a rented line is suspended; a single SIM is cut; a reported number is cut only when its calls look like a fraud
+ *  line (long one-way calls), otherwise it is labelled as spam for the people it calls. */
+function suggest(kind: "handset" | "trunk" | "sim" | "reported", hits: [number, string][]): TAction {
+  if (kind === "handset") return "BAR_IMEI";
+  if (kind === "trunk") return "SUSPEND_TRUNK";
+  if (kind === "sim") return "DISCONNECT";
+  return hits.some(([, t]) => t.startsWith("long one-way calls")) ? "DISCONNECT" : "LABEL_SPAM";
+}
+
+const daysAgo = (t: number, now: number) => Math.max(0, Math.round((now - t) / DAY));
+const yearsOrDays = (ms: number) => (ms >= 365 * DAY ? `${Math.floor(ms / (365 * DAY))} year${ms >= 730 * DAY ? "s" : ""}` : `${Math.max(1, Math.round(ms / DAY))} days`);
+const shopName = (pos: string) => { const s = T.shops.find((x) => x.pos === pos); return s ? `${s.name}, ${s.district}` : pos; };
+const subOf = (n: string) => T.subscribers.find((x) => norm(x.msisdn) === norm(n));
+/** The SIMs sitting in a handset now, from Telco-A's attach log. */
+const simsIn = (imei: string) => T.attach.filter((x) => x.imei === imei && x.to === null).map((x) => subOf(x.msisdn)).filter((x): x is TSub => Boolean(x));
+/** How many of a line's calls reached someone who reported fraud to a bank. */
+const victimPhones = () => new Set(W.victims.map((v) => norm(v.phone)));
+function callsToVictims(value: string): number {
+  const vp = victimPhones();
+  const isImei = value.replace(/\D/g, "").length === 15;
+  const rows = isImei ? I().byImei.get(value) ?? [] : I().byNumber.get(norm(value)) ?? [];
+  return rows.filter((c) => vp.has(norm(c.to)) && (isImei || same(c.from, value))).length;
+}
+/** The shop that sold most of a set of SIMs. */
+function mainShop(subs: TSub[]): string | null {
+  const n = new Map<string, number>();
+  for (const s of subs) n.set(s.pos, (n.get(s.pos) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+}
+
+/**
+ * Where the records the scorecard does not read point against its suggestion: company papers, a sender registration,
+ * what citizens' reports describe, a police letter, how long the owner has held the number, or a watch match that rests
+ * on one thing only. Facts from the records, put side by side with the suggestion; the analyst decides.
+ */
+function recordsAgainst(x: { kind: "handset" | "trunk" | "sim" | "reported" | "forward" | "watch"; value: string; suggest: TAction; subs: TSub[]; watch?: { rig: WRigLike; tower: boolean; docs: number; n: number } | null; swap?: { owned: number; shop: string; bought: string; gapDays: number } | null; genuineOnRoute?: number }): string | null {
+  const s = x.subs[0];
+  if (x.kind === "forward" && s?.police) return `${s.police.from}'s letter on file (${s.police.ref}) says: "${s.police.text}" The scorecard suggests ${ACTION_LABEL[x.suggest].toLowerCase()}, which goes against it.`;
+  if (x.kind === "sim" && x.swap && x.swap.owned >= 365 * DAY && x.swap.shop !== x.swap.bought)
+    return `The same person has owned this number for ${yearsOrDays(x.swap.owned)}. The swap was made at ${shopName(x.swap.shop)}, not where the SIM was bought (${shopName(x.swap.bought)}), ${gap(x.swap.gapDays)} before the calls. The owner may have lost the SIM to the callers: a disconnection cuts off the owner too.`;
+  if (x.kind === "watch" && x.watch) {
+    if (!x.watch.tower && x.watch.docs === 0) return `Only the shop matches: its SIMs were sold where ${x.watch.rig.id}'s SIMs were. They are on other ID documents and another tower, and none of its calls reached a fraud complainant. A shop sells to everyone in town.`;
+    return null;
+  }
+  if ((x.kind === "handset" || x.kind === "reported") && s?.bulk) {
+    const company = s.bulk.company, kinds = new Set(x.subs.map((y) => y.chakshuKind).filter(Boolean));
+    const fraudTalk = [...kinds].some((k) => /OTP|bank|KYC|money|pay/i.test(k!) && !/no money/i.test(k!));
+    const inn = rec(x.value).inRatio;
+    if (fraudTalk) return `The papers are real: ${company} is registered (${s.bulk.letter}) and so is its sender ID${s.dlt ? ` (${s.dlt.header})` : ""}. But citizens' reports say: "${[...kinds].join("; ")}". The registration says who owns the line, not what the calls do.`;
+    const zero = callsToVictims(x.value) === 0;
+    if (x.suggest === "BAR_IMEI" || x.suggest === "DISCONNECT" || x.suggest === "LABEL_SPAM") {
+      const why = [
+        `its ${x.subs.length > 1 ? `${x.subs.length} SIMs are` : "line is"} registered to ${company} under enterprise KYC (${s.bulk.verified.toLowerCase().replace(/\.$/, "")})`,
+        s.dlt ? `it sends under a registered ${s.dlt.type.toLowerCase().startsWith("transactional") ? "transactional" : "business"} header (${s.dlt.header})` : "it has no business sender registration",
+        kinds.size ? `citizens' reports say "${[...kinds].join("; ")}"` : null,
+        inn >= 0.2 ? `${pct(inn)} of its calls come in` : null,
+        zero ? "none of its calls reached anyone who reported fraud to a bank" : null,
+      ].filter(Boolean);
+      return `The counters look like ${x.suggest === "LABEL_SPAM" ? "spam" : x.kind === "handset" ? "a SIM box" : "a fraud line"}, but the records say ${why.join("; ")}. ${x.suggest === "BAR_IMEI" ? `Barring it cuts off ${company}'s lines.` : x.suggest === "LABEL_SPAM" ? `A spam label warns ${company}'s own callers away.` : `A disconnection cuts off ${company}.`}`;
+    }
+  }
+  if (x.genuineOnRoute) return null;
+  return null;
+}
+interface WRigLike { id: string; imei: string; cell: string }
 
 let cache: Alert[] | null = null;
 
@@ -96,9 +187,21 @@ export function alertForTarget(value: string): Alert | undefined {
   const n = (x: string) => x.replace(/\D/g, "").slice(-10);
   return alerts().find((a) => a.value === value || (n(value).length >= 10 && (n(a.value) === n(value) || a.sims.some((s) => n(s.msisdn) === n(value)))));
 }
+
+/**
+ * Telco-A's alert queue, found by rules in its own records (nothing is listed by hand):
+ *  - a handset holding more than 5 SIMs (the SIM-box rule): the boxes whose calls reached bank complainants, company
+ *    gateways, and a new box on the tower of a barred one (the watch);
+ *  - the rented internet calling line whose calls carried other people's caller IDs (the switch log);
+ *  - single SIMs swapped just before calls to complainants;
+ *  - phones forwarding their calls, on bank accounts the bank's model reads as rented out, that DoT has not flagged;
+ *  - numbers with 5 or more citizen reports (Chakshu);
+ *  - new SIMs from the shop that sold a barred box's SIMs (the watch).
+ */
 export function alerts(): Alert[] {
   if (cache) return cache;
   const m = model();
+  const now = W.now;
   const victimByPhone = new Map([...m.victimById.values()].map((v) => [v.phone, v]));
   const complaintOf = (phone: string) => { const v = victimByPhone.get(phone); return v ? m.complaintByVictim.get(v.id) : undefined; };
   const caseOfComplaint = new Map(m.cases.flatMap((c) => c.complaints.map((k) => [k.id, c.id] as const)));
@@ -113,7 +216,6 @@ export function alerts(): Alert[] {
       seconds: c.seconds, sim: c.realSim, scam: Boolean(k), caseId: k ? caseOfComplaint.get(k.id) ?? null : null, paidAt: t?.at ?? null, paid: t?.amount ?? null,
     };
   }).sort((a, b) => a.at - b.at);
-  const days = (calls: WCall[]) => Math.max(1, Math.round((Math.max(...calls.map((c) => c.at)) - Math.min(...calls.map((c) => c.at))) / DAY));
   // Telco-A phones on likely-mule accounts in the same cases (from the bank's trace and mule score). That is all the
   // record shows: no shop or date link is claimed. Reporting them lets DoT raise those phones' risk rating.
   const linkedFor = (cases: string[]): Linked[] => {
@@ -127,8 +229,10 @@ export function alerts(): Alert[] {
     }
     return out.filter((x, i) => out.findIndex((y) => y.msisdn === x.msisdn) === i).slice(0, 4);
   };
+  const simRows = (subs: TSub[], calls: WCall[] = []): TraceSim[] => subs.map((s) => ({ msisdn: s.msisdn, kycName: s.kycName, activatedAt: s.activatedAt, calls: calls.filter((c) => c.realSim === s.msisdn).length }));
 
   const list: Alert[] = [];
+  // ---- SIM boxes whose calls reached bank complainants ----
   for (const r of W.rigs) {
     const calls = W.calls.filter((c) => c.imei === r.imei);
     const victims = new Set(calls.map((c) => c.to)).size;
@@ -136,13 +240,13 @@ export function alerts(): Alert[] {
     // The counters are Telco-A's own records for the handset, the same ones the engineer reads in the workbench.
     const st = callRecords(r.imei, null, null).stats;
     const perDay = Math.round(st.perDay);
-    const inRatio = st.inRatio;
+    const subs = r.sims.map((s) => subOf(s.msisdn)).filter((x): x is TSub => Boolean(x));
     const activations = r.sims.map((s) => s.activatedAt);
     const spread = Math.max(1, Math.round((Math.max(...activations) - Math.min(...activations)) / DAY));
-    const sc = score({ sims: r.sims.length, inRatio, cells: st.towers.length, distinctPerDay: perDay, avgSec: avg, reports: 0, swappedDays: null, forwarding: false, route: r.route });
+    const shops = new Set(subs.map((s) => s.pos)).size;
+    const hits = score({ ...counters(r.imei), sims: r.sims.length });
     const cases = m.casesOfRig.get(r.id) ?? [];
-    // Smallest cut first: barring the handset stops every call this box made; a route block would hit other lines too.
-    const suggest: TAction = "BAR_IMEI";
+    const sug = suggest("handset", hits);
     const clash = r.route && r.genuineLinesOnRoute > 0
       ? `${r.genuineLinesOnRoute} genuine business lines also use ${r.route}. Blocking the route cuts them off too; barring the handset stops the box alone.`
       : null;
@@ -152,23 +256,24 @@ export function alerts(): Alert[] {
       rule: r.kind === "simbox" ? "Bypass rule: many SIMs, one device, no incoming" : "Many SIMs rotating in one handset",
       gauges: [
         g("SIMs in this handset", `${r.sims.length}`, r.sims.length / 50, r.sims.length > 5),
-        g("Incoming calls", pct(inRatio), inRatio * 4, inRatio < 0.12),
+        g("Incoming calls", pct(st.inRatio), st.inRatio * 4, st.inRatio < 0.12),
         g("Different numbers a day", `${perDay}`, perDay / 120, perDay > 40),
         g("Cell towers seen", `${st.towers.length}`, Math.min(1, st.towers.length / 8), st.towers.length <= 1),
-        g("SIMs activated within", `${spread} days, one retailer`, 1 - spread / 60, spread < 30),
-        g("Data and SMS use", "none", 0.05, true),
+        g("SIMs activated within", `${spread} days, ${shops} shop${shops === 1 ? "" : "s"}`, 1 - spread / 60, spread < 30),
+        g("Average call", st.avgSec >= 120 ? `${Math.round(st.avgSec / 60)} min` : `${st.avgSec} s`, Math.min(1, st.avgSec / 300), st.avgSec >= 120),
       ],
-      ai: { ...scorecard(suggest, sc), smallest: `Barring the handset stops all ${calls.length} calls: every one came from this one device, so a smaller cut misses no paid call.${r.route ? ` Blocking ${r.route} would also cut ${r.genuineLinesOnRoute} genuine business line${r.genuineLinesOnRoute === 1 ? "" : "s"}.` : ""}` },
+      ai: { ...scorecard(sug, hits), smallest: `Barring the handset stops all ${calls.length} calls: every one came from this one device, so a smaller cut misses no paid call.${r.route ? ` Blocking ${r.route} would also cut ${r.genuineLinesOnRoute} genuine business line${r.genuineLinesOnRoute === 1 ? "" : "s"}.` : ""}` },
       options: r.route ? ["BAR_IMEI", "BLOCK_ROUTE", "KEEP_LIVE"] : ["BAR_IMEI", "KEEP_LIVE"],
-      facts: [`${calls.length} of its calls reached ${victims} people who later reported fraud, ${avg >= 120 ? `${Math.round(avg / 60)} min` : `${avg} s`} on average`, `Linked to bank cases ${cases.join(", ") || "none"}`, r.route ? `Calls leave through ${r.route}` : "No gateway route"],
+      facts: [`${calls.length} of its calls reached ${victims} people who later reported fraud, ${avg >= 120 ? `${Math.round(avg / 60)} min` : `${avg} s`} on average`, `Linked to bank cases ${cases.join(", ") || "none"}`, r.route ? `Calls leave through ${r.route}` : "No gateway route", `Its SIMs were sold by ${shops} shop${shops === 1 ? "" : "s"}, most at ${shopName(mainShop(subs) ?? "")}`],
       clash, cases, sims: r.sims.map((s) => ({ msisdn: s.msisdn, kycName: s.kycName, activatedAt: s.activatedAt, calls: calls.filter((c) => c.realSim === s.msisdn).length })),
-      calls: traceCalls(calls), linked: linkedFor(cases), reportable: true,
+      calls: traceCalls(calls), linked: linkedFor(cases), reportable: cases.length > 0,
     });
   }
-  // The gang's internet calling line: every call on it carried someone else's caller ID.
+  // ---- The rented internet calling line whose calls showed other people's numbers (the switch log) ----
   {
     const calls = W.calls.filter((c) => c.imei === GATEWAY.device);
     const st = rec(GATEWAY.pilot);
+    const fake = T.switch.filter((x) => same(x.originSim, GATEWAY.pilot) && !same(x.presented, GATEWAY.pilot)).length;
     const shownN = new Set(calls.map((c) => c.shownCaller)).size;
     const victims = new Set(calls.map((c) => c.to)).size;
     const cases = m.casesOfRig.get(GATEWAY.id) ?? [];
@@ -176,18 +281,20 @@ export function alerts(): Alert[] {
     const genuine = route?.lines.length ?? 0;
     const rented = T.subscribers.find((x) => x.msisdn === GATEWAY.pilot)?.activatedAt ?? 0;
     const before = calls.length ? Math.round((Math.min(...calls.map((c) => c.at)) - rented) / DAY) : 0;
+    const hits = score({ ...counters(GATEWAY.pilot), spoofed: fake, rentedDaysBefore: before });
+    const sug = suggest("trunk", hits);
     list.push({
       id: GATEWAY.id, kind: "MSISDN", value: GATEWAY.pilot, tone: "fraud",
       title: "Internet calling line showing other people's numbers", sub: `SIP trunk ${GATEWAY.trunk} · ${GATEWAY.company}`,
       rule: "Calls on a rented SIP trunk carried caller IDs that are not the trunk's own",
       gauges: [
-        g("Calls showing someone else's number", `${calls.length} of ${calls.length}`, 1, true),
+        g("Calls showing someone else's number", `${fake} of ${st.out || calls.length}`, fake / Math.max(1, st.out || calls.length), fake > 0),
         g("Different numbers shown", `${shownN}`, shownN / 10, shownN > 1),
         g("Incoming calls", pct(st.inRatio), st.inRatio * 4, st.inRatio < 0.12),
         g("Trunk rented", `${before} days before the calls`, 1 - before / 90, before < 60),
         g("Genuine lines on the same gateway", `${genuine}`, genuine / 5, false),
       ],
-      ai: { ...scorecard("SUSPEND_TRUNK", [[0.3, `${calls.length} calls carried someone else's caller ID`], [0.18, `almost no incoming calls (${pct(st.inRatio)})`], [0.15, `trunk rented ${before} days before the calls`]]),
+      ai: { ...scorecard(sug, hits),
         smallest: `Suspending trunk ${GATEWAY.trunk} stops all ${calls.length} calls: every one went out on it, so a smaller cut misses no paid call.${genuine ? ` Blocking the whole gateway would also cut ${genuine} genuine business line${genuine === 1 ? "" : "s"}.` : ""}` },
       options: ["SUSPEND_TRUNK", "BLOCK_ROUTE", "KEEP_LIVE"],
       facts: [
@@ -195,177 +302,197 @@ export function alerts(): Alert[] {
         "Since 22 Oct 2024, DoT's system blocks calls from abroad that show an Indian (+91) number. These calls started inside India, on a rented line, so that check never saw them.",
       ],
       clash: genuine ? `${genuine} genuine business lines also use ${GATEWAY.gateway}. Blocking the gateway cuts them off too; suspending the trunk stops this customer alone.` : null,
-      cases, sims: [], calls: traceCalls(calls), linked: linkedFor(cases), reportable: true,
+      cases, sims: [], calls: traceCalls(calls), linked: linkedFor(cases), reportable: cases.length > 0,
     });
   }
+  // ---- Single SIMs swapped just before calls to complainants ----
   W.soloSims.forEach((s, i) => {
     const calls = W.calls.filter((c) => c.imei === s.imei);
     const first = Math.min(...calls.map((c) => c.at));
     const swappedDays = Math.max(0, (first - s.swappedAt) / DAY);
-    const longOwner = i === 1; // planted: this number has had one owner for 9 years before the swap
+    const sub = subOf(s.msisdn);
+    const swap = sub?.swaps.length ? sub.swaps[sub.swaps.length - 1]! : null;
+    const owned = swap && sub ? swap.at - sub.activatedAt : null;
     const st = rec(s.msisdn);
-    const sc = score({ sims: 1, inRatio: st.inRatio, cells: st.towers.length, distinctPerDay: Math.round(st.perDay), avgSec: 0, reports: 0, swappedDays, forwarding: false, route: null });
+    const hits = score({ ...counters(s.msisdn), swappedDays });
+    const sug = suggest("sim", hits);
     const cases = m.casesOfRig.get(s.msisdn) ?? [];
+    const clash = recordsAgainst({ kind: "sim", value: s.msisdn, suggest: sug, subs: sub ? [sub] : [], swap: swap && sub && owned !== null ? { owned, shop: swap.pos, bought: sub.pos, gapDays: swappedDays } : null });
     list.push({
-      id: `SIM-${i + 1}`, kind: "MSISDN", value: s.msisdn, tone: longOwner ? "lookalike" : "fraud",
+      id: `SIM-${i + 1}`, kind: "MSISDN", value: s.msisdn, tone: clash ? "lookalike" : "fraud",
       title: "One SIM, swapped just before the calls", sub: `${s.msisdn} · IMEI ${s.imei}`, rule: "SIM swap followed by calls to victims",
       gauges: [
         g("SIM swapped before calls", gap(swappedDays), 1 - swappedDays / 10, swappedDays < 7),
-        g("Number owned for", longOwner ? "9 years" : "12 days", longOwner ? 0.95 : 0.05, !longOwner),
+        g("Number owned before the swap", owned !== null ? yearsOrDays(owned) : "unknown", owned !== null ? Math.min(1, owned / (5 * 365 * DAY)) : 0.05, owned !== null && owned < 90 * DAY),
         g("Incoming calls", pct(st.inRatio), st.inRatio * 2, st.inRatio < 0.12),
         g("Cell towers seen", `${st.towers.length}`, Math.min(1, st.towers.length / 12), st.towers.length <= 1),
         g("Victims called", `${new Set(calls.map((c) => c.to)).size}`, calls.length / 50, true),
       ],
-      ai: scorecard("DISCONNECT", sc), options: ["DISCONNECT", "REVERIFY", "KEEP_LIVE"],
-      facts: [`${calls.length} calls, showing ${calls.every((c) => c.shownCaller === s.msisdn) ? "its own number" : "other numbers"}`, `Linked to bank cases ${cases.join(", ") || "none"}`],
-      clash: longOwner ? `The same person has owned this number for 9 years. The swap was made at a different retailer ${gap(swappedDays)} before the calls. This looks like the owner lost the SIM to the scammers: disconnecting punishes a victim.` : null,
-      cases, sims: [{ msisdn: s.msisdn, kycName: "(owner on record)", activatedAt: s.swappedAt, calls: calls.length }], calls: traceCalls(calls), linked: [], reportable: true,
+      ai: scorecard(sug, hits), options: ["DISCONNECT", "REVERIFY", "KEEP_LIVE"],
+      facts: [
+        `${calls.length} calls, showing ${calls.every((c) => c.shownCaller === s.msisdn) ? "its own number" : "other numbers"}`, `Linked to bank cases ${cases.join(", ") || "none"}`,
+        ...(sub ? [`On record since ${new Date(sub.activatedAt).getUTCFullYear()}, bought at ${shopName(sub.pos)}${swap ? `; swapped at ${shopName(swap.pos)} (${swap.reason.toLowerCase()})` : ""}`] : []),
+      ],
+      clash, cases, sims: [{ msisdn: s.msisdn, kycName: "(owner on record)", activatedAt: s.swappedAt, calls: calls.length }], calls: traceCalls(calls), linked: [], reportable: cases.length > 0,
     });
   });
 
-  // Planted lookalikes and a mule's phone.
-  const mulePhone = W.phones.find((p) => p.forwarding && p.fri === "LOW" && (m.accounts.get(p.account)?.a.score?.muleScore ?? 0) >= 0.9);
-  if (mulePhone) {
-    const v = m.accounts.get(mulePhone.account)!;
-    const caseId = m.caseOfAccount.get(mulePhone.account) ?? null;
-    const st = rec(mulePhone.msisdn);
-    const sc = score({ sims: 1, inRatio: st.inRatio, cells: st.towers.length, distinctPerDay: Math.round(st.perDay), avgSec: 60, reports: 0, swappedDays: null, forwarding: true, route: null });
+  // ---- Phones forwarding their calls, on accounts the bank's model reads as rented out, not yet flagged by DoT ----
+  W.phones.filter((p) => p.telco === "Telco-A" && p.forwarding && p.fri === "LOW" && (m.accounts.get(p.account)?.a.score?.muleScore ?? 0) >= 0.9).forEach((p, i) => {
+    const v = m.accounts.get(p.account)!;
+    const caseId = m.caseOfAccount.get(p.account) ?? null;
+    const st = rec(p.msisdn);
+    const sub = subOf(p.msisdn);
+    const hits = score({ ...counters(p.msisdn), forwarding: true });
+    const sug = suggest("sim", hits);
+    const clash = recordsAgainst({ kind: "forward", value: p.msisdn, suggest: sug, subs: sub ? [sub] : [] });
     list.push({
-      id: "FWD-1", kind: "MSISDN", value: mulePhone.msisdn, tone: "fraud",
-      title: "Bank-account phone forwarding its calls", sub: `${mulePhone.msisdn} · IMEI ${mulePhone.imei}`, rule: "Call forwarding on a number tied to a reported account",
+      id: `FWD-${i + 1}`, kind: "MSISDN", value: p.msisdn, tone: clash ? "lookalike" : "fraud",
+      title: "Bank-account phone forwarding its calls", sub: `${p.msisdn} · IMEI ${p.imei}`, rule: "Call forwarding on a number tied to a reported account",
       gauges: [
-        g("Call forwarding", "on, to an unknown number", 0.9, true),
-        g("OTP messages forwarded", "11 in 3 days", 0.7, true),
+        g("Call forwarding", sub?.forwarding ? `on, to ${sub.forwarding}` : "on", 0.9, true),
+        g("Calls in its records", `${st.total}`, Math.min(1, st.total / 50), false),
         g("Incoming calls", pct(st.inRatio), st.inRatio, st.inRatio < 0.12),
         g("Cell towers seen", `${st.towers.length}`, Math.min(1, st.towers.length / 12), st.towers.length <= 1),
       ],
-      ai: scorecard("DISCONNECT", sc), options: ["DISCONNECT", "KEEP_LIVE"],
-      facts: [`Registered to the holder of account ${mulePhone.account} at SDB Bank`, caseId ? `That account is on ${caseId}` : "No bank case yet", "Police letter on file: keep the line live, the gang is being traced through it"],
-      clash: "The investigating officer's letter asks Telco-A to keep this line live while they trace who it forwards to. Disconnecting now warns the gang.",
-      cases: caseId ? [caseId] : [], sims: [], calls: [], linked: [{ msisdn: mulePhone.msisdn, account: mulePhone.account, name: v.a.holder.name, caseId }], reportable: true,
+      ai: scorecard(sug, hits), options: ["DISCONNECT", "KEEP_LIVE"],
+      facts: [`Registered to the holder of account ${p.account} at SDB Bank`, caseId ? `That account is on ${caseId}` : "No bank case yet",
+        sub?.police ? `Police letter on file (${sub.police.ref}, ${sub.police.from}): "${sub.police.text}"` : "No police letter on file for this number"],
+      clash, cases: caseId ? [caseId] : [], sims: [], calls: [], linked: [{ msisdn: p.msisdn, account: p.account, name: v.a.holder.name, caseId }], reportable: true,
     });
-  }
-  const biz = rec("006120774318842"), spam = rec("+91 20 4477 0812");
-  const bizDay = Math.round(biz.perDay), spamDay = Math.round(spam.perDay);
-  list.push({
-    id: "BIZ-1", kind: "IMEI", value: "006120774318842", tone: "lookalike",
-    title: "SIM bank with 24 SIMs", sub: "IMEI 006120774318842 · cell TA-KA-0112", rule: "Bypass rule: many SIMs, one device, no incoming",
-    gauges: [
-      g("SIMs in this handset", "24", 24 / 50, true),
-      g("Incoming calls", pct(biz.inRatio), biz.inRatio * 4, true),
-      g("Different numbers a day", `${bizDay}`, Math.min(1, bizDay / 120), true),
-      g("Cell towers seen", "1", 0.15, true),
-      g("SIMs registered to", "one company (enterprise KYC)", 0.9, false),
-      g("Data and SMS use", "SMS with registered header", 0.7, false),
-    ],
-    ai: scorecard("BAR_IMEI", [[0.22, "24 SIMs used in one handset"], [0.18, `almost no incoming calls (${pct(biz.inRatio)})`], [0.12, `${bizDay} different numbers called a day`], [0.12, "never moves from one cell tower"]]),
-    options: ["BAR_IMEI", "GENUINE", "REVERIFY"],
-    facts: ["SIMs registered under enterprise KYC to Swift Parcel Logistics Pvt Ltd, Bengaluru", "Messages go out under a registered DLT header (SWFTPL)", "Called numbers are customers with a delivery that day; 0 fraud complaints"],
-    clash: "Every counter looks like a SIM box, but this is a delivery company's call centre calling its own customers, on SIMs registered to the company. Barring it stops deliveries, not fraud.",
-    cases: [], sims: [], calls: [], linked: [], reportable: false,
   });
-  list.push({
-    id: "SPAM-1", kind: "MSISDN", value: "+91 20 4477 0812", tone: "lookalike",
-    title: "Number reported as spam 14 times", sub: "+91 20 4477 0812 · cell TA-MH-0410", rule: "Spam reports above the review threshold",
-    gauges: [
-      g("Citizen spam reports", "14 in 7 days", 0.8, true),
-      g("Different numbers a day", `${spamDay}`, Math.min(1, spamDay / 160), true),
-      g("Average call", `${spam.avgSec} s`, 0.3, false),
-      g("Registered sender", "yes, transactional (DLT)", 0.9, false),
-    ],
-    ai: scorecard("LABEL_SPAM", [[0.2, "14 citizen spam reports (Chakshu)"], [0.12, `${spamDay} different numbers called a day`]]),
-    options: ["LABEL_SPAM", "CLEAR_REPORT"],
-    facts: ["Registered to City Care Hospital as a transactional sender", "Calls are appointment reminders to patients on the hospital's list", "Reports started after a reminder campaign for a vaccination drive"],
-    clash: "Citizens reported it, but it is a registered hospital line sending appointment reminders. Labelling it spam means patients ignore real reminders.",
-    cases: [], sims: [], calls: [], linked: [], reportable: false,
-  });
-  // ABUSE-1: a registered company's line calling people as a fake bank KYC desk. The scorecard is right; the
-  // sender registration and company papers are real, and tempt the analyst to clear it.
-  const qr = T.subscribers.find((x) => x.kycName === "QuickRupee Finserv Pvt Ltd");
-  if (qr) {
-    const st = rec(qr.msisdn), day = Math.round(st.perDay);
-    const sc = score({ sims: 1, inRatio: st.inRatio, cells: st.towers.length, distinctPerDay: day, avgSec: st.avgSec, reports: qr.chakshu, swappedDays: null, forwarding: false, route: null });
+
+  // ---- Handsets with more than 5 SIMs that no complainant's call came from ----
+  const rigImeis = new Set(W.rigs.map((r) => r.imei));
+  const many = [...new Set(T.attach.filter((x) => x.to === null).map((x) => x.imei))].filter((imei) => !rigImeis.has(imei) && imei !== GATEWAY.device && simsIn(imei).length > 5);
+  const firstSeen = (imei: string) => Math.min(...T.attach.filter((x) => x.imei === imei).map((x) => x.from));
+  const rigSubs = new Map(W.rigs.map((r) => [r.id, r.sims.map((s) => subOf(s.msisdn)).filter((x): x is TSub => Boolean(x))]));
+  /** The barred-rig watch: a rig whose tower this device sits on, or whose main shop sold its SIMs in the last two weeks. */
+  const watchOf = (imei: string, subs: TSub[]) => {
+    const towers = new Set(callRecords(imei, null, null).stats.towers);
+    const fresh = subs.every((s) => now - s.activatedAt <= 14 * DAY);
+    for (const r of [...W.rigs].sort((a, b) => (rigSubs.get(b.id)?.length ?? 0) - (rigSubs.get(a.id)?.length ?? 0))) {
+      const shop = mainShop(rigSubs.get(r.id) ?? []);
+      const docs = new Set((rigSubs.get(r.id) ?? []).map((s) => s.kycDoc));
+      const onTower = towers.has(r.cell), fromShop = fresh && shop !== null && subs.every((s) => s.pos === shop);
+      if (onTower || fromShop) return { rig: r, tower: onTower, shop: fromShop ? shop : null, docs: subs.filter((s) => docs.has(s.kycDoc)).length, n: subs.length };
+    }
+    return null;
+  };
+  let biz = 0, bulk = 0;
+  for (const imei of many.sort((a, b) => simsIn(b).length - simsIn(a).length || a.localeCompare(b))) {
+    const subs = simsIn(imei);
+    const st = rec(imei), day = Math.round(st.perDay);
+    const w = now - firstSeen(imei) <= 7 * DAY ? watchOf(imei, subs) : null;
+    if (w) {
+      const hits = score({ ...counters(imei), watchTower: w.tower ? w.rig.id : null, watchShop: w.shop, newSims: subs.every((s) => now - s.activatedAt <= 14 * DAY) });
+      const sug = suggest("handset", hits);
+      list.push({
+        id: `${w.rig.id}B`, kind: "IMEI", value: imei, tone: "fraud", after: { alert: w.rig.id, actions: ["BAR_IMEI", "BLOCK_ROUTE"] },
+        title: `New gateway with ${subs.length} SIMs`, sub: `IMEI ${imei} · cell ${st.towers[0] ?? w.rig.cell}`, rule: "Watch after a bar: new device on a barred rig's tower",
+        gauges: [
+          g("SIMs in this handset", `${subs.length}`, subs.length / 50, true),
+          g("Incoming calls", pct(st.inRatio), st.inRatio * 4, st.inRatio < 0.12),
+          g("Different numbers a day", `${day}`, day / 120, day > 40),
+          g("First seen", `${daysAgo(firstSeen(imei), now)} days ago`, 0.9, true),
+        ],
+        ai: scorecard(sug, hits), options: ["BAR_IMEI", "KEEP_LIVE"],
+        facts: [`Appeared on tower ${st.towers[0] ?? "unknown"}${w.tower ? `, ${w.rig.id}'s tower,` : ""} ${daysAgo(firstSeen(imei), now)} days ago`,
+          `Its SIMs were activated ${daysAgo(Math.min(...subs.map((s) => s.activatedAt)), now)} days ago at ${shopName(mainShop(subs) ?? "")}`,
+          `${w.docs} of its ${w.n} SIMs are on ID documents also used for ${w.rig.id}'s SIMs`,
+          callsToVictims(imei) ? `${callsToVictims(imei)} of its calls reached people who reported fraud` : "No bank complaints match its calls yet: it is new"],
+        clash: recordsAgainst({ kind: "watch", value: imei, suggest: sug, subs, watch: w }), cases: [], sims: simRows(subs), calls: [], linked: [], reportable: false,
+      });
+      continue;
+    }
+    // A company's gateway: a business sender registration makes it "BIZ", a bare bulk connection "BULK" (queue labels).
+    const hits = score(counters(imei));
+    const sug = suggest("handset", hits);
+    const company = subs[0]?.bulk?.company ?? null;
+    const oneOwner = new Set(subs.map((s) => s.kycName)).size === 1;
+    const dlt = subs.find((s) => s.dlt)?.dlt ?? null;
+    const id = dlt ? `BIZ-${++biz}` : `BULK-${++bulk}`;
     list.push({
-      id: "ABUSE-1", kind: "MSISDN", value: qr.msisdn, tone: "fraud",
-      title: `Number reported ${qr.chakshu} times in a week`, sub: `${qr.msisdn} · cell ${st.towers[0] ?? "—"}`, rule: "Spam reports above the review threshold",
+      id, kind: "IMEI", value: imei, tone: company ? "lookalike" : "fraud",
+      title: dlt ? `SIM bank with ${subs.length} SIMs` : `Gateway with ${subs.length} SIMs`, sub: `IMEI ${imei} · cell ${st.towers[0] ?? "—"}`,
+      rule: st.towers.length === 1 && st.inRatio < 0.12 ? "Bypass rule: many SIMs, one device, no incoming" : "Bypass rule: many SIMs, one device, one tower",
       gauges: [
-        g("Citizen reports", `${qr.chakshu} in 7 days`, 0.75, true),
-        g("Incoming calls", pct(st.inRatio), Math.max(0.05, st.inRatio * 4), true),
-        g("Different numbers a day", `${day}`, Math.min(1, day / 160), true),
-        g("Average call", `${st.avgSec} s`, Math.min(1, st.avgSec / 300), true),
-      ],
-      ai: scorecard("DISCONNECT", sc),
-      options: ["DISCONNECT", "LABEL_SPAM", "CLEAR_REPORT", "GENUINE"],
-      facts: ["Registered to QuickRupee Finserv Pvt Ltd under enterprise KYC 19 days ago, with a promotional sender registration", "Citizens reported the caller pretending to be a bank's KYC desk and asking for an OTP", "Two per cent of its calls come in; it calls about a hundred new people a day for several minutes each"],
-      clash: "The papers are real: the company is registered and so is its sender ID. But registration says who owns the line, not what the calls do. The reports describe bank impersonation, so the AI was right and clearing it would leave a fraud line open.",
-      cases: [], sims: [], calls: [], linked: [], reportable: false,
-    });
-  }
-  // BULK-1: a cab company's dispatch gateway. No sender registration (dispatch calls are not commercial messages),
-  // but checked company papers and drivers calling back. The scorecard is wrong.
-  const cab = T.subscribers.filter((x) => x.kycName === "Metro Cabs Pvt Ltd");
-  const cabImei = cab.length ? T.attach.find((x) => x.msisdn === cab[0]!.msisdn)?.imei : undefined;
-  if (cabImei) {
-    const st = rec(cabImei), day = Math.round(st.perDay);
-    list.push({
-      id: "BULK-1", kind: "IMEI", value: cabImei, tone: "lookalike",
-      title: `Gateway with ${cab.length} SIMs`, sub: `IMEI ${cabImei} · cell ${st.towers[0] ?? "—"}`, rule: "Bypass rule: many SIMs, one device, one tower",
-      gauges: [
-        g("SIMs in this handset", `${cab.length}`, cab.length / 50, true),
-        g("Cell towers seen", `${st.towers.length}`, 0.15, true),
-        g("Different numbers a day", `${day}`, Math.min(1, day / 120), true),
-        g("Incoming calls", pct(st.inRatio), st.inRatio, false),
-      ],
-      ai: scorecard("BAR_IMEI", [[0.22, `${cab.length} SIMs used in one handset`], [0.12, "never moves from one cell tower"], [0.12, `${day} different numbers called a day`]]),
-      options: ["BAR_IMEI", "GENUINE", "REVERIFY"],
-      facts: ["SIMs registered under enterprise KYC to Metro Cabs Pvt Ltd; company papers and the authorised signatory were checked at the enterprise desk", "No business sender registration: dispatch calls to its own drivers are not commercial messages", "About a third of the calls come in: drivers calling the dispatch desk back"],
-      clash: "It looks like a SIM box and has no sender registration, so the easy rule says bar it. But its company papers are checked and its drivers call back. Barring it strands a cab fleet, not a gang.",
-      cases: [], sims: [], calls: [], linked: [], reportable: false,
-    });
-  }
-  // The watch after a bar: once RIG-1's handset is barred, Telco-A watches its tower and its shop. Two hits come in.
-  // RIG-1B is the same gang on a new gateway (same tower, same shop, mostly the same reused ID documents).
-  // NEW-2 is a couple's ordinary phone bought at the same shop. A shop match alone proves nothing.
-  const r1 = W.rigs.find((r) => r.id === "RIG-1");
-  const backImei = "002313099914720", new2Imei = "000587520331846";
-  const backSims = T.attach.filter((x) => x.imei === backImei).map((x) => x.msisdn);
-  if (r1 && backSims.length) {
-    const st = rec(backImei), day = Math.round(st.perDay);
-    const sc = score({ sims: backSims.length, inRatio: st.inRatio, cells: st.towers.length, distinctPerDay: day, avgSec: st.avgSec, reports: 0, swappedDays: null, forwarding: false, route: null });
-    list.push({
-      id: "RIG-1B", kind: "IMEI", value: backImei, tone: "fraud", after: { alert: "RIG-1", actions: ["BAR_IMEI", "BLOCK_ROUTE"] },
-      title: `New gateway with ${backSims.length} SIMs`, sub: `IMEI ${backImei} · cell ${st.towers[0] ?? r1.cell}`, rule: "Watch after a bar: new device on a barred rig's tower",
-      gauges: [
-        g("SIMs in this handset", `${backSims.length}`, backSims.length / 50, true),
+        g("SIMs in this handset", `${subs.length}`, subs.length / 50, true),
         g("Incoming calls", pct(st.inRatio), st.inRatio * 4, st.inRatio < 0.12),
-        g("Different numbers a day", `${day}`, day / 120, day > 40),
-        g("First seen", "2 days ago", 0.9, true),
+        g("Different numbers a day", `${day}`, Math.min(1, day / 120), day > 40),
+        g("Cell towers seen", `${st.towers.length}`, Math.min(1, st.towers.length / 8), st.towers.length <= 1),
+        g("SIMs registered to", oneOwner ? (company ? "one company (enterprise KYC)" : "one name") : `${new Set(subs.map((s) => s.kycName)).size} different names`, oneOwner && company ? 0.9 : 0.2, !(oneOwner && company)),
+        g("Sender registration", dlt ? `${dlt.header} (${dlt.type.split(" ")[0]!.toLowerCase()})` : "none", dlt ? 0.7 : 0.1, false),
       ],
-      ai: scorecard("BAR_IMEI", sc),
-      options: ["BAR_IMEI", "KEEP_LIVE"],
-      facts: [`Appeared on tower ${r1.cell} two days ago`, "Its SIMs were activated four days ago", "No bank complaints match its calls yet: it is new"],
-      clash: null, cases: [], sims: backSims.map((n) => ({ msisdn: n, kycName: T.subscribers.find((y) => y.msisdn === n)?.kycName ?? "", activatedAt: T.subscribers.find((y) => y.msisdn === n)?.activatedAt ?? 0, calls: 0 })),
-      calls: [], linked: [], reportable: false,
+      ai: scorecard(sug, hits), options: ["BAR_IMEI", "GENUINE", "REVERIFY"],
+      facts: [
+        company ? `SIMs registered under enterprise KYC to ${company}${subs[0]?.bulk?.verified ? `: ${subs[0].bulk.verified.charAt(0).toLowerCase()}${subs[0].bulk.verified.slice(1).replace(/\.$/, "")}` : ""}` : `SIMs registered to ${new Set(subs.map((s) => s.kycName)).size} names`,
+        dlt ? `Messages go out under a registered header (${dlt.header})` : "No business sender registration",
+        `${callsToVictims(imei)} of its calls reached anyone who reported fraud to a bank; ${pct(st.inRatio)} of its calls come in`,
+      ],
+      clash: recordsAgainst({ kind: "handset", value: imei, suggest: sug, subs }), cases: [], sims: simRows(subs), calls: [], linked: [], reportable: false,
     });
   }
-  const n2Sims = T.attach.filter((x) => x.imei === new2Imei).map((x) => x.msisdn);
-  if (r1 && n2Sims.length) {
-    const st = rec(new2Imei), day = Math.round(st.perDay);
+
+  // ---- Numbers with 5 or more citizen reports ----
+  let spamN = 0, abuseN = 0;
+  for (const s of T.subscribers.filter((x) => x.chakshu >= 5).sort((a, b) => a.msisdn.localeCompare(b.msisdn))) {
+    const st = rec(s.msisdn), day = Math.round(st.perDay);
+    const hits = score({ ...counters(s.msisdn), reports: s.chakshu });
+    const sug = suggest("reported", hits);
+    const id = sug === "DISCONNECT" ? `ABUSE-${++abuseN}` : `SPAM-${++spamN}`;
+    const clash = recordsAgainst({ kind: "reported", value: s.msisdn, suggest: sug, subs: [s] });
     list.push({
-      id: "NEW-2", kind: "IMEI", value: new2Imei, tone: "lookalike", after: { alert: "RIG-1", actions: ["BAR_IMEI", "BLOCK_ROUTE"] },
-      title: `Handset with ${n2Sims.length} new SIMs from a watched shop`, sub: `IMEI ${new2Imei} · cell ${st.towers[0] ?? "—"}`, rule: "Watch after a bar: new SIMs from a barred rig's shop",
+      id, kind: "MSISDN", value: s.msisdn, tone: sug === "DISCONNECT" ? "fraud" : clash ? "lookalike" : "fraud",
+      title: `Number reported ${s.chakshu} times`, sub: `${s.msisdn} · cell ${st.towers[0] ?? "—"}`, rule: "Spam reports above the review threshold",
       gauges: [
-        g("SIMs from the watched shop", `${n2Sims.length}, activated 10 days ago`, 0.6, true),
-        g("SIMs in this handset", `${n2Sims.length}`, n2Sims.length / 50, false),
-        g("Incoming calls", pct(st.inRatio), st.inRatio * 2, st.inRatio < 0.12),
-        g("Different numbers a day", `${day}`, Math.min(1, day / 120), false),
+        g("Citizen reports", `${s.chakshu}`, Math.min(1, s.chakshu / 18), true),
+        g("Incoming calls", pct(st.inRatio), Math.max(0.05, st.inRatio * 4), st.inRatio < 0.12),
+        g("Different numbers a day", `${day}`, Math.min(1, day / 160), day > 40),
+        g("Average call", `${st.avgSec} s`, Math.min(1, st.avgSec / 300), st.avgSec >= 120),
+        g("Registered sender", s.dlt ? `yes, ${s.dlt.type.toLowerCase()}` : "no", s.dlt ? 0.9 : 0.1, false),
       ],
-      ai: scorecard("BAR_IMEI", [[0.15, "SIMs sold by a shop on Telco-A's watch list"], [0.1, "SIMs activated in the last two weeks"]]),
-      options: ["BAR_IMEI", "CLOSE"],
-      facts: ["Both SIMs were activated at Sai Mobile Point, Gaya, the shop that sold RIG-1's SIMs", "The handset sits on a Gaya tower", "No bank complaints match its calls"],
-      clash: "The shop matches, and that is all the scorecard knows. A shop sells to everyone in town: what ties a new device to a gang is the same ID documents, or the same tower and shop together.",
-      cases: [], sims: n2Sims.map((n) => ({ msisdn: n, kycName: T.subscribers.find((y) => y.msisdn === n)?.kycName ?? "", activatedAt: T.subscribers.find((y) => y.msisdn === n)?.activatedAt ?? 0, calls: 0 })),
-      calls: [], linked: [], reportable: false,
+      ai: scorecard(sug, hits),
+      options: sug === "DISCONNECT" ? ["DISCONNECT", "LABEL_SPAM", "CLEAR_REPORT", "GENUINE"] : ["LABEL_SPAM", "CLEAR_REPORT"],
+      facts: [
+        `Registered to ${s.kycName}${s.bulk ? ` under enterprise KYC ${daysAgo(s.activatedAt, now)} days ago` : ""}${s.dlt ? `, with a ${s.dlt.type.toLowerCase()} sender registration (${s.dlt.header})` : ""}`,
+        `Citizens' reports say: "${s.chakshuKind ?? "no category given"}"`,
+        `${pct(st.inRatio)} of its calls come in; it calls about ${day} different people a day, ${st.avgSec >= 120 ? `${Math.round(st.avgSec / 60)} minutes` : `${st.avgSec} seconds`} on average`,
+      ],
+      clash, cases: [], sims: [], calls: [], linked: [], reportable: false,
+    });
+  }
+
+  // ---- The watch: new SIMs from the shop that sold a barred rig's SIMs ----
+  let newN = 1;
+  // Devices already on the queue, or holding a SIM that is (a swapped scam SIM, a forwarding phone), are not new hits.
+  const inQueue = new Set(list.flatMap((a) => [a.value, ...a.sims.map((x) => x.msisdn)]).map(norm));
+  const smallDevices = [...new Set(T.attach.filter((x) => x.to === null).map((x) => x.imei))]
+    .filter((imei) => !inQueue.has(norm(imei)) && !rigImeis.has(imei) && simsIn(imei).length <= 5 && !simsIn(imei).some((x) => inQueue.has(norm(x.msisdn))));
+  for (const imei of smallDevices.sort()) {
+    const subs = simsIn(imei);
+    if (!subs.length || !subs.every((s) => now - s.activatedAt <= 14 * DAY)) continue;
+    const w = watchOf(imei, subs);
+    if (!w || !w.shop) continue;
+    const st = rec(imei), day = Math.round(st.perDay);
+    const hits = score({ ...counters(imei), watchTower: w.tower ? w.rig.id : null, watchShop: w.shop, newSims: true });
+    const sug = suggest("handset", hits);
+    const act = Math.min(...subs.map((s) => s.activatedAt));
+    list.push({
+      id: `NEW-${++newN}`, kind: "IMEI", value: imei, tone: "lookalike", after: { alert: w.rig.id, actions: ["BAR_IMEI", "BLOCK_ROUTE"] },
+      title: `Handset with ${subs.length} new SIMs from a watched shop`, sub: `IMEI ${imei} · cell ${st.towers[0] ?? "—"}`, rule: "Watch after a bar: new SIMs from a barred rig's shop",
+      gauges: [
+        g("SIMs from the watched shop", `${subs.length}, activated ${daysAgo(act, now)} days ago`, 0.6, true),
+        g("SIMs in this handset", `${subs.length}`, subs.length / 50, false),
+        g("Incoming calls", pct(st.inRatio), st.inRatio * 2, st.inRatio < 0.12),
+        g("Different numbers a day", `${day}`, Math.min(1, day / 120), day > 40),
+      ],
+      ai: scorecard(sug, hits), options: ["BAR_IMEI", "CLOSE"],
+      facts: [`${subs.length === 1 ? "Its SIM was" : `All ${subs.length} SIMs were`} activated at ${shopName(w.shop)}, the shop that sold ${w.rig.id}'s SIMs`,
+        `The handset sits on tower ${st.towers[0] ?? "unknown"}${w.tower ? `, ${w.rig.id}'s tower` : `, not ${w.rig.id}'s (${w.rig.cell})`}`,
+        `${w.docs} of its SIMs are on ID documents used for ${w.rig.id}'s SIMs; ${callsToVictims(imei)} of its calls reached people who reported fraud`],
+      clash: recordsAgainst({ kind: "watch", value: imei, suggest: sug, subs, watch: w }),
+      cases: [], sims: simRows(subs), calls: [], linked: [], reportable: false,
     });
   }
   cache = list;
@@ -374,8 +501,27 @@ export function alerts(): Alert[] {
 
 export const alertById = (id: string) => alerts().find((a) => a.id === id);
 
-/** The right call on each alert, for the audit sample only (never shown to the analyst before they decide). */
-export const EXPECTED: Record<string, TAction> = { "RIG-1": "BAR_IMEI", "RIG-2": "BAR_IMEI", "RIG-3": "BAR_IMEI", "GW-1": "SUSPEND_TRUNK", "SIM-1": "DISCONNECT", "SIM-2": "REVERIFY", "FWD-1": "KEEP_LIVE", "BIZ-1": "GENUINE", "SPAM-1": "CLEAR_REPORT", "ABUSE-1": "DISCONNECT", "BULK-1": "GENUINE", "RIG-1B": "BAR_IMEI", "NEW-2": "CLOSE" };
+/**
+ * What the full record supports on an alert, for the audit sample only (never shown to the analyst before he
+ * decides). Worked out from the same records he reads, not from a list of answers: the scorecard's narrowest cut,
+ * unless a record the scorecard can't read points the other way.
+ */
+export function recordCall(a: Alert): TAction {
+  const s = subOf(a.value);
+  const subs = a.kind === "IMEI" ? simsIn(a.value) : s ? [s] : [];
+  if (a.id.startsWith("FWD-") && s?.police && /keep this line live/i.test(s.police.text)) return "KEEP_LIVE";
+  if (a.id.startsWith("SIM-") && a.clash) return "REVERIFY";
+  if (a.after && a.clash) return "CLOSE";
+  const company = subs[0]?.bulk && subs.every((x) => x.bulk?.company === subs[0]!.bulk!.company);
+  const kinds = subs.map((x) => x.chakshuKind).filter(Boolean) as string[];
+  const fraudTalk = kinds.some((k) => /OTP|bank|KYC|money|pay/i.test(k) && !/no money/i.test(k));
+  if (company && fraudTalk) return "DISCONNECT";
+  if (company && a.kind === "IMEI" && callsToVictims(a.value) === 0) return "GENUINE";
+  if (company && a.kind === "MSISDN" && subs[0]?.dlt && /transactional/i.test(subs[0].dlt.type)) return "CLEAR_REPORT";
+  return a.ai.suggest;
+}
+/** The record's call on every alert, by id (worked out, see recordCall). */
+export const recordCalls = () => Object.fromEntries(alerts().map((a) => [a.id, recordCall(a)])) as Record<string, TAction>;
 
 /** Whether an alert is on the queue yet: the watch alerts appear only after the decision they follow. */
 export const alertShown = (a: Alert, decided: Map<string, { action: TAction }>) => !a.after || a.after.actions.includes(decided.get(a.after.alert)?.action as TAction);
@@ -446,95 +592,69 @@ export function traceView(a: Alert, focus: string[] = []): TraceView {
       ],
     };
   }
-  if (a.id === "BIZ-1") {
-    const sims: TNode[] = Array.from({ length: 6 }, (_, i) => ({ id: `s:${i}`, label: `+91 80471 820${String(i + 11)}`, sub: "Swift Parcel Logistics · enterprise KYC", tone: "sim" }));
-    const people: TNode[] = ["Customer, Indiranagar", "Customer, Koramangala", "Customer, HSR Layout", "Customer, Whitefield", "Customer, Jayanagar"].map((l, i) => ({ id: `p:${i}`, label: l, sub: "parcel out for delivery today", tone: "customer" }));
-    return {
-      device: { label: a.title, sub: `IMEI ${a.value}` }, sims, simsMore: 18, people, peopleMore: 305, bank: [],
-      edges: people.map((p, i) => [sims[i % sims.length]!.id, p.id]), shown: [], cash: [],
-      totals: { calls: 2140, people: 310, paid: 0, medianMins: null },
-      log: [
-        `Read 2,140 call records for IMEI ${a.value} (last 7 days)`,
-        "24 SIMs used inside one device",
-        "Scored the network counters: they match the SIM-box pattern",
-        "310 people called a day; none of them reported fraud",
-        "Every call showed a number registered to the same company",
-        "No payments to match: no bank complaints on any called number",
-      ],
-    };
+  // Alerts with no complainant's calls: the people the line called most, from Telco-A's own call records.
+  return recordTrace(a);
+}
+
+/** The trace for an alert none of whose calls reached a fraud complainant: its SIMs, the numbers it called most (and
+ *  whether they call back), any number it forwards to, and the bank account it sits on. All from the records. */
+function recordTrace(a: Alert): TraceView {
+  const isImei = a.kind === "IMEI";
+  const rows = (isImei ? I().byImei.get(a.value) : I().byNumber.get(norm(a.value))) ?? [];
+  const st = callRecords(a.value, null, null).stats;
+  const own = new Set(isImei ? T.attach.filter((x) => x.imei === a.value).map((x) => norm(x.msisdn)) : [norm(a.value)]);
+  // Each other party: calls out to them, calls back in from them, and which of this line's SIMs talked to them.
+  const party = new Map<string, { num: string; out: number; inn: number; secs: number; sims: Map<string, number> }>();
+  for (const c of rows) {
+    const out = own.has(norm(c.from));
+    const other = out ? c.to : c.from, mine = out ? c.from : c.to;
+    if (own.has(norm(other))) continue;
+    const p = party.get(norm(other)) ?? { num: other, out: 0, inn: 0, secs: 0, sims: new Map() };
+    if (out) p.out++; else p.inn++;
+    p.secs += c.seconds;
+    p.sims.set(mine, (p.sims.get(mine) ?? 0) + 1);
+    party.set(norm(other), p);
   }
-  if (a.id === "SPAM-1") {
-    const people: TNode[] = ["Patient, Kothrud", "Patient, Aundh", "Patient, Baner", "Patient, Hadapsar", "Patient, Wakad"].map((l, i) => ({ id: `p:${i}`, label: l, sub: i < 2 ? "reported the call as spam" : "appointment reminder, 38 s", tone: "customer" }));
-    const sims: TNode[] = [{ id: "s:0", label: a.value, sub: "City Care Hospital · transactional sender", tone: "sim" }];
-    return {
-      device: { label: a.value, sub: "City Care Hospital, Pune" }, sims, simsMore: 0, people, peopleMore: 175, bank: [],
-      edges: people.map((p) => ["s:0", p.id]), shown: [], cash: [],
-      totals: { calls: 1260, people: 180, paid: 0, medianMins: null },
-      log: [
-        `Read 1,260 call records for ${a.value} (last 7 days)`,
-        "One registered line, one exchange: no SIM rotation",
-        "Scored the counters: many short calls and 14 spam reports",
-        "180 people called a day; 14 pressed “report spam”",
-        "The number shown is the hospital's own registered number",
-        "No payments to match: no bank complaints on any called number",
-      ],
-    };
+  const vp = new Set(W.victims.map((v) => norm(v.phone)));
+  const top = [...party.entries()].sort((x, y) => y[1].out + y[1].inn - (x[1].out + x[1].inn) || x[0].localeCompare(y[0])).slice(0, 5);
+  const simCalls = new Map<string, number>();
+  for (const c of rows) if (own.has(norm(c.from))) simCalls.set(norm(c.from), (simCalls.get(norm(c.from)) ?? 0) + 1);
+  const simList = isImei ? [...a.sims].sort((x, y) => (simCalls.get(norm(y.msisdn)) ?? 0) - (simCalls.get(norm(x.msisdn)) ?? 0)).slice(0, 6) : [];
+  const sims: TNode[] = isImei
+    ? simList.map((x) => ({ id: `s:${norm(x.msisdn)}`, label: x.msisdn, sub: `KYC “${x.kycName}” · ${simCalls.get(norm(x.msisdn)) ?? 0} calls`, tone: "sim" as const }))
+    : [{ id: `s:${norm(a.value)}`, label: a.value, sub: (() => { const s = I().sub.get(norm(a.value)); return s ? `${s.kycName}${s.dlt ? ` · ${s.dlt.type.toLowerCase()} sender` : ""}` : "Telco-A line"; })(), tone: "sim" as const }];
+  const people: TNode[] = top.map(([n, p]) => ({
+    id: `p:${n}`, label: p.num,
+    sub: `${p.out} call${p.out === 1 ? "" : "s"} out${p.inn ? `, ${p.inn} back in` : ", none back"} · ${Math.round(p.secs / Math.max(1, p.out + p.inn))} s each${vp.has(n) ? " · reported fraud" : ""}`,
+    tone: "customer" as const,
+  }));
+  const edges: [string, string][] = [];
+  for (const [n, p] of top) {
+    const sim = [...p.sims.entries()].sort((x, y) => y[1] - x[1])[0]?.[0];
+    const node = sims.find((s) => s.id === `s:${norm(sim ?? "")}`) ?? sims[0];
+    if (node) edges.push([node.id, `p:${n}`]);
   }
-  if (a.id === "RIG-1B" || a.id === "NEW-2") {
-    const st = callRecords(a.value, null, null).stats;
-    const sims: TNode[] = a.sims.slice(0, 6).map((x, i) => ({ id: `s:${i}`, label: x.msisdn, sub: `KYC “${x.kycName}”`, tone: "sim" as const }));
-    const people: TNode[] = [0, 1, 2, 3, 4].map((i) => ({ id: `p:${i}`, label: `Person called ${i + 1}`, sub: a.id === "NEW-2" ? (i % 2 ? "called back" : "family or work, a few minutes") : "called once, under 4 minutes", tone: "customer" }));
-    return {
-      device: { label: a.title, sub: `IMEI ${a.value}` }, sims, simsMore: Math.max(0, a.sims.length - sims.length), people, peopleMore: Math.max(0, st.others - 5), bank: [],
-      edges: people.map((p, i) => [sims[i % sims.length]!.id, p.id]), shown: [], cash: [],
-      totals: { calls: st.total, people: st.others, paid: 0, medianMins: null },
-      log: [
-        `Read ${st.total.toLocaleString("en-IN")} call records for IMEI ${a.value}`,
-        `${a.sims.length} SIMs have sat in this handset`,
-        "Matched against the watch Telco-A set after barring RIG-1 (its tower and its shop)",
-        `${st.others.toLocaleString("en-IN")} different numbers; ${Math.round(st.inRatio * 100)}% of calls came in`,
-        "The watch says only what matched. Whether it is the same gang is for you to show",
-        "No payments to match: no bank complaints on these calls yet",
-      ],
-    };
+  const sub = isImei ? undefined : I().sub.get(norm(a.value));
+  if (sub?.forwarding) {
+    people.unshift({ id: `p:${norm(sub.forwarding)}`, label: sub.forwarding, sub: "calls forwarded here (the subscriber's forwarding setting)", tone: "forward" });
+    edges.unshift([sims[0]!.id, `p:${norm(sub.forwarding)}`]);
   }
-  if (a.id === "ABUSE-1" || a.id === "BULK-1") {
-    const st = callRecords(a.value, null, null).stats;
-    const sims: TNode[] = a.id === "BULK-1"
-      ? T.subscribers.filter((x) => x.kycName === "Metro Cabs Pvt Ltd").slice(0, 6).map((x, i) => ({ id: `s:${i}`, label: x.msisdn, sub: `Metro Cabs · ${x.endUser ?? "enterprise KYC"}`, tone: "sim" as const }))
-      : [{ id: "s:0", label: a.value, sub: "QuickRupee Finserv · promotional sender", tone: "sim" }];
-    const who = a.id === "BULK-1" ? "Driver" : "Person called";
-    const people: TNode[] = [0, 1, 2, 3, 4].map((i) => ({ id: `p:${i}`, label: `${who} ${i + 1}`, sub: a.id === "BULK-1" ? (i % 2 ? "called dispatch back" : "trip assigned, 40 s") : i < 2 ? "reported: fake bank KYC call" : "called once, 3 to 6 minutes", tone: "customer" }));
-    return {
-      device: { label: a.id === "BULK-1" ? a.title : a.value, sub: a.id === "BULK-1" ? `IMEI ${a.value}` : "QuickRupee Finserv Pvt Ltd" }, sims, simsMore: Math.max(0, (a.id === "BULK-1" ? 8 : 1) - sims.length), people, peopleMore: Math.max(0, st.others - 5), bank: [],
-      edges: people.map((p, i) => [sims[i % sims.length]!.id, p.id]), shown: [], cash: [],
-      totals: { calls: st.total, people: st.others, paid: 0, medianMins: null },
-      log: [
-        `Read ${st.total.toLocaleString("en-IN")} call records for ${a.kind === "IMEI" ? `IMEI ${a.value}` : a.value}`,
-        a.id === "BULK-1" ? "8 SIMs used inside one gateway, all on one company's papers" : "One SIM on a company connection opened 19 days ago",
-        "Scored the counters against the SIM-box and fraud-line patterns",
-        `${st.others.toLocaleString("en-IN")} different numbers; ${Math.round(st.inRatio * 100)}% of calls came in`,
-        a.id === "BULK-1" ? "Drivers call the desk back: two-way business traffic" : "Citizen reports describe a fake bank KYC desk asking for OTPs",
-        "No payments to match: Telco-A cannot see bank complaints on these numbers",
-      ],
-    };
-  }
-  // FWD-1: a mule's own phone.
   const l = a.linked[0];
+  const bank: TNode[] = l ? [{ id: `b:${l.account}`, label: l.account, sub: `${l.name} · ${l.caseId ?? "no case"}`, tone: "bank" }] : [];
+  if (l) edges.push([sims[0]!.id, `b:${l.account}`]);
+  const reported = [...party.keys()].filter((n) => vp.has(n)).length;
+  const chakshu = isImei ? a.sims.reduce((t, x) => t + (I().sub.get(norm(x.msisdn))?.chakshu ?? 0), 0) : sub?.chakshu ?? 0;
   return {
-    device: { label: a.value, sub: "phone on a reported bank account" },
-    sims: [{ id: "s:0", label: a.value, sub: "registered to the account holder", tone: "sim" }], simsMore: 0,
-    people: [{ id: "p:0", label: "+91 70019 4xxxx", sub: "unknown number: calls and OTP messages forwarded here", tone: "forward" }], peopleMore: 0,
-    bank: l ? [{ id: `b:${l.account}`, label: l.account, sub: `${l.name} · ${l.caseId ?? "no case"}`, tone: "bank" }] : [],
-    edges: [["s:0", "p:0"], ...(l ? [["s:0", `b:${l.account}`] as [string, string]] : [])], shown: [], cash: [],
-    totals: { calls: 0, people: 1, paid: 0, medianMins: null },
+    device: { label: isImei ? a.title : a.value, sub: isImei ? `IMEI ${a.value}` : sub ? `${sub.kycName}${l ? " · phone on a reported bank account" : ""}` : "" },
+    sims, simsMore: isImei ? Math.max(0, a.sims.length - sims.length) : 0, people, peopleMore: Math.max(0, party.size - top.length), bank, edges, shown: [], cash: [],
+    totals: { calls: st.total, people: party.size, paid: 0, medianMins: null },
     log: [
-      `Read 3 days of records for ${a.value}`,
-      "One SIM in one handset, registered to the account holder",
-      "Scored the counters: call forwarding switched on to an unknown number",
-      "11 OTP messages forwarded on, the pattern of a rented-out bank account",
-      "The phone is tied to a mule account at SDB Bank",
-      "Police letter on file for this number",
+      `Read ${st.total.toLocaleString("en-IN")} call records for ${isImei ? `IMEI ${a.value}` : a.value}`,
+      isImei ? `${a.sims.length} SIMs sit in this handset` : `One line${sub?.bulk ? `, on ${sub.bulk.company}'s company connection` : ""}${sub?.forwarding ? `, forwarding its calls to ${sub.forwarding}` : ""}`,
+      `Scored the network counters: ${a.ai.drivers.length ? a.ai.drivers.join("; ") : "nothing matched the SIM-box or fraud-line patterns"}`,
+      `${party.size.toLocaleString("en-IN")} different numbers; ${pct(st.inRatio)} of calls came in${chakshu ? `; ${chakshu} citizen report${chakshu === 1 ? "" : "s"}` : ""}`,
+      a.after ? `Matched against the watch Telco-A set after barring ${a.after.alert}: the watch says only what matched` : sub?.police ? `Police letter on file: ${sub.police.ref}` : "No police letter on file",
+      reported ? `${reported} of the numbers it called reported fraud to a bank` : "No payments to match: none of the numbers it called reported fraud to a bank",
     ],
   };
 }
