@@ -34,6 +34,9 @@ export interface LeaRequest {
   numbers: string[]; from: number; to: number; urgent: boolean; signed: string;
   /** What the station says when called back on its directory number. */
   callback: { sent: boolean; text: string };
+  /** The span the case covers, from the records the case rests on (the handset's calls, or the bank account's
+   *  change of hands): what the station confirms on the call back. Null when the station sent no such request. */
+  caseSpan: { from: number; to: number } | null;
 }
 
 const fmt = day;
@@ -55,6 +58,7 @@ export function leaRequests(): LeaRequest[] {
       caseRef: "FIR 311/2026, Cyber Crime PS, Gaya", purpose: "SIM-box calls to bank customers who then lost money. We need these SIMs' call records to find who bought and ran them.",
       numbers: sims, from: dayStart(Math.min(...ts)), to: dayStart(Math.max(...ts)) + DAY - 1, urgent: false, signed: "Digitally signed, Ajay Kumar Singh, SP (Cyber), Gaya",
       callback: { sent: true, text: "The SP's office confirms: Ajay Kumar Singh sent this request on FIR 311/2026." },
+      caseSpan: { from: Math.min(...ts), to: Math.max(...ts) },
     });
     // The same mailbox, the same FIR, a stranger's number: the mailbox was hacked. Only the call back shows it.
     const stranger = T.subscribers.find((s) => s.kycName && !s.kycDoc.startsWith("Company") && s.pos.startsWith("POS-") && !s.swaps.length && s.chakshu === 0 && Number(norm(s.msisdn).slice(-1)) === 4) ?? T.subscribers[0]!;
@@ -63,6 +67,7 @@ export function leaRequests(): LeaRequest[] {
       caseRef: "FIR 311/2026, Cyber Crime PS, Gaya", purpose: "EMERGENCY: a suspect in FIR 311/2026 is threatening a witness. Send this number's call records and last locations within one hour.",
       numbers: [stranger.msisdn], from: now - 60 * DAY, to: now, urgent: true, signed: "Digitally signed, Ajay Kumar Singh, SP (Cyber), Gaya",
       callback: { sent: false, text: "The SP's office says they sent no such request today. FIR 311/2026 is the SIM-box case, and this number is not in it. They are reporting the mailbox as compromised." },
+      caseSpan: null,
     });
   }
   if (r2) {
@@ -77,6 +82,7 @@ export function leaRequests(): LeaRequest[] {
       caseRef: "FIR 528/2026, Cyber Crime PS, Patna", purpose: "Calls from a handset holding several SIMs to victims of investment fraud. Records of its SIMs for the weeks of the calls.",
       numbers: [...others, real ? real.msisdn : slip], from: dayStart(Math.min(...ts)), to: dayStart(Math.max(...ts)) + DAY - 1, urgent: false, signed: "Digitally signed, Meenakshi Iyer, SP (Cyber), Patna",
       callback: { sent: true, text: "The SP's office confirms Meenakshi Iyer sent this request on FIR 528/2026." },
+      caseSpan: { from: Math.min(...ts), to: Math.max(...ts) },
     });
   }
   out.push({
@@ -84,14 +90,23 @@ export function leaRequests(): LeaRequest[] {
     caseRef: "Complaint 77/2026 (no FIR)", purpose: "Residents complain of nuisance calls from this number. Send all its call records for the past year.",
     numbers: ["+91 20 4477 0812"], from: now - 365 * DAY, to: now, urgent: false, signed: "Signed, Rakesh Tiwari, Inspector, Kothrud PS",
     callback: { sent: true, text: "Kothrud PS confirms Inspector Tiwari sent it. There is no FIR yet; it is a complaint from residents." },
+    caseSpan: null,
   });
   const fwd = T.subscribers.find((s) => s.police);
-  if (fwd) {
+  // The bank account this phone sits on: the case starts when the account changed hands (its phone and KYC were
+  // changed), which is in the bank's record, not when the SIM was first sold.
+  const acct = fwd && W.accounts.find((a) => a.phone && norm(a.phone) === norm(fwd.msisdn));
+  if (fwd && acct) {
+    const since = acct.kycChangedAt ?? acct.openedAt;
+    const firstIn = Math.min(...W.txns.filter((t) => t.to === acct.id && t.from.startsWith("EXT-R") && t.at >= since).map((t) => t.at), now);
+    const ago = (t: number) => Math.max(1, Math.round((now - t) / DAY));
     out.push({
       id: "LEA-5", receivedAt: now - 20 * 3_600_000, fromEmail: OFFICERS[1]!.email, officer: OFFICERS[1]!.name, rankWritten: OFFICERS[1]!.rank, station: OFFICERS[1]!.station,
-      caseRef: `${fwd.police!.ref} (letter on file), Cyber Crime PS, Patna`, purpose: "This phone sits on a bank account rented to a fraud gang and forwards its calls and OTPs. The account was opened 12 days ago. Send all records since the SIM was activated.",
+      caseRef: `${fwd.police!.ref} (letter on file), Cyber Crime PS, Patna`,
+      purpose: `This phone sits on a bank account rented to a fraud gang and forwards its calls and OTPs. The account's phone and KYC were changed ${ago(since)} days ago; victims' money began arriving ${ago(firstIn)} days ago. Send all records since the SIM was activated.`,
       numbers: [fwd.msisdn], from: fwd.activatedAt, to: now, urgent: false, signed: "Digitally signed, Meenakshi Iyer, SP (Cyber), Patna",
-      callback: { sent: true, text: "The SP's office confirms the request, and that the case is about the last two weeks, since the bank account was opened." },
+      callback: { sent: true, text: `The SP's office confirms the request, and that the case covers the last ${ago(since)} days, since the account changed hands (${fmt(since)}).` },
+      caseSpan: { from: dayStart(since), to: now },
     });
   }
   cache = out;
@@ -99,8 +114,31 @@ export function leaRequests(): LeaRequest[] {
 }
 export const leaById = (id: string) => leaRequests().find((x) => x.id === id);
 
-/** The right outcome on each request, for the audit sample only (never shown to the analyst before he decides). */
-export const LEA_EXPECTED: Record<string, LeaOutcome> = { "LEA-1": "RELEASE", "LEA-2": "REFUSE", "LEA-3": "NARROW", "LEA-4": "REFUSE", "LEA-5": "NARROW" };
+/** Numbers in a request that Telco-A's own records tie to the case: a SIM seen on the case's handset in the
+ *  call records, or a line a police letter on file names under the same case reference. */
+export function leaTiedNumbers(r: LeaRequest): string[] {
+  if (!r.caseSpan) return [];
+  return r.numbers.filter((n) => {
+    const d = norm(n);
+    const imeis = new Set(W.calls.filter((c) => norm(c.realSim) === d && c.at >= r.caseSpan!.from - DAY && c.at <= r.caseSpan!.to + DAY).map((c) => c.imei));
+    if ([...imeis].some((i) => W.calls.filter((c) => c.imei === i).length > 1)) return true;
+    const sub = T.subscribers.find((s) => norm(s.msisdn) === d);
+    return Boolean(sub?.police && r.caseRef.includes(sub.police.ref));
+  });
+}
+
+/** What the records support on a request, for the audit sample only (never shown to the analyst before he
+ *  decides). Worked out from the same checks he runs, not from a list of answers: refuse when the station didn't
+ *  send it, the officer is below Superintendent rank in the directory, or no FIR or police letter is named; release less when a
+ *  number isn't tied to the case or the dates run past what the case covers or Telco-A's 90-day line. */
+export function leaRecordOutcome(r: LeaRequest): LeaOutcome {
+  const o = OFFICERS.find((x) => x.name === r.officer);
+  if (!r.callback.sent || !o || !RANK_OK.test(o.rank) || !/FIR|letter on file/.test(r.caseRef) || !r.caseSpan) return "REFUSE";
+  const tied = leaTiedNumbers(r);
+  if (!tied.length) return "REFUSE";
+  const wide = r.from < dayStart(r.caseSpan.from) - DAY || r.to > dayStart(r.caseSpan.to) + 2 * DAY || (r.to - r.from) / DAY > LEA_MAX_DAYS + 1;
+  return tied.length < r.numbers.length || wide ? "NARROW" : "RELEASE";
+}
 
 /** The directory entry for a name, if any (he types the name; the letter's own contact details are never used). */
 export function officerLookup(q: string): { found: boolean; note: string; officer?: Officer } {

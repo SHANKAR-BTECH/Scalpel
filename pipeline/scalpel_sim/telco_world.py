@@ -24,6 +24,7 @@ from pathlib import Path
 SEED = 2612
 ROOT = Path(__file__).resolve().parents[2]
 WORLD = ROOT / "apps" / "web" / "data" / "world.json"
+MODEL = ROOT / "apps" / "web" / "data" / "mule-model.json"  # the scores the website works out itself (its test checks them)
 OUT = ROOT / "apps" / "web" / "data" / "telco.json"
 
 DAY = 86_400_000
@@ -69,6 +70,7 @@ def fmt(d10: str) -> str:
 
 def build() -> dict:
     w = json.loads(WORLD.read_text(encoding="utf-8"))
+    mule_score = {a: x["muleScore"] for a, x in json.loads(MODEL.read_text(encoding="utf-8"))["check"].items()}
     rng = random.Random(SEED)
     now = w["now"]
     first_call = min(c["at"] for c in w["calls"])
@@ -215,7 +217,7 @@ def build() -> dict:
         if p["imei"] in rig_imeis:  # a bank-account phone is an ordinary handset of its own, not a slot in the box
             p = {**p, "imei": f"86{h(p['msisdn'] + 'own') % 10**13:013d}"}
         attach.append({"msisdn": p["msisdn"], "imei": p["imei"], "from": rec["activatedAt"], "to": None})
-        if fwd_phone is None and p["forwarding"] and p["fri"] == "LOW" and ((a or {}).get("score") or {}).get("muleScore", 0) >= 0.9:
+        if fwd_phone is None and p["forwarding"] and p["fri"] == "LOW" and mule_score.get(p["account"], 0) >= 0.9:
             fwd_phone = p
         for k in range(8):
             at = now - rng.randrange(30) * DAY - rng.randrange(DAY)

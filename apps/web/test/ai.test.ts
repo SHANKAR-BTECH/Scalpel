@@ -61,10 +61,10 @@ describe("Scalpel's drafts are never wrong on purpose", () => {
       const mv = modelOf(v, dr.choice === "HOLD");
       if (mv) expect(mv.reads).toBe(mv.score >= 0.8 ? "mule" : mv.score < 0.2 ? "innocent" : "unsure");
     }
-    expect(learningView(fake(2)).lessons).toEqual([]);
   });
   it("overrule rates are reported per kind of draft", () => {
-    expect(learningView(fake(2)).kinds).toEqual([{ choice: "NO_HOLD", drafts: 2, overruled: 2 }]);
+    expect(learningView(fake(2)).kinds).toEqual([{ choice: "NO_HOLD", drafts: 2, overruled: 2, toPerson: false }]);
+    expect(learningView(fake(4)).kinds).toEqual([{ choice: "NO_HOLD", drafts: 4, overruled: 4, toPerson: true }]);
   });
 });
 

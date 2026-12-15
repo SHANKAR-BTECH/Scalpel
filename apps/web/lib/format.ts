@@ -39,7 +39,12 @@ export function ago(from: number, now: number): string {
 export function inDays(due: number, now: number): string {
   // Count calendar days in IST: a deadline is the end of its day, so 'now + 90 days' reads "in 90 days", not 91.
   const dayNo = (t: number) => Math.floor((t + IST) / 86_400_000);
-  const d = due < now && dayNo(due) === dayNo(now) ? -1 : dayNo(due) - dayNo(now);
+  if (due < now && dayNo(due) === dayNo(now)) {
+    // Missed earlier today: say how long ago, not "1 day late".
+    const h = Math.floor((now - due) / 3_600_000);
+    return h >= 1 ? `${h} hour${h === 1 ? "" : "s"} late` : `${Math.max(1, Math.floor((now - due) / 60_000))} min late`;
+  }
+  const d = dayNo(due) - dayNo(now);
   if (d < 0) return `${-d} day${d === -1 ? "" : "s"} late`;
   if (d === 0) return "today";
   return `in ${d} day${d === 1 ? "" : "s"}`;

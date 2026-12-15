@@ -1,5 +1,6 @@
 /** The mule-score model's view of one account: its score out of 100, whether it is sure, and the clues that pushed
- *  the score up or down. The model is a logistic regression on 17 clues, trained offline; the money trace decides
+ *  the score up or down. The model is a logistic regression on 17 clues, trained offline and run live on the account's own
+ *  statement and phone record (lib/server/mulemodel.ts); the money trace decides
  *  a hold, the model only says who the holder probably is. */
 import type { ModelView } from "@/lib/server/coworker";
 import { ArrowDown, ArrowUp, BrainCircuit } from "lucide-react";
@@ -33,7 +34,7 @@ export function ModelCard({ m }: { m: ModelView }) {
         </ul>
       )}
       {m.disagree && <p className="mt-2 rounded-lg bg-[var(--warn-tint)] px-2 py-1.5 text-[12.5px]" data-testid="model-disagree">{m.disagree} The trace decides the money.</p>}
-      <p className="mt-2 text-[11.5px] muted">Logistic regression on 17 clues, trained on simulated bank data. ▲ pushes towards mule, ▼ towards innocent.</p>
+      <p className="mt-2 text-[11.5px] muted" data-testid="model-live">Worked out just now from this account&apos;s last 30 days of payments and its phone record. Logistic regression on 17 clues, trained on simulated bank data. ▲ pushes towards mule, ▼ towards innocent.</p>
     </div>
   );
 }

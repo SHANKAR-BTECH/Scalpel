@@ -2,7 +2,8 @@
  * The fictional world (data/world.json, written by pipeline/scalpel_sim/product.py) turned into cases.
  * Everything here is worked out by the Scalpel engine from what the bank and Telco-A can see:
  * money tracing, linking complaints into cases, police-request checks and the rule checks (Gate).
- * Nothing in the file says who is really a mule.
+ * Nothing in the file says who is really a mule, and no score is stored: the mule-score model and the warning signs
+ * are worked out live from the statements and phone rows (lib/server/mulemodel.ts) when the world loads.
  */
 import raw from "@/data/world.json";
 import {
@@ -11,11 +12,15 @@ import {
   type AccountType, type StateCode, type Action, type GateContext,
 } from "@scalpel/engine";
 import { POLICY_YAML, OVERLAY_YAML } from "@/lib/policies.generated";
+import { scoreWorld, type MuleScore } from "./mulemodel";
 
 export interface Holder { name: string; city: string; state: string; group: string; business?: string }
 export interface WAccount {
   id: string; type: AccountType; openedAt: number; kycChangedAt: number | null; opening: number; holder: Holder; phone: string;
-  score: { muleScore: number; reasons: string[]; why: { clue: string; push: number }[] } | null; signals: Signal[];
+  /** Worked out live at load by the mule-score model (null: no victim money traced here, so nothing to score). */
+  score: MuleScore | null;
+  /** The warning signs at `now`, worked out live at load from the statement and the phone rows. */
+  signals: Signal[];
 }
 export interface WTxn { id: string; at: number; from: string; to: string; amount: number; channel: string }
 export interface WComplaint { id: string; ack: string; victim: string; txnId: string; reportedAt: number; story: string; scamType: string }
@@ -31,7 +36,7 @@ export interface WRequest extends Omit<Requisition, "linkedTxnIds" | "issuer" | 
   signedAt: number | null; magistrateIntimatedAt: number | null;
 }
 export interface WorldFile {
-  now: number; bank: { name: string; code: string }; telco: { name: string };
+  now: number; statementFrom: number; bank: { name: string; code: string }; telco: { name: string };
   accounts: WAccount[]; txns: WTxn[]; complaints: WComplaint[]; victims: WVictim[]; requests: WRequest[];
   phones: WPhone[]; spoofedOwners: { msisdn: string; account: string; holder: Holder }[];
   protectedNumbers: { msisdn: string; owner: string }[]; rigs: WRig[]; soloSims: WSolo[]; calls: WCall[];
@@ -44,6 +49,12 @@ export function presentedOwner(number: string) {
 }
 
 export const W = raw as unknown as WorldFile;
+
+// The mule-score model and the warning signs, worked out from the rows above (never read from the file).
+{
+  const live = scoreWorld(W);
+  for (const a of W.accounts) { a.signals = live.signals.get(a.id) ?? []; a.score = live.scores.get(a.id) ?? null; }
+}
 
 /**
  * Phone physics, applied once at load (the generated data had SIM boxes showing other people's numbers).

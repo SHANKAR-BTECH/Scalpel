@@ -14,7 +14,7 @@ import { LearningPanel } from "@/components/LearningPanel";
 import { learningView, catchesOf } from "@/lib/server/coworker";
 import { alertById, ACTION_LABEL } from "@/lib/server/telco";
 import { GROUP_LABEL, ROLE_LABEL, type Decision } from "@/lib/server/desk";
-import { returnById, outcomeLabel, RETURN_EXPECTED } from "@/lib/server/returns";
+import { returnById, outcomeLabel, returnRecordOutcome } from "@/lib/server/returns";
 
 const GROUP: Record<string, string> = { small_shop: "Small shops", salaried: "Salaried", gig_worker: "Gig workers", student: "Students", pensioner: "Pensioners", homemaker: "Homemakers", other: "Others" };
 
@@ -322,7 +322,8 @@ export default async function Assure() {
             <p className="label">Past decisions coming back, links and signed reports</p>
             <ul className="mt-1.5 space-y-1.5 text-[13px]">
               {[...d.returnByItem.values()].reverse().map((x) => {
-                const right = RETURN_EXPECTED[x.rid] === x.outcome;
+                const item = returnById(x.rid);
+                const right = item ? returnRecordOutcome(item) === x.outcome : false;
                 return (
                   <li key={x.rid} data-testid="returns-ledger-row" data-right={right ? "yes" : "no"}>
                     <span className={`chip ${right && !x.flags.length ? "chip-good" : "chip-warn"} mr-1.5`}>{outcomeLabel(x.rid, x.outcome)}</span>

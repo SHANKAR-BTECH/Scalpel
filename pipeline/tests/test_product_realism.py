@@ -7,13 +7,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 W = json.loads((ROOT / "apps/web/data/world.json").read_text())
 T = json.loads((ROOT / "apps/web/data/telco.json").read_text())
+M = json.loads((ROOT / "apps/web/data/mule-model.json").read_text())
 DAY = 86_400_000
 
 
 def test_trail_unchanged_by_realism_fixes():
     # Accounts, names, opening balances, every transaction's time/sender/amount and every complaint: as before step 2.
-    fp = json.dumps([[a["id"], a["holder"]["name"], a["opening"]] for a in W["accounts"]]
-                    + [[t["id"], t["at"], t["from"], t["amount"]] for t in W["txns"]]
+    # The 30 days of history before the first victim payment (added for the live model) fold back into the opening
+    # balance, which gives exactly the old statements: the money trail is unchanged.
+    tx = {t["id"]: t for t in W["txns"]}
+    cut = min(tx[c["txnId"]]["at"] for c in W["complaints"])
+    opening = {a["id"]: a["opening"] for a in W["accounts"]}
+    for t in W["txns"]:
+        if t["at"] < cut:
+            opening[t["from"]] = opening.get(t["from"], 0) - t["amount"]
+            opening[t["to"]] = opening.get(t["to"], 0) + t["amount"]
+    fp = json.dumps([[a["id"], a["holder"]["name"], opening[a["id"]]] for a in W["accounts"]]
+                    + [[t["id"], t["at"], t["from"], t["amount"]] for t in W["txns"] if t["at"] >= cut]
                     + [[c["id"], c["txnId"]] for c in W["complaints"]])
     assert hashlib.sha256(fp.encode()).hexdigest()[:16] == "ee6bc74a53d4c6b4"
 
@@ -40,8 +50,13 @@ def test_no_call_before_its_sim_existed_and_nothing_dated_after_now():
 
 
 def test_a_grey_zone_where_people_must_look():
-    grey = [a for a in W["accounts"] if a["score"] and 0.4 <= a["score"]["muleScore"] <= 0.7]
+    grey = [a for a, x in M["check"].items() if 0.4 <= x["muleScore"] <= 0.7]
     assert 10 <= len(grey) <= 15
+
+
+def test_statements_cover_the_window_the_model_reads():
+    start = W["now"] - M["windowDays"] * DAY
+    assert W["statementFrom"] == start and min(t["at"] for t in W["txns"]) >= start
 
 
 def test_one_inspector_and_pensions():

@@ -1,0 +1,3540 @@
+{
+ "calibration": {
+  "a": 1.615123293628,
+  "b": -1.005611640525
+ },
+ "check": {
+  "P00034": {
+   "muleScore": 0.999991,
+   "reasons": [
+    "4 warning signs at once",
+    "All the money came from one sender",
+    "Account opened only 24 days ago"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "CALL_FORWARDING_ACTIVE",
+    "FRI_VERY_HIGH"
+   ],
+   "why": [
+    {
+     "clue": "4 warning signs at once",
+     "push": 5.468
+    },
+    {
+     "clue": "All the money came from one sender",
+     "push": 3.978
+    },
+    {
+     "clue": "Call forwarding is switched on",
+     "push": -1.141
+    },
+    {
+     "clue": "Account opened only 24 days ago",
+     "push": 1.06
+    },
+    {
+     "clue": "Money left within 19 minutes of arriving",
+     "push": 0.942
+    }
+   ]
+  },
+  "P00041": {
+   "muleScore": 1.0,
+   "reasons": [
+    "4 warning signs at once",
+    "71% of money in came from reported fraud",
+    "Money came from 7 different senders"
+   ],
+   "signals": [
+    "DWELL_LT_15M",
+    "GE3_CASE_LINKED_SENDERS",
+    "KYC_CHANGED_LT_30D",
+    "CALL_FORWARDING_ACTIVE"
+   ],
+   "why": [
+    {
+     "clue": "4 warning signs at once",
+     "push": 5.468
+    },
+    {
+     "clue": "71% of money in came from reported fraud",
+     "push": 4.018
+    },
+    {
+     "clue": "Money came from 7 different senders",
+     "push": 3.221
+    },
+    {
+     "clue": "5 people who reported fraud paid into this account",
+     "push": 2.977
+    },
+    {
+     "clue": "Call forwarding is switched on",
+     "push": -1.141
+    }
+   ]
+  },
+  "P00044": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Business current account with regular trade",
+    "Money came from 46 different senders",
+    "No warning signs"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "Money came from 46 different senders",
+     "push": -1.704
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money left within 448 minutes of arriving",
+     "push": 0.281
+    },
+    {
+     "clue": "Account has a long history (2523 days)",
+     "push": -0.276
+    }
+   ]
+  },
+  "P00051": {
+   "muleScore": 1.0,
+   "reasons": [
+    "4 warning signs at once",
+    "68% of money in came from reported fraud",
+    "Money came from 7 different senders"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "GE3_CASE_LINKED_SENDERS",
+    "KYC_CHANGED_LT_30D"
+   ],
+   "why": [
+    {
+     "clue": "4 warning signs at once",
+     "push": 5.468
+    },
+    {
+     "clue": "68% of money in came from reported fraud",
+     "push": 3.849
+    },
+    {
+     "clue": "Money came from 7 different senders",
+     "push": 3.221
+    },
+    {
+     "clue": "5 people who reported fraud paid into this account",
+     "push": 2.977
+    },
+    {
+     "clue": "Account opened only 15 days ago",
+     "push": 1.065
+    }
+   ]
+  },
+  "P00053": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 56 different senders",
+    "Business current account with regular trade",
+    "Account has a long history (3503 days)"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 56 different senders",
+     "push": -2.966
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "Busy account (11.8 payments a day)",
+     "push": 2.251
+    },
+    {
+     "clue": "Money left within 36 minutes of arriving",
+     "push": 0.916
+    },
+    {
+     "clue": "Account has a long history (3503 days)",
+     "push": -0.8
+    }
+   ]
+  },
+  "P00062": {
+   "muleScore": 0.0,
+   "reasons": [
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)",
+    "Account has a long history (3037 days)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account has a long history (3037 days)",
+     "push": -0.551
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00106": {
+   "muleScore": 0.999416,
+   "reasons": [
+    "Money came from 2 different senders",
+    "3 warning signs at once",
+    "Account opened only 11 days ago"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "SIM_SWAP_LT_72H"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Account opened only 11 days ago",
+     "push": 1.067
+    },
+    {
+     "clue": "Money left within 40 minutes of arriving",
+     "push": 0.91
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00139": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 57 different senders",
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 57 different senders",
+     "push": -3.092
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account has a long history (3909 days)",
+     "push": -1.017
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00157": {
+   "muleScore": 0.662891,
+   "reasons": [
+    "45% of money in came from reported fraud",
+    "Money came from 22 different senders",
+    "2 people who reported fraud paid into this account"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D"
+   ],
+   "why": [
+    {
+     "clue": "45% of money in came from reported fraud",
+     "push": 2.475
+    },
+    {
+     "clue": "Money came from 22 different senders",
+     "push": 1.327
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "2 people who reported fraud paid into this account",
+     "push": 1.109
+    },
+    {
+     "clue": "Account opened only 28 days ago",
+     "push": 1.058
+    }
+   ]
+  },
+  "P00173": {
+   "muleScore": 1.0,
+   "reasons": [
+    "5 warning signs at once",
+    "All the money came from one sender",
+    "91% of money out left as cash, crypto or gold"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "SIM_SWAP_LT_72H",
+    "CALL_FORWARDING_ACTIVE",
+    "FRI_VERY_HIGH"
+   ],
+   "why": [
+    {
+     "clue": "5 warning signs at once",
+     "push": 7.225
+    },
+    {
+     "clue": "All the money came from one sender",
+     "push": 3.978
+    },
+    {
+     "clue": "91% of money out left as cash, crypto or gold",
+     "push": 2.827
+    },
+    {
+     "clue": "Call forwarding is switched on",
+     "push": -1.141
+    },
+    {
+     "clue": "Account opened only 3 days ago",
+     "push": 1.072
+    }
+   ]
+  },
+  "P00182": {
+   "muleScore": 0.0,
+   "reasons": [
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)",
+    "Account has a long history (4204 days)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 5 different senders",
+     "push": 3.473
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account has a long history (4204 days)",
+     "push": -1.175
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00196": {
+   "muleScore": 5.2e-05,
+   "reasons": [
+    "Money came from 60 different senders",
+    "Account has a long history (2571 days)",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 60 different senders",
+     "push": -3.471
+    },
+    {
+     "clue": "Busy account (12.0 payments a day)",
+     "push": 2.312
+    },
+    {
+     "clue": "Money left within 29 minutes of arriving",
+     "push": 0.927
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Account has a long history (2571 days)",
+     "push": -0.302
+    }
+   ]
+  },
+  "P00220": {
+   "muleScore": 2.5e-05,
+   "reasons": [
+    "Money came from 53 different senders",
+    "Most money in is not from reported fraud",
+    "Few or no fraud reporters paid into this account"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 53 different senders",
+     "push": -2.587
+    },
+    {
+     "clue": "Money left within 84 minutes of arriving",
+     "push": 0.842
+    },
+    {
+     "clue": "Account opened only 1024 days ago",
+     "push": 0.526
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Busy account (3.5 payments a day)",
+     "push": 0.351
+    }
+   ]
+  },
+  "P00223": {
+   "muleScore": 0.615831,
+   "reasons": [
+    "3 warning signs at once",
+    "Account opened only 26 days ago",
+    "Contact details changed 22 days ago"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "KYC_CHANGED_LT_30D"
+   ],
+   "why": [
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Account opened only 26 days ago",
+     "push": 1.059
+    },
+    {
+     "clue": "Contact details changed 22 days ago",
+     "push": 0.887
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Busy account (3.3 payments a day)",
+     "push": 0.305
+    }
+   ]
+  },
+  "P00233": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 50 different senders",
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 50 different senders",
+     "push": -2.209
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account has a long history (3284 days)",
+     "push": -0.683
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00253": {
+   "muleScore": 0.001937,
+   "reasons": [
+    "Most money in is not from reported fraud",
+    "Few or no fraud reporters paid into this account",
+    "Little money leaves as cash, crypto or gold"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 26 different senders",
+     "push": 0.822
+    },
+    {
+     "clue": "Money left within 136 minutes of arriving",
+     "push": 0.761
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "1 warning signs at once",
+     "push": 0.195
+    },
+    {
+     "clue": "Most money in is not from reported fraud",
+     "push": -0.17
+    }
+   ]
+  },
+  "P00259": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 64 different senders",
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 64 different senders",
+     "push": -3.976
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account has a long history (3060 days)",
+     "push": -0.563
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00267": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 59 different senders",
+    "Business current account with regular trade",
+    "No warning signs"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 59 different senders",
+     "push": -3.345
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money left within 386 minutes of arriving",
+     "push": 0.376
+    },
+    {
+     "clue": "Busy account (2.9 payments a day)",
+     "push": 0.221
+    }
+   ]
+  },
+  "P00268": {
+   "muleScore": 1.0,
+   "reasons": [
+    "All the money came from one sender",
+    "94% of money out left as cash, crypto or gold",
+    "2 warning signs at once"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "KYC_CHANGED_LT_30D"
+   ],
+   "why": [
+    {
+     "clue": "All the money came from one sender",
+     "push": 3.978
+    },
+    {
+     "clue": "94% of money out left as cash, crypto or gold",
+     "push": 2.929
+    },
+    {
+     "clue": "2 warning signs at once",
+     "push": 1.953
+    },
+    {
+     "clue": "Account opened only 16 days ago",
+     "push": 1.065
+    },
+    {
+     "clue": "Money left within 37 minutes of arriving",
+     "push": 0.914
+    }
+   ]
+  },
+  "P00285": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 67 different senders",
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 67 different senders",
+     "push": -4.355
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Account has a long history (2352 days)",
+     "push": -0.184
+    }
+   ]
+  },
+  "P00336": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 61 different senders",
+    "Money usually stays a long time (1440 minutes or more)",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 61 different senders",
+     "push": -3.597
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account opened only 609 days ago",
+     "push": 0.748
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "1 warning signs at once",
+     "push": 0.195
+    }
+   ]
+  },
+  "P00344": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 47 different senders",
+    "Account has a long history (3341 days)",
+    "Salary account with regular income"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 47 different senders",
+     "push": -1.83
+    },
+    {
+     "clue": "Money left within 95 minutes of arriving",
+     "push": 0.825
+    },
+    {
+     "clue": "Account has a long history (3341 days)",
+     "push": -0.713
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -0.445
+    }
+   ]
+  },
+  "P00346": {
+   "muleScore": 1.0,
+   "reasons": [
+    "4 warning signs at once",
+    "73% of money in came from reported fraud",
+    "Money came from 7 different senders"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "GE3_CASE_LINKED_SENDERS",
+    "SIM_SWAP_LT_72H"
+   ],
+   "why": [
+    {
+     "clue": "4 warning signs at once",
+     "push": 5.468
+    },
+    {
+     "clue": "73% of money in came from reported fraud",
+     "push": 4.179
+    },
+    {
+     "clue": "Money came from 7 different senders",
+     "push": 3.221
+    },
+    {
+     "clue": "5 people who reported fraud paid into this account",
+     "push": 2.977
+    },
+    {
+     "clue": "Account opened only 9 days ago",
+     "push": 1.068
+    }
+   ]
+  },
+  "P00354": {
+   "muleScore": 1.0,
+   "reasons": [
+    "All the money came from one sender",
+    "3 warning signs at once",
+    "88% of money out left as cash, crypto or gold"
+   ],
+   "signals": [
+    "DWELL_LT_15M",
+    "KYC_CHANGED_LT_30D",
+    "SIM_SWAP_LT_72H"
+   ],
+   "why": [
+    {
+     "clue": "All the money came from one sender",
+     "push": 3.978
+    },
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "88% of money out left as cash, crypto or gold",
+     "push": 2.721
+    },
+    {
+     "clue": "Money left within 24 minutes of arriving",
+     "push": 0.934
+    },
+    {
+     "clue": "Contact details changed 16 days ago",
+     "push": 0.903
+    }
+   ]
+  },
+  "P00370": {
+   "muleScore": 1e-06,
+   "reasons": [
+    "Money came from 54 different senders",
+    "Most money in is not from reported fraud",
+    "Few or no fraud reporters paid into this account"
+   ],
+   "signals": [
+    "FRI_VERY_HIGH"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 54 different senders",
+     "push": -2.714
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "1 warning signs at once",
+     "push": 0.195
+    },
+    {
+     "clue": "Account opened only 1658 days ago",
+     "push": 0.187
+    },
+    {
+     "clue": "Busy account (2.7 payments a day)",
+     "push": 0.176
+    }
+   ]
+  },
+  "P00374": {
+   "muleScore": 0.999993,
+   "reasons": [
+    "4 warning signs at once",
+    "Money came from 2 different senders",
+    "Account opened only 15 days ago"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "KYC_CHANGED_LT_30D",
+    "SIM_SWAP_LT_72H"
+   ],
+   "why": [
+    {
+     "clue": "4 warning signs at once",
+     "push": 5.468
+    },
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "Account opened only 15 days ago",
+     "push": 1.065
+    },
+    {
+     "clue": "Contact details changed 4 days ago",
+     "push": 0.937
+    },
+    {
+     "clue": "Money left within 36 minutes of arriving",
+     "push": 0.916
+    }
+   ]
+  },
+  "P00378": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 109 different senders",
+    "Most money in is not from reported fraud",
+    "Few or no fraud reporters paid into this account"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 109 different senders",
+     "push": -9.658
+    },
+    {
+     "clue": "Busy account (6.8 payments a day)",
+     "push": 1.122
+    },
+    {
+     "clue": "Money left within 82 minutes of arriving",
+     "push": 0.845
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Contact details changed 179 days ago",
+     "push": 0.453
+    }
+   ]
+  },
+  "P00383": {
+   "muleScore": 0.0,
+   "reasons": [
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)",
+    "Account has a long history (3400 days)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account has a long history (3400 days)",
+     "push": -0.745
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00393": {
+   "muleScore": 4e-06,
+   "reasons": [
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)",
+    "Quiet, steady account (0.4 payments a day)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 3 different senders",
+     "push": 3.726
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account opened only 879 days ago",
+     "push": 0.603
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00397": {
+   "muleScore": 0.43396,
+   "reasons": [
+    "Money came from 68 different senders",
+    "No call forwarding",
+    "No recent SIM swap"
+   ],
+   "signals": [
+    "DWELL_LT_15M",
+    "KYC_CHANGED_LT_30D",
+    "SIM_SWAP_LT_72H",
+    "CALL_FORWARDING_ACTIVE"
+   ],
+   "why": [
+    {
+     "clue": "4 warning signs at once",
+     "push": 5.468
+    },
+    {
+     "clue": "Money came from 68 different senders",
+     "push": -4.481
+    },
+    {
+     "clue": "Busy account (12.6 payments a day)",
+     "push": 2.442
+    },
+    {
+     "clue": "Call forwarding is switched on",
+     "push": -1.141
+    },
+    {
+     "clue": "Money left within 32 minutes of arriving",
+     "push": 0.922
+    }
+   ]
+  },
+  "P00408": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 51 different senders",
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 51 different senders",
+     "push": -2.335
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account opened only 539 days ago",
+     "push": 0.785
+    },
+    {
+     "clue": "Contact details changed 130 days ago",
+     "push": 0.588
+    }
+   ]
+  },
+  "P00411": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Business current account with regular trade",
+    "Money came from 52 different senders",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "Money came from 52 different senders",
+     "push": -2.461
+    },
+    {
+     "clue": "Money left within 381 minutes of arriving",
+     "push": 0.384
+    },
+    {
+     "clue": "Account opened only 1460 days ago",
+     "push": 0.292
+    },
+    {
+     "clue": "1 warning signs at once",
+     "push": 0.195
+    }
+   ]
+  },
+  "P00436": {
+   "muleScore": 0.581986,
+   "reasons": [
+    "4 people who reported fraud paid into this account",
+    "37% of money in came from reported fraud",
+    "Account opened only 76 days ago"
+   ],
+   "signals": [
+    "GE3_CASE_LINKED_SENDERS"
+   ],
+   "why": [
+    {
+     "clue": "4 people who reported fraud paid into this account",
+     "push": 2.355
+    },
+    {
+     "clue": "37% of money in came from reported fraud",
+     "push": 2.016
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account opened only 76 days ago",
+     "push": 1.033
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00444": {
+   "muleScore": 9e-06,
+   "reasons": [
+    "Money came from 60 different senders",
+    "Most money in is not from reported fraud",
+    "Few or no fraud reporters paid into this account"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 60 different senders",
+     "push": -3.471
+    },
+    {
+     "clue": "Account opened only 338 days ago",
+     "push": 0.892
+    },
+    {
+     "clue": "Money left within 94 minutes of arriving",
+     "push": 0.826
+    },
+    {
+     "clue": "Busy account (4.1 payments a day)",
+     "push": 0.496
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00462": {
+   "muleScore": 0.999994,
+   "reasons": [
+    "Money came from 2 different senders",
+    "3 warning signs at once",
+    "Number is on the MNRL list of revoked numbers"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "MNRL_LISTED"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Number is on the MNRL list of revoked numbers",
+     "push": 1.584
+    },
+    {
+     "clue": "Account opened only 4 days ago",
+     "push": 1.071
+    },
+    {
+     "clue": "Money left within 18 minutes of arriving",
+     "push": 0.943
+    }
+   ]
+  },
+  "P00466": {
+   "muleScore": 0.999995,
+   "reasons": [
+    "Money came from 2 different senders",
+    "3 warning signs at once",
+    "Number is on the MNRL list of revoked numbers"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "MNRL_LISTED"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Number is on the MNRL list of revoked numbers",
+     "push": 1.584
+    },
+    {
+     "clue": "Account opened only 19 days ago",
+     "push": 1.063
+    },
+    {
+     "clue": "Money left within 27 minutes of arriving",
+     "push": 0.93
+    }
+   ]
+  },
+  "P00487": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 66 different senders",
+    "Account has a long history (4189 days)",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 66 different senders",
+     "push": -4.229
+    },
+    {
+     "clue": "Account has a long history (4189 days)",
+     "push": -1.167
+    },
+    {
+     "clue": "Money left within 102 minutes of arriving",
+     "push": 0.814
+    },
+    {
+     "clue": "Busy account (4.4 payments a day)",
+     "push": 0.565
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00497": {
+   "muleScore": 1.0,
+   "reasons": [
+    "3 warning signs at once",
+    "6 people who reported fraud paid into this account",
+    "62% of money in came from reported fraud"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "GE3_CASE_LINKED_SENDERS"
+   ],
+   "why": [
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "6 people who reported fraud paid into this account",
+     "push": 3.6
+    },
+    {
+     "clue": "62% of money in came from reported fraud",
+     "push": 3.497
+    },
+    {
+     "clue": "Money came from 8 different senders",
+     "push": 3.094
+    },
+    {
+     "clue": "Account opened only 16 days ago",
+     "push": 1.065
+    }
+   ]
+  },
+  "P00541": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 59 different senders",
+    "Business current account with regular trade",
+    "No warning signs"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 59 different senders",
+     "push": -3.345
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Account opened only 985 days ago",
+     "push": 0.546
+    },
+    {
+     "clue": "Money left within 345 minutes of arriving",
+     "push": 0.44
+    }
+   ]
+  },
+  "P00548": {
+   "muleScore": 0.991857,
+   "reasons": [
+    "Money came from 2 different senders",
+    "2 warning signs at once",
+    "Account opened only 18 days ago"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "2 warning signs at once",
+     "push": 1.953
+    },
+    {
+     "clue": "Account opened only 18 days ago",
+     "push": 1.064
+    },
+    {
+     "clue": "Money left within 43 minutes of arriving",
+     "push": 0.905
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00550": {
+   "muleScore": 0.000117,
+   "reasons": [
+    "Salary account with regular income",
+    "Quiet, steady account (0.3 payments a day)",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 3 different senders",
+     "push": 3.726
+    },
+    {
+     "clue": "Money left within 48 minutes of arriving",
+     "push": 0.897
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -0.445
+    },
+    {
+     "clue": "Quiet, steady account (0.3 payments a day)",
+     "push": -0.366
+    }
+   ]
+  },
+  "P00569": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 66 different senders",
+    "Account has a long history (3247 days)",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 66 different senders",
+     "push": -4.229
+    },
+    {
+     "clue": "Account has a long history (3247 days)",
+     "push": -0.663
+    },
+    {
+     "clue": "Money left within 267 minutes of arriving",
+     "push": 0.56
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Busy account (3.2 payments a day)",
+     "push": 0.282
+    }
+   ]
+  },
+  "P00576": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Business current account with regular trade",
+    "Money came from 52 different senders",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "Money came from 52 different senders",
+     "push": -2.461
+    },
+    {
+     "clue": "Account opened only 699 days ago",
+     "push": 0.699
+    },
+    {
+     "clue": "Money left within 340 minutes of arriving",
+     "push": 0.447
+    },
+    {
+     "clue": "1 warning signs at once",
+     "push": 0.195
+    }
+   ]
+  },
+  "P00589": {
+   "muleScore": 0.481435,
+   "reasons": [
+    "Money came from 54 different senders",
+    "No call forwarding",
+    "No recent SIM swap"
+   ],
+   "signals": [
+    "DWELL_LT_15M",
+    "KYC_CHANGED_LT_30D",
+    "SIM_SWAP_LT_72H",
+    "CALL_FORWARDING_ACTIVE"
+   ],
+   "why": [
+    {
+     "clue": "4 warning signs at once",
+     "push": 5.468
+    },
+    {
+     "clue": "Money came from 54 different senders",
+     "push": -2.714
+    },
+    {
+     "clue": "Call forwarding is switched on",
+     "push": -1.141
+    },
+    {
+     "clue": "Account opened only 157 days ago",
+     "push": 0.989
+    },
+    {
+     "clue": "Contact details changed 16 days ago",
+     "push": 0.903
+    }
+   ]
+  },
+  "P00637": {
+   "muleScore": 0.638776,
+   "reasons": [
+    "92% of money out left as cash, crypto or gold",
+    "2 warning signs at once",
+    "Account opened only 28 days ago"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "92% of money out left as cash, crypto or gold",
+     "push": 2.853
+    },
+    {
+     "clue": "2 warning signs at once",
+     "push": 1.953
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account opened only 28 days ago",
+     "push": 1.058
+    },
+    {
+     "clue": "Money came from 26 different senders",
+     "push": 0.822
+    }
+   ]
+  },
+  "P00638": {
+   "muleScore": 0.624809,
+   "reasons": [
+    "4 warning signs at once",
+    "2 people who reported fraud paid into this account",
+    "Account opened only 577 days ago"
+   ],
+   "signals": [
+    "DWELL_LT_15M",
+    "SIM_SWAP_LT_72H",
+    "CALL_FORWARDING_ACTIVE",
+    "FRI_VERY_HIGH"
+   ],
+   "why": [
+    {
+     "clue": "4 warning signs at once",
+     "push": 5.468
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Call forwarding is switched on",
+     "push": -1.141
+    },
+    {
+     "clue": "2 people who reported fraud paid into this account",
+     "push": 1.109
+    },
+    {
+     "clue": "Account opened only 577 days ago",
+     "push": 0.765
+    }
+   ]
+  },
+  "P00669": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 53 different senders",
+    "Money usually stays a long time (1440 minutes or more)",
+    "Account has a long history (3673 days)"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 53 different senders",
+     "push": -2.587
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account has a long history (3673 days)",
+     "push": -0.891
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "1 warning signs at once",
+     "push": 0.195
+    }
+   ]
+  },
+  "P00672": {
+   "muleScore": 9.8e-05,
+   "reasons": [
+    "Money came from 55 different senders",
+    "Account has a long history (3119 days)",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 55 different senders",
+     "push": -2.84
+    },
+    {
+     "clue": "Busy account (11.6 payments a day)",
+     "push": 2.221
+    },
+    {
+     "clue": "Money left within 37 minutes of arriving",
+     "push": 0.914
+    },
+    {
+     "clue": "Account has a long history (3119 days)",
+     "push": -0.595
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00722": {
+   "muleScore": 0.000126,
+   "reasons": [
+    "Money came from 54 different senders",
+    "Account has a long history (2982 days)",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 54 different senders",
+     "push": -2.714
+    },
+    {
+     "clue": "Busy account (11.2 payments a day)",
+     "push": 2.129
+    },
+    {
+     "clue": "Money left within 39 minutes of arriving",
+     "push": 0.911
+    },
+    {
+     "clue": "Account has a long history (2982 days)",
+     "push": -0.521
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00734": {
+   "muleScore": 0.999926,
+   "reasons": [
+    "Money came from 2 different senders",
+    "3 warning signs at once",
+    "Calls routed through a SIM box"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "SIMBOX_ROUTE"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Calls routed through a SIM box",
+     "push": 1.401
+    },
+    {
+     "clue": "Account opened only 22 days ago",
+     "push": 1.061
+    },
+    {
+     "clue": "Money left within 26 minutes of arriving",
+     "push": 0.931
+    }
+   ]
+  },
+  "P00739": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 60 different senders",
+    "Business current account with regular trade",
+    "Account has a long history (2840 days)"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 60 different senders",
+     "push": -3.471
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "Account has a long history (2840 days)",
+     "push": -0.445
+    },
+    {
+     "clue": "Money left within 461 minutes of arriving",
+     "push": 0.261
+    },
+    {
+     "clue": "Busy account (2.8 payments a day)",
+     "push": 0.198
+    }
+   ]
+  },
+  "P00792": {
+   "muleScore": 0.999815,
+   "reasons": [
+    "Money came from 2 different senders",
+    "3 warning signs at once",
+    "Account opened only 21 days ago"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "KYC_CHANGED_LT_30D"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Account opened only 21 days ago",
+     "push": 1.062
+    },
+    {
+     "clue": "Money left within 22 minutes of arriving",
+     "push": 0.937
+    },
+    {
+     "clue": "Contact details changed 14 days ago",
+     "push": 0.909
+    }
+   ]
+  },
+  "P00799": {
+   "muleScore": 0.99986,
+   "reasons": [
+    "Money came from 2 different senders",
+    "3 warning signs at once",
+    "Account opened only 24 days ago"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "KYC_CHANGED_LT_30D"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Account opened only 24 days ago",
+     "push": 1.06
+    },
+    {
+     "clue": "Money left within 28 minutes of arriving",
+     "push": 0.928
+    },
+    {
+     "clue": "Contact details changed 15 days ago",
+     "push": 0.906
+    }
+   ]
+  },
+  "P00818": {
+   "muleScore": 0.592746,
+   "reasons": [
+    "Money came from 3 different senders",
+    "3 warning signs at once",
+    "Contact details changed 14 days ago"
+   ],
+   "signals": [
+    "KYC_CHANGED_LT_30D",
+    "SIM_SWAP_LT_72H",
+    "CALL_FORWARDING_ACTIVE"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 3 different senders",
+     "push": 3.726
+    },
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Call forwarding is switched on",
+     "push": -1.141
+    },
+    {
+     "clue": "Account has a long history (3978 days)",
+     "push": -1.054
+    },
+    {
+     "clue": "Contact details changed 14 days ago",
+     "push": 0.909
+    }
+   ]
+  },
+  "P00837": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 57 different senders",
+    "Business current account with regular trade",
+    "Account has a long history (3846 days)"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 57 different senders",
+     "push": -3.092
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "Account has a long history (3846 days)",
+     "push": -0.983
+    },
+    {
+     "clue": "Money left within 389 minutes of arriving",
+     "push": 0.372
+    },
+    {
+     "clue": "Busy account (2.9 payments a day)",
+     "push": 0.214
+    }
+   ]
+  },
+  "P00845": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 57 different senders",
+    "No warning signs",
+    "Account has a long history (3711 days)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 57 different senders",
+     "push": -3.092
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Account has a long history (3711 days)",
+     "push": -0.911
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Money left within 424 minutes of arriving",
+     "push": 0.318
+    }
+   ]
+  },
+  "P00861": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Business current account with regular trade",
+    "No warning signs",
+    "Account has a long history (4531 days)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 5 different senders",
+     "push": 3.473
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Account has a long history (4531 days)",
+     "push": -1.35
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    }
+   ]
+  },
+  "P00883": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 60 different senders",
+    "Business current account with regular trade",
+    "No warning signs"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 60 different senders",
+     "push": -3.471
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Account has a long history (3971 days)",
+     "push": -1.05
+    },
+    {
+     "clue": "Money left within 460 minutes of arriving",
+     "push": 0.263
+    }
+   ]
+  },
+  "P00895": {
+   "muleScore": 0.0,
+   "reasons": [
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)",
+    "Account has a long history (4199 days)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account has a long history (4199 days)",
+     "push": -1.172
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P00897": {
+   "muleScore": 1.0,
+   "reasons": [
+    "7 people who reported fraud paid into this account",
+    "Money came from 8 different senders",
+    "50% of money in came from reported fraud"
+   ],
+   "signals": [
+    "GE3_CASE_LINKED_SENDERS",
+    "SIMBOX_ROUTE"
+   ],
+   "why": [
+    {
+     "clue": "7 people who reported fraud paid into this account",
+     "push": 4.223
+    },
+    {
+     "clue": "Money came from 8 different senders",
+     "push": 3.094
+    },
+    {
+     "clue": "50% of money in came from reported fraud",
+     "push": 2.803
+    },
+    {
+     "clue": "2 warning signs at once",
+     "push": 1.953
+    },
+    {
+     "clue": "Calls routed through a SIM box",
+     "push": 1.401
+    }
+   ]
+  },
+  "P00898": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 72 different senders",
+    "Business current account with regular trade",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [
+    "DWELL_LT_15M",
+    "MNRL_LISTED"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 72 different senders",
+     "push": -4.986
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "2 warning signs at once",
+     "push": 1.953
+    },
+    {
+     "clue": "Number is on the MNRL list of revoked numbers",
+     "push": 1.584
+    },
+    {
+     "clue": "Money left within 346 minutes of arriving",
+     "push": 0.439
+    }
+   ]
+  },
+  "P00906": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 55 different senders",
+    "Business current account with regular trade",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 55 different senders",
+     "push": -2.84
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "Account opened only 701 days ago",
+     "push": 0.698
+    },
+    {
+     "clue": "Money left within 440 minutes of arriving",
+     "push": 0.293
+    },
+    {
+     "clue": "1 warning signs at once",
+     "push": 0.195
+    }
+   ]
+  },
+  "P00930": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Business current account with regular trade",
+    "Money came from 49 different senders",
+    "No warning signs"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "Money came from 49 different senders",
+     "push": -2.082
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Account opened only 872 days ago",
+     "push": 0.607
+    },
+    {
+     "clue": "Most money in is not from reported fraud",
+     "push": -0.17
+    }
+   ]
+  },
+  "P00937": {
+   "muleScore": 0.999984,
+   "reasons": [
+    "3 warning signs at once",
+    "Money came from 4 different senders",
+    "Account opened only 6 days ago"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "CALL_FORWARDING_ACTIVE"
+   ],
+   "why": [
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Money came from 4 different senders",
+     "push": 3.599
+    },
+    {
+     "clue": "Call forwarding is switched on",
+     "push": -1.141
+    },
+    {
+     "clue": "Account opened only 6 days ago",
+     "push": 1.07
+    },
+    {
+     "clue": "Money left within 31 minutes of arriving",
+     "push": 0.924
+    }
+   ]
+  },
+  "P00941": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 62 different senders",
+    "Business current account with regular trade",
+    "No warning signs"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 62 different senders",
+     "push": -3.724
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Account opened only 798 days ago",
+     "push": 0.646
+    },
+    {
+     "clue": "Money left within 357 minutes of arriving",
+     "push": 0.421
+    }
+   ]
+  },
+  "P00957": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Business current account with regular trade",
+    "Money came from 49 different senders",
+    "No warning signs"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "Money came from 49 different senders",
+     "push": -2.082
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Account has a long history (3537 days)",
+     "push": -0.818
+    },
+    {
+     "clue": "Money left within 444 minutes of arriving",
+     "push": 0.287
+    }
+   ]
+  },
+  "P00958": {
+   "muleScore": 1.2e-05,
+   "reasons": [
+    "Money came from 52 different senders",
+    "Most money in is not from reported fraud",
+    "Few or no fraud reporters paid into this account"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 52 different senders",
+     "push": -2.461
+    },
+    {
+     "clue": "Money left within 108 minutes of arriving",
+     "push": 0.806
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Busy account (3.3 payments a day)",
+     "push": 0.313
+    },
+    {
+     "clue": "1 warning signs at once",
+     "push": 0.195
+    }
+   ]
+  },
+  "P00963": {
+   "muleScore": 1.0,
+   "reasons": [
+    "14 people who reported fraud paid into this account",
+    "73% of money in came from reported fraud",
+    "3 warning signs at once"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "GE3_CASE_LINKED_SENDERS"
+   ],
+   "why": [
+    {
+     "clue": "14 people who reported fraud paid into this account",
+     "push": 8.583
+    },
+    {
+     "clue": "73% of money in came from reported fraud",
+     "push": 4.146
+    },
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Money came from 19 different senders",
+     "push": 1.705
+    },
+    {
+     "clue": "Account opened only 22 days ago",
+     "push": 1.061
+    }
+   ]
+  },
+  "P01002": {
+   "muleScore": 1.0,
+   "reasons": [
+    "All the money came from one sender",
+    "3 warning signs at once",
+    "96% of money out left as cash, crypto or gold"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "SIMBOX_ROUTE"
+   ],
+   "why": [
+    {
+     "clue": "All the money came from one sender",
+     "push": 3.978
+    },
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "96% of money out left as cash, crypto or gold",
+     "push": 2.993
+    },
+    {
+     "clue": "Calls routed through a SIM box",
+     "push": 1.401
+    },
+    {
+     "clue": "Account opened only 14 days ago",
+     "push": 1.066
+    }
+   ]
+  },
+  "P01012": {
+   "muleScore": 1.0,
+   "reasons": [
+    "7 people who reported fraud paid into this account",
+    "70% of money in came from reported fraud",
+    "3 warning signs at once"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "GE3_CASE_LINKED_SENDERS"
+   ],
+   "why": [
+    {
+     "clue": "7 people who reported fraud paid into this account",
+     "push": 4.223
+    },
+    {
+     "clue": "70% of money in came from reported fraud",
+     "push": 4.013
+    },
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Money came from 11 different senders",
+     "push": 2.715
+    },
+    {
+     "clue": "Account opened only 24 days ago",
+     "push": 1.06
+    }
+   ]
+  },
+  "P01027": {
+   "muleScore": 0.999457,
+   "reasons": [
+    "Money came from 3 different senders",
+    "3 warning signs at once",
+    "Account opened only 21 days ago"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "SIM_SWAP_LT_72H"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 3 different senders",
+     "push": 3.726
+    },
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Account opened only 21 days ago",
+     "push": 1.062
+    },
+    {
+     "clue": "Money left within 30 minutes of arriving",
+     "push": 0.925
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P01038": {
+   "muleScore": 0.0,
+   "reasons": [
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)",
+    "Salary account with regular income"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -0.445
+    }
+   ]
+  },
+  "P01052": {
+   "muleScore": 0.433106,
+   "reasons": [
+    "Money usually stays a long time (1440 minutes or more)",
+    "Most money in is not from reported fraud",
+    "Quiet, steady account (1.2 payments a day)"
+   ],
+   "signals": [
+    "DWELL_LT_15M",
+    "FRI_VERY_HIGH"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 16 different senders",
+     "push": 2.084
+    },
+    {
+     "clue": "2 warning signs at once",
+     "push": 1.953
+    },
+    {
+     "clue": "59% of money out left as cash, crypto or gold",
+     "push": 1.806
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account opened only 211 days ago",
+     "push": 0.96
+    }
+   ]
+  },
+  "P01060": {
+   "muleScore": 0.0,
+   "reasons": [
+    "No warning signs",
+    "Salary account with regular income",
+    "Quiet, steady account (0.5 payments a day)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -0.445
+    },
+    {
+     "clue": "Account opened only 1238 days ago",
+     "push": 0.411
+    }
+   ]
+  },
+  "P01076": {
+   "muleScore": 0.549043,
+   "reasons": [
+    "3 warning signs at once",
+    "Money came from 11 different senders",
+    "Calls routed through a SIM box"
+   ],
+   "signals": [
+    "KYC_CHANGED_LT_30D",
+    "SIM_SWAP_LT_72H",
+    "SIMBOX_ROUTE"
+   ],
+   "why": [
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Money came from 11 different senders",
+     "push": 2.715
+    },
+    {
+     "clue": "Calls routed through a SIM box",
+     "push": 1.401
+    },
+    {
+     "clue": "Contact details changed 8 days ago",
+     "push": 0.926
+    },
+    {
+     "clue": "Money usually stays a long time (1069 minutes or more)",
+     "push": -0.676
+    }
+   ]
+  },
+  "P01078": {
+   "muleScore": 1.0,
+   "reasons": [
+    "4 warning signs at once",
+    "68% of money in came from reported fraud",
+    "Money came from 6 different senders"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "GE3_CASE_LINKED_SENDERS",
+    "FRI_VERY_HIGH"
+   ],
+   "why": [
+    {
+     "clue": "4 warning signs at once",
+     "push": 5.468
+    },
+    {
+     "clue": "68% of money in came from reported fraud",
+     "push": 3.869
+    },
+    {
+     "clue": "Money came from 6 different senders",
+     "push": 3.347
+    },
+    {
+     "clue": "4 people who reported fraud paid into this account",
+     "push": 2.355
+    },
+    {
+     "clue": "Account opened only 20 days ago",
+     "push": 1.062
+    }
+   ]
+  },
+  "P01088": {
+   "muleScore": 1e-06,
+   "reasons": [
+    "No warning signs",
+    "Account has a long history (3934 days)",
+    "Salary account with regular income"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "All the money came from one sender",
+     "push": 3.978
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Account has a long history (3934 days)",
+     "push": -1.03
+    },
+    {
+     "clue": "Money left within 30 minutes of arriving",
+     "push": 0.925
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P01112": {
+   "muleScore": 0.011122,
+   "reasons": [
+    "No warning signs",
+    "Quiet, steady account (0.3 payments a day)",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 3 different senders",
+     "push": 3.726
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money left within 148 minutes of arriving",
+     "push": 0.743
+    },
+    {
+     "clue": "Account opened only 891 days ago",
+     "push": 0.597
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P01119": {
+   "muleScore": 0.999997,
+   "reasons": [
+    "Money came from 2 different senders",
+    "3 warning signs at once",
+    "Number is on the MNRL list of revoked numbers"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "MNRL_LISTED"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "3 warning signs at once",
+     "push": 3.71
+    },
+    {
+     "clue": "Number is on the MNRL list of revoked numbers",
+     "push": 1.584
+    },
+    {
+     "clue": "Account opened only 15 days ago",
+     "push": 1.065
+    },
+    {
+     "clue": "Money left within 30 minutes of arriving",
+     "push": 0.926
+    }
+   ]
+  },
+  "P01120": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 55 different senders",
+    "Business current account with regular trade",
+    "Account has a long history (3362 days)"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 55 different senders",
+     "push": -2.84
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "Account has a long history (3362 days)",
+     "push": -0.725
+    },
+    {
+     "clue": "Money left within 441 minutes of arriving",
+     "push": 0.292
+    },
+    {
+     "clue": "Busy account (3.0 payments a day)",
+     "push": 0.244
+    }
+   ]
+  },
+  "P01129": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 62 different senders",
+    "Business current account with regular trade",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 62 different senders",
+     "push": -3.724
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "Account opened only 505 days ago",
+     "push": 0.803
+    },
+    {
+     "clue": "Money left within 418 minutes of arriving",
+     "push": 0.327
+    },
+    {
+     "clue": "Busy account (3.2 payments a day)",
+     "push": 0.29
+    }
+   ]
+  },
+  "P01147": {
+   "muleScore": 0.0,
+   "reasons": [
+    "No warning signs",
+    "Account has a long history (4440 days)",
+    "Money usually stays a long time (1440 minutes or more)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Account has a long history (4440 days)",
+     "push": -1.301
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P01149": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 60 different senders",
+    "No warning signs",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 60 different senders",
+     "push": -3.471
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Account opened only 316 days ago",
+     "push": 0.904
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Money left within 453 minutes of arriving",
+     "push": 0.273
+    }
+   ]
+  },
+  "P01167": {
+   "muleScore": 0.998173,
+   "reasons": [
+    "Money came from 3 different senders",
+    "Account opened only 7 days ago",
+    "20% of money in came from reported fraud"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 3 different senders",
+     "push": 3.726
+    },
+    {
+     "clue": "Account opened only 7 days ago",
+     "push": 1.069
+    },
+    {
+     "clue": "20% of money in came from reported fraud",
+     "push": 0.996
+    },
+    {
+     "clue": "Money left within 36 minutes of arriving",
+     "push": 0.916
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P01168": {
+   "muleScore": 0.99997,
+   "reasons": [
+    "All the money came from one sender",
+    "92% of money out left as cash, crypto or gold",
+    "Money left within 24 minutes of arriving"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "All the money came from one sender",
+     "push": 3.978
+    },
+    {
+     "clue": "92% of money out left as cash, crypto or gold",
+     "push": 2.87
+    },
+    {
+     "clue": "Money left within 24 minutes of arriving",
+     "push": 0.934
+    },
+    {
+     "clue": "Account opened only 751 days ago",
+     "push": 0.672
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P01174": {
+   "muleScore": 1e-05,
+   "reasons": [
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)",
+    "Quiet, steady account (0.2 payments a day)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "All the money came from one sender",
+     "push": 3.978
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account opened only 494 days ago",
+     "push": 0.809
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P01207": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 61 different senders",
+    "Account has a long history (4125 days)",
+    "Salary account with regular income"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 61 different senders",
+     "push": -3.597
+    },
+    {
+     "clue": "Account has a long history (4125 days)",
+     "push": -1.133
+    },
+    {
+     "clue": "Money left within 95 minutes of arriving",
+     "push": 0.825
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Busy account (4.1 payments a day)",
+     "push": 0.488
+    }
+   ]
+  },
+  "P01210": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Business current account with regular trade",
+    "Money came from 46 different senders",
+    "No call forwarding"
+   ],
+   "signals": [
+    "CALL_FORWARDING_ACTIVE"
+   ],
+   "why": [
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "Money came from 46 different senders",
+     "push": -1.704
+    },
+    {
+     "clue": "Call forwarding is switched on",
+     "push": -1.141
+    },
+    {
+     "clue": "Money left within 403 minutes of arriving",
+     "push": 0.35
+    },
+    {
+     "clue": "1 warning signs at once",
+     "push": 0.195
+    }
+   ]
+  },
+  "P01222": {
+   "muleScore": 0.433231,
+   "reasons": [
+    "Quiet, steady account (0.7 payments a day)",
+    "Most money in is not from reported fraud",
+    "Few or no fraud reporters paid into this account"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 3 different senders",
+     "push": 3.726
+    },
+    {
+     "clue": "Money left within 29 minutes of arriving",
+     "push": 0.927
+    },
+    {
+     "clue": "Account opened only 988 days ago",
+     "push": 0.545
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Quiet, steady account (0.7 payments a day)",
+     "push": -0.282
+    }
+   ]
+  },
+  "P01225": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 60 different senders",
+    "No warning signs",
+    "Account has a long history (3764 days)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 60 different senders",
+     "push": -3.471
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Account has a long history (3764 days)",
+     "push": -0.939
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Busy account (3.0 payments a day)",
+     "push": 0.244
+    }
+   ]
+  },
+  "P01234": {
+   "muleScore": 0.0,
+   "reasons": [
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)",
+    "Account has a long history (3224 days)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 3 different senders",
+     "push": 3.726
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account has a long history (3224 days)",
+     "push": -0.651
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P01237": {
+   "muleScore": 1.0,
+   "reasons": [
+    "5 warning signs at once",
+    "All the money came from one sender",
+    "96% of money out left as cash, crypto or gold"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "KYC_CHANGED_LT_30D",
+    "SIM_SWAP_LT_72H",
+    "FRI_VERY_HIGH"
+   ],
+   "why": [
+    {
+     "clue": "5 warning signs at once",
+     "push": 7.225
+    },
+    {
+     "clue": "All the money came from one sender",
+     "push": 3.978
+    },
+    {
+     "clue": "96% of money out left as cash, crypto or gold",
+     "push": 2.985
+    },
+    {
+     "clue": "Account opened only 13 days ago",
+     "push": 1.066
+    },
+    {
+     "clue": "Contact details changed 8 days ago",
+     "push": 0.926
+    }
+   ]
+  },
+  "P01273": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 53 different senders",
+    "No warning signs",
+    "Account has a long history (3483 days)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 53 different senders",
+     "push": -2.587
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Account has a long history (3483 days)",
+     "push": -0.789
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Money left within 445 minutes of arriving",
+     "push": 0.286
+    }
+   ]
+  },
+  "P01284": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 72 different senders",
+    "Business current account with regular trade",
+    "No warning signs"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 72 different senders",
+     "push": -4.986
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Account has a long history (3811 days)",
+     "push": -0.965
+    },
+    {
+     "clue": "Busy account (3.5 payments a day)",
+     "push": 0.359
+    }
+   ]
+  },
+  "P01285": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 49 different senders",
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 49 different senders",
+     "push": -2.082
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Account opened only 1031 days ago",
+     "push": 0.522
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P01305": {
+   "muleScore": 1.0,
+   "reasons": [
+    "4 warning signs at once",
+    "94% of money in came from reported fraud",
+    "Money came from 6 different senders"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "GE3_CASE_LINKED_SENDERS",
+    "SIMBOX_ROUTE"
+   ],
+   "why": [
+    {
+     "clue": "4 warning signs at once",
+     "push": 5.468
+    },
+    {
+     "clue": "94% of money in came from reported fraud",
+     "push": 5.393
+    },
+    {
+     "clue": "Money came from 6 different senders",
+     "push": 3.347
+    },
+    {
+     "clue": "5 people who reported fraud paid into this account",
+     "push": 2.977
+    },
+    {
+     "clue": "Calls routed through a SIM box",
+     "push": 1.401
+    }
+   ]
+  },
+  "P01324": {
+   "muleScore": 0.0,
+   "reasons": [
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)",
+    "Salary account with regular income"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 4 different senders",
+     "push": 3.599
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -0.445
+    }
+   ]
+  },
+  "P01325": {
+   "muleScore": 1.0,
+   "reasons": [
+    "13 people who reported fraud paid into this account",
+    "4 warning signs at once",
+    "74% of money in came from reported fraud"
+   ],
+   "signals": [
+    "ACCOUNT_AGE_LT_30D",
+    "DWELL_LT_15M",
+    "GE3_CASE_LINKED_SENDERS",
+    "SIMBOX_ROUTE"
+   ],
+   "why": [
+    {
+     "clue": "13 people who reported fraud paid into this account",
+     "push": 7.96
+    },
+    {
+     "clue": "4 warning signs at once",
+     "push": 5.468
+    },
+    {
+     "clue": "74% of money in came from reported fraud",
+     "push": 4.196
+    },
+    {
+     "clue": "Money came from 17 different senders",
+     "push": 1.958
+    },
+    {
+     "clue": "Calls routed through a SIM box",
+     "push": 1.401
+    }
+   ]
+  },
+  "P01333": {
+   "muleScore": 0.0,
+   "reasons": [
+    "No warning signs",
+    "Money usually stays a long time (1440 minutes or more)",
+    "Salary account with regular income"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 6 different senders",
+     "push": 3.347
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -0.445
+    }
+   ]
+  },
+  "P01368": {
+   "muleScore": 0.974182,
+   "reasons": [
+    "Money came from 2 different senders",
+    "2 warning signs at once",
+    "Contact details changed 3 days ago"
+   ],
+   "signals": [
+    "DWELL_LT_15M",
+    "KYC_CHANGED_LT_30D"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 2 different senders",
+     "push": 3.852
+    },
+    {
+     "clue": "2 warning signs at once",
+     "push": 1.953
+    },
+    {
+     "clue": "Contact details changed 3 days ago",
+     "push": 0.939
+    },
+    {
+     "clue": "Money left within 28 minutes of arriving",
+     "push": 0.928
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    }
+   ]
+  },
+  "P01369": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 61 different senders",
+    "Business current account with regular trade",
+    "No warning signs"
+   ],
+   "signals": [],
+   "why": [
+    {
+     "clue": "Money came from 61 different senders",
+     "push": -3.597
+    },
+    {
+     "clue": "Account type is often misused",
+     "push": -2.608
+    },
+    {
+     "clue": "No warning signs",
+     "push": -1.563
+    },
+    {
+     "clue": "Money usually stays a long time (1440 minutes or more)",
+     "push": -1.248
+    },
+    {
+     "clue": "Most money in is not from reported fraud",
+     "push": -0.17
+    }
+   ]
+  },
+  "P01382": {
+   "muleScore": 0.0,
+   "reasons": [
+    "Money came from 62 different senders",
+    "Account has a long history (3167 days)",
+    "Most money in is not from reported fraud"
+   ],
+   "signals": [
+    "DWELL_LT_15M"
+   ],
+   "why": [
+    {
+     "clue": "Money came from 62 different senders",
+     "push": -3.724
+    },
+    {
+     "clue": "Money left within 114 minutes of arriving",
+     "push": 0.796
+    },
+    {
+     "clue": "Account has a long history (3167 days)",
+     "push": -0.62
+    },
+    {
+     "clue": "Business current account with regular trade",
+     "push": 0.493
+    },
+    {
+     "clue": "Busy account (4.1 payments a day)",
+     "push": 0.488
+    }
+   ]
+  }
+ },
+ "classes": [
+  "mule",
+  "normal",
+  "shield"
+ ],
+ "coef": [
+  [
+   -0.828666995342,
+   -0.232306251866,
+   -1.134461425932,
+   -0.213170809295,
+   -0.989606597399,
+   -3.622392475864,
+   0.669535951869,
+   0.782095334099,
+   0.505964269751,
+   0.364313865711,
+   -0.056500790686,
+   0.0,
+   -0.238437039316,
+   0.206751882073,
+   0.003392512028,
+   0.182882098721,
+   1.886688587866
+  ],
+  [
+   0.492117855025,
+   -0.168735585911,
+   0.202562804152,
+   1.453225257746,
+   1.469498970246,
+   0.065607909445,
+   -0.627352911016,
+   -0.721837396436,
+   -0.457783300171,
+   -0.16612012253,
+   0.045166893832,
+   0.0,
+   -0.072652425712,
+   -0.097477778395,
+   -0.075276454603,
+   0.066636662002,
+   -0.370840289729
+  ],
+  [
+   0.336549140317,
+   0.401041837777,
+   0.931898621779,
+   -1.24005444845,
+   -0.479892372846,
+   3.556784566419,
+   -0.042183040853,
+   -0.060257937663,
+   -0.048180969581,
+   -0.198193743181,
+   0.011333896855,
+   0.0,
+   0.311089465028,
+   -0.109274103678,
+   0.071883942575,
+   -0.249518760723,
+   -1.515848298137
+  ]
+ ],
+ "features": [
+  "age_days",
+  "days_since_kyc",
+  "is_current",
+  "is_salary",
+  "dwell_median_min",
+  "senders",
+  "reported_senders",
+  "share_in_reported",
+  "share_out_exits",
+  "txns_per_day",
+  "sim_swap",
+  "handset_farm",
+  "call_forwarding",
+  "mnrl",
+  "fri_very_high",
+  "simbox",
+  "sign_count"
+ ],
+ "holdoutAuc": 0.9997,
+ "holdoutWorld": "v1-103",
+ "intercept": [
+  -2.977060628366,
+  3.942782432739,
+  -0.965721804373
+ ],
+ "mean": [
+  2006.98482205164,
+  342.831123517097,
+  0.159106769016,
+  0.186322400558,
+  630.271458478716,
+  32.507327285415,
+  0.219818562456,
+  0.028631928123,
+  0.02746403852,
+  1.933170504769,
+  0.043963712491,
+  0.0,
+  0.041870202373,
+  0.016748080949,
+  0.022330774599,
+  0.016748080949,
+  0.889043963712
+ ],
+ "means": [
+  2006.98482205164,
+  342.831123517097,
+  0.159106769016,
+  0.186322400558,
+  630.271458478716,
+  32.507327285415,
+  0.219818562456,
+  0.028631928123,
+  0.02746403852,
+  1.933170504769,
+  0.043963712491,
+  0.0,
+  0.041870202373,
+  0.016748080949,
+  0.022330774599,
+  0.016748080949,
+  0.889043963712
+ ],
+ "model": "logistic",
+ "note": "Logistic regression (scikit-learn), trained offline on simulated v1 worlds (seeds 101-103) by pipeline/scalpel_model/train.py. The website computes every clue and score itself from these weights.",
+ "scale": [
+  1549.746725619975,
+  84.043624782831,
+  0.365775621207,
+  0.389366618508,
+  642.139098408259,
+  28.690228659959,
+  1.074917726067,
+  0.131690965284,
+  0.158182157654,
+  1.591337176499,
+  0.205014400653,
+  1.0,
+  0.200292507413,
+  0.128326079709,
+  0.147756932509,
+  0.128326079709,
+  1.073488807896
+ ],
+ "schema": "scalpel-mule-model/1",
+ "trainedOn": "v1 seeds 101, 102, 103",
+ "windowDays": 30
+}
