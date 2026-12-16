@@ -14,7 +14,7 @@ import { EvidenceStep, LookupRef } from "@/components/EvidenceStep";
 import { How } from "@/components/How";
 import { BankHandoff } from "@/components/TelcoHandoff";
 import { intakeChecks, endName, ruledOutMoney, evidencePacket } from "@/lib/server/live";
-import { caseMoney, fairTrace, HOLDABLE } from "@/lib/server/money";
+import { caseMoney, fairTrace, heldOnCase, HOLDABLE } from "@/lib/server/money";
 import { draftPlan, liveOf } from "@/lib/server/coworker";
 import { askTelcoAction, runTraceAction } from "@/app/actions";
 import { ago, inr, when, count, plainRefusal } from "@/lib/format";
@@ -45,13 +45,14 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const done: DoneItem[] = [];
   for (const v of withMoney) {
     const dec = d.decisionByAccount.get(v.a.id);
-    if (!dec) continue;
+    // A decision made on another case's trail is that case's (its hold is counted there).
+    if (!dec || dec.caseId !== c.id) continue;
     const pr = dec.pid ? d.proposals.find((p) => p.pid === dec.pid) : undefined;
-    const status = d.holdByAccount.has(v.a.id) ? "held" : pr?.status === "pending" ? "with supervisor" : dec.needsSignoff && !dec.signoff ? "waiting sign-off" : dec.signoff?.approved ? "signed off" : "recorded";
+    const status = d.holdByAccount.get(v.a.id)?.caseId === c.id ? "held" : pr?.status === "pending" ? "with supervisor" : dec.needsSignoff && !dec.signoff ? "waiting sign-off" : dec.signoff?.approved ? "signed off" : "recorded";
     done.push({ id: v.a.id, name: holderName(v.a), choice: dec.choice, agreed: dec.agreed, status, changed: dec.changedAfterAi });
   }
   const rows = draftPlan(d, c.id, (x) => userById(x)?.name ?? x);
-  const heldTotal = withMoney.reduce((s, v) => s + (d.holdByAccount.get(v.a.id)?.hold.amount ?? 0), 0);
+  const heldTotal = heldOnCase(d, c.id, withMoney.map((v) => v.a.id)).amount;
   const linked = [...new Set(c.rigs.flatMap((r) => (m.casesOfRig.get(r) ?? []).filter((x) => x !== c.id)))];
   const lead = c.rigs.map((r) => W.rigs.find((x) => x.id === r)).find(Boolean);
   const bands = accts.map((v) => v.phone?.fri).filter(Boolean) as string[];

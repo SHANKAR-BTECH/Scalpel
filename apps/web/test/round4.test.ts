@@ -5,6 +5,7 @@ import { MemoryStore, useStore } from "@/lib/server/store";
 import { desk, sendPlan, resetDemo, decide, reviewBrief, saveTrail } from "@/lib/server/desk";
 import { REVIEW_CHECKS } from "@/lib/server/review";
 import { caseProof } from "@/lib/server/proof";
+import { caseMoney, heldOnCase } from "@/lib/server/money";
 import { model, holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 import { traceIt, signAll } from "./intake";
@@ -42,5 +43,25 @@ describe("Round 4 F1: the proof compares a decision with its own case's trail", 
     expect(stale(p).length).toBeGreaterThan(0);
     expect(stale(p)[0]!.issues.join(" ")).toContain(`version ${tr.version + 1}`);
     void nameOf;
+  });
+});
+
+describe("Round 4 F2: a case counts only its own holds", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("CASE-003's placed figure and inbox count leave out Harpreet's CASE-001 hold", async () => {
+    await defaultThenCase001();
+    // The night-shift holds approved too (CASE-003's own hold: Imtiaz).
+    for (const p of (await desk()).proposals.filter((x) => x.status === "pending")) await approve(p.pid);
+    const d = await desk();
+    const harpreet = d.holds.find((h) => nameOf(h.hold.account) === "Harpreet Sharma" && h.hold.state === "ACTIVE")!;
+    expect(harpreet.caseId).toBe("CASE-001");
+    const holding = caseMoney(d, "CASE-003")!.holding;
+    expect(holding).toContain(harpreet.hold.account);
+    const on3 = heldOnCase(d, "CASE-003", holding);
+    expect(on3.accounts).not.toContain(harpreet.hold.account);
+    const own = d.holds.filter((h) => h.caseId === "CASE-003" && h.hold.state === "ACTIVE");
+    expect(own.length).toBeGreaterThan(0);
+    expect(on3.amount).toBe(own.filter((h) => holding.includes(h.hold.account)).reduce((t, h) => t + h.hold.amount, 0));
+    expect(heldOnCase(d, "CASE-001", caseMoney(d, "CASE-001")!.holding).accounts).toContain(harpreet.hold.account);
   });
 });

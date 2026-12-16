@@ -20,6 +20,12 @@ export function returnedOf(d: DeskLike, caseId: string, victim?: string): number
     .reduce((t, h) => t + h.returned!.split.reduce((s, l) => s + (victim === undefined || l.victim === victim ? l.amount : 0), 0), 0);
 }
 
+/** The active holds an account list carries on this case: a hold filed under another case is that case's. */
+export function heldOnCase(d: Pick<Desk, "holdByAccount">, caseId: string, accounts: Iterable<string>): { accounts: string[]; amount: number } {
+  const xs = [...accounts].filter((a) => d.holdByAccount.get(a)?.caseId === caseId);
+  return { accounts: xs, amount: xs.reduce((t, a) => t + d.holdByAccount.get(a)!.hold.amount, 0) };
+}
+
 export interface CaseMoney {
   /** What the victims paid, at the bank's record of each payment. */
   lost: number;
