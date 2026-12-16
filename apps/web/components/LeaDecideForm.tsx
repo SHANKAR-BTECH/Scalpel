@@ -6,7 +6,7 @@ import { ActForm } from "./ActForm";
 import { leaDecideAction } from "@/app/actions";
 
 export function LeaDecideForm({ req, numbers, from, to, reasons, ready }: {
-  req: string; numbers: string[]; from: string; to: string; reasons: readonly string[]; ready: { officer: boolean; callback: boolean; looked: string[] };
+  req: string; numbers: string[]; from: string; to: string; reasons: Record<"RELEASE" | "NARROW" | "REFUSE", readonly string[]>; ready: { officer: boolean; callback: boolean; looked: string[] };
 }) {
   const [out, setOut] = useState<"RELEASE" | "NARROW" | "REFUSE" | null>(null);
   const missing = [!ready.officer && "look the officer up", out !== "REFUSE" && !ready.callback && "call the station back"].filter(Boolean) as string[];
@@ -33,9 +33,9 @@ export function LeaDecideForm({ req, numbers, from, to, reasons, ready }: {
         </div>
       )}
       <label className="block"><span className="label">Reason</span>
-        <select name="reason" className="input mt-1" defaultValue="" data-testid="lea-reason">
+        <select key={out ?? "none"} name="reason" className="input mt-1" defaultValue="" data-testid="lea-reason" disabled={!out}>
           <option value="">Pick a reason…</option>
-          {reasons.map((r) => <option key={r}>{r}</option>)}
+          {(out ? reasons[out] : []).map((r) => <option key={r}>{r}</option>)}
         </select>
       </label>
       <textarea name="note" rows={3} className="input" placeholder={out === "RELEASE" ? "Note (optional)" : "Your reply to the officer: what was left out or refused, and why"} data-testid="lea-note" />

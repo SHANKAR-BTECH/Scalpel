@@ -12,7 +12,7 @@ import { holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 import { LearningPanel } from "@/components/LearningPanel";
 import { learningView, catchesOf, topUpOf, upstreamOf } from "@/lib/server/coworker";
-import { alertById, ACTION_LABEL } from "@/lib/server/telco";
+import { alertById, ACTION_LABEL, actLabel } from "@/lib/server/telco";
 import { GROUP_LABEL, ROLE_LABEL, type Decision } from "@/lib/server/desk";
 import { returnById, outcomeLabel, returnRecordOutcome } from "@/lib/server/returns";
 
@@ -276,7 +276,7 @@ export default async function Assure() {
                     <td className="whitespace-nowrap muted">{ago(x.at, d.now)}</td>
                     <td>{alertById(x.alert)?.title ?? x.alert} <span className="mono muted">{x.alert}</span></td>
                     <td>{ACTION_LABEL[x.ai.suggest]} <span className="muted">({Math.round(x.ai.confidence * 100)}%)</span></td>
-                    <td><span className={`chip ${x.agreed ? "chip-good" : "chip-warn"}`}>{ACTION_LABEL[x.action]}</span> <span className="muted">by {userById(x.by)?.name ?? x.by}</span></td>
+                    <td><span className={`chip ${x.agreed ? "chip-good" : "chip-warn"}`}>{actLabel(x.action, x.ceir)}</span> <span className="muted">by {userById(x.by)?.name ?? x.by}</span></td>
                     <td data-testid="telco-evidence">{x.trace ? <>Trace v{x.trace.version} · {d.traces.get(x.alert)?.pins.length ?? "?"} pins <span className="mono muted">{x.trace.hash.slice(0, 8)}</span>{x.ceir ? <span className="block muted">National block asked (CEIR)</span> : null}{x.cutOff > 0 ? <span className="block text-[var(--warn)]">Cut off {x.cutOff} genuine line{x.cutOff > 1 ? "s" : ""}{x.second ? `; second check: ${x.second}` : ""}</span> : null}<span className="block muted" data-testid="telco-cited">Rests on {x.cited.length} pin{x.cited.length === 1 ? "" : "s"}{x.answers.length ? ` · answered ${x.answers.length} pin${x.answers.length === 1 ? "" : "s"} against it` : ""}</span></> : <span className="text-[var(--warn)]">no trace</span>}</td>
                     <td>{x.reason}{x.note ? <span className="muted">: {x.note}</span> : null}</td>
                     <td>{x.reported.length ? `${x.reported.length} number${x.reported.length > 1 ? "s" : ""}` : <span className="muted">none</span>}</td>

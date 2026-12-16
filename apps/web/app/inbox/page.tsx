@@ -4,7 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { headline, model, holderName } from "@/lib/server/world";
-import { caseMoney, allHere } from "@/lib/server/money";
+import { caseMoney, allHere, heldOnCase } from "@/lib/server/money";
 import { ago, inr, inrShort, count } from "@/lib/format";
 import { SortSelect } from "@/components/SortSelect";
 
@@ -36,7 +36,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   const d = await desk();
   // Every figure here comes from the same calculation as the case page (lib/server/money.ts).
   const cases: S[] = m.cases.map((c) => { const mo = caseMoney(d, c.id); return { ...c, here: mo?.here ?? c.catchable, lastMoveAt: mo?.lastMoveAt ?? null, holding: mo?.holding ?? [] }; }).sort(key === "leaving" ? atRiskFirst(d.now) : SORTS[key].fn);
-  const held = (c: S) => c.holding.filter((a) => d.holdByAccount.has(a));
+  const held = (c: S) => heldOnCase(d, c.id, c.holding).accounts;
   const hl = headline();
   const total = allHere(d);
   // "Can't tell yet" calls whose review date has come: back at the top of her inbox.

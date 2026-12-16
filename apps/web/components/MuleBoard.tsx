@@ -8,7 +8,7 @@ export interface Link { label: string; kind: "victim" | "account" | "mule" | "ex
 export interface MuleRow {
   id: string; name: string; caseId: string; scamType: string; layer: number; score: number; reasons: string[];
   traced: number; received: number; balance: number; type: string; city: string; phone: string | null; signs: string[]; devices: string[];
-  status: "held" | "pending" | null; ins: Link[]; outs: Link[];
+  status: "held" | "pending" | "returned" | null; ins: Link[]; outs: Link[];
   /** The officer's signed call on this account, if any, and the hold it puts on the case page. */
   call?: { label: string; hold: number } | null;
   /** Victims' money here on the trace the hold uses, when mule calls moved it off the fair share. */
@@ -52,7 +52,7 @@ export function MuleBoard({ rows, auditor = false }: { rows: MuleRow[]; auditor?
                   className={`lift w-full rounded-2xl border p-3 text-left transition-colors duration-300 ${on ? "border-[var(--accent)] bg-[var(--accent-tint)]" : "border-white/80 bg-white/55"}`}>
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="truncate font-semibold">{r.name} {r.status === "held" ? <span className="chip chip-blue ml-1">Held</span> : r.status === "pending" ? <span className="chip chip-warn ml-1">Waiting</span> : null}</p>
+                      <p className="truncate font-semibold">{r.name} {r.status === "held" ? <span className="chip chip-blue ml-1">Held</span> : r.status === "pending" ? <span className="chip chip-warn ml-1">Waiting</span> : r.status === "returned" ? <span className="chip chip-good ml-1">Returned</span> : null}</p>
                       <p className="text-[12.5px] muted"><span className="mono">{r.id}</span> · {r.caseId} · Layer {r.layer} · {r.city}</p>
                     </div>
                     <div className="text-right">

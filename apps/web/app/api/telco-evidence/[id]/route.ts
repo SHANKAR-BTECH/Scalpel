@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
-import { alertById, ACTION_LABEL } from "@/lib/server/telco";
+import { alertById, actLabel } from "@/lib/server/telco";
 import { checkTrace } from "@/lib/server/tracecheck";
 import { userById } from "@/lib/users";
 
@@ -42,7 +42,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     row(["For", "Investigating police officer only. Not for banks (banks see only DoT's risk rating)."]),
     row(["Device", `${a.kind === "IMEI" ? "IMEI" : "Number"} ${a.value}`]),
     row(["Trace", `Version ${tr.version} (hash ${tr.hash}), ${tr.pins.length} clues, saved by ${userById(tr.by)?.name ?? tr.by} at ${t(tr.at)} IST`]),
-    row(["Decision", dec ? `${ACTION_LABEL[dec.action as keyof typeof ACTION_LABEL] ?? dec.action} (${dec.reason})` : "Not decided yet"]),
+    row(["Decision", dec ? `${actLabel(dec.action, dec.ceir)} (${dec.reason})` : "Not decided yet"]),
     row(["Calls", `${a.calls.length} calls listed below; ${scam.length} reached people who later reported fraud`]),
     ...groups.map((g) => row(["Linked SIMs action", `${g.outcome === "DONE" ? "" : "REFUSED: "}${g.action} on ${g.sims.length} SIM(s) linked to ${g.anchor}${g.refused.length ? ` (${g.refused.join("; ")})` : ""}, ${t(g.at)} IST`])),
     ...shops.map((x) => row(["Shop action", `${x.outcome === "SUSPENDED" ? "Suspended and reported to DoT" : "Refused"}: ${x.pos}. ${x.why}`])),

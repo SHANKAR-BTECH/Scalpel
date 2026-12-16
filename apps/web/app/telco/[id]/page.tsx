@@ -178,7 +178,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         const e = d.telcoByAlert.get(a.after.alert);
         const lk = d.linkOf.get(a.id);
         return <div className="mt-5"><WatchLink alert={a.id} to={a.after.alert} saved={Boolean(tr)}
-          earlier={e ? { action: ACTION_LABEL[e.action], reason: e.reason, by: userById(e.by)?.name ?? e.by, at: e.at, cited: e.cited.length } : null}
+          earlier={e ? { action: actLabel(e.action, e.ceir), reason: e.reason, by: userById(e.by)?.name ?? e.by, at: e.at, cited: e.cited.length } : null}
           tries={d.links.filter((x) => x.alert === a.id).map((x) => ({ ok: x.ok, why: x.why, at: x.at }))}
           linked={lk ? { why: lk.why, docs: lk.docs.length, towers: lk.towers.length, shops: lk.shops.length } : null} /></div>;
       })()}
@@ -297,7 +297,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         const after = mine.filter((c) => c.at > t.at && c.at <= d.now);
         const st = callRecords(a.value, null, null).stats;
         const cut = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"].includes(t.action);
-        const follow = alerts().filter((x) => x.after?.alert === a.id && alertShown(x, d.telcoByAlert)).map((x) => ({ id: x.id, title: x.title, rule: x.rule, decided: d.telcoByAlert.get(x.id) ? ACTION_LABEL[d.telcoByAlert.get(x.id)!.action] : null }));
+        const follow = alerts().filter((x) => x.after?.alert === a.id && alertShown(x, d.telcoByAlert)).map((x) => ({ id: x.id, title: x.title, rule: x.rule, decided: d.telcoByAlert.get(x.id) ? actLabel(d.telcoByAlert.get(x.id)!.action, d.telcoByAlert.get(x.id)!.ceir) : null }));
         return <div className="mt-5"><TelcoAfter lead={lead} action={actLabel(t.action, t.ceir)} cut={cut} ago={when(t.at)} since={{ calls: after.length, last: after.length ? ago(after.at(-1)!.at, d.now) : null }}
           before={{ calls: mine.filter((c) => c.at <= t.at).length, perDay: st.perDay }} follow={follow}
           recheck={cut ? (() => {

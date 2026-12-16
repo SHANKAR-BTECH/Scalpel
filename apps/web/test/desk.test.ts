@@ -2114,7 +2114,8 @@ describe("Imran's page after the court: the AI's doubts, spot-checks, accept the
     expect(n1.missing.join(" ")).toMatch(/Open 2 links accepted on the AI's rule/);
     const d = await desk();
     const { alertTrace } = await import("@/lib/server/telcotrace");
-    const onRule = alertTrace(d, a).links.filter((l) => l.review?.basis === "ai-rules" && n1.missing.join(" ").includes(l.who));
+    // The two the server picked (by key: two links can carry the same victim's name).
+    const onRule = alertTrace(d, a).links.filter((l) => l.review?.basis === "ai-rules" && n1.links.includes(l.key));
     await reviewLink(ravi, "RIG-1", onRule[0]!.key, "opened", "");
     const n2 = await signoffNeeds(await desk(), x, "ravi");
     expect(n2.missing.join(" ")).toMatch(/Open 1 link accepted on the AI's rule/);
@@ -2293,5 +2294,82 @@ describe("Court round 3 F8: the genuine line inside a bar is named to both signe
     for (const y of g) expect((await openGenuineLine(ravi, "RIG-1", y.msisdn)).record).toContain(y.msisdn);
     expect(await needs()).not.toContain("Open the genuine line");
     expect(x.action).toBe("BAR_IMEI");
+  });
+});
+
+describe("Court round 4 F3: a Telco-A-only bar reads as one everywhere", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  for (const ceir of [false, true]) it(`RIG-1 barred with ceir:${ceir}: the bank hand-off and the proof ${ceir ? "name" : "never name"} CEIR`, async () => {
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    const c = commit("RIG-1", rigPins(), "BAR_IMEI");
+    await td(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, { ...c, ceir, rests: [c.cite[0]!] });
+    const d = await desk();
+    const h = d.handoffs.find((x) => x.alert === "RIG-1")!;
+    expect(h).toBeTruthy();
+    expect(h.ceir).toBe(ceir);
+    const ho = d.chain.find((e) => e.type === "TELCO_HANDOFF")!.payload as { ceir: boolean };
+    expect(ho.ceir).toBe(ceir);
+    const row = caseProof(d, alertById("RIG-1")!.cases[0]!)!.phones.find((p) => p.alert === "RIG-1")!;
+    expect(row.team!.action.includes("CEIR")).toBe(ceir);
+    const { actLabel } = await import("@/lib/server/telco");
+    expect(actLabel(h.action, h.ceir).includes("CEIR")).toBe(ceir);
+  });
+});
+
+describe("Court round 4 F4: a re-verify hands over the paid links not ruled out; the read-back counts what the bank hears", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("SIM-2 re-verify on the 3-click path (no link kept, no cross-check) hands the bank every paid link; the read-back agrees", async () => {
+    const { aiDraftTrace } = await import("@/lib/server/tracecheck");
+    const a = alertById("SIM-2")!;
+    await askTelco(priya, a.cases[0]!, "MSISDN", a.value, "Victims were called from this number");
+    const pins = [...aiDraftTrace("SIM-2")!.pins, pin("police", a.value)];
+    await saveTrace(imran, "SIM-2", pins, [], "");
+    await readEvidence(imran, "SIM-2");
+    expect([...((await desk()).linkReviews.get("SIM-2")?.values() ?? [])].filter((r) => r.verdict === "kept")).toHaveLength(0);
+    const pre = await telcoPrecheck(imran, "SIM-2", "REVERIFY");
+    const hears = pre.lines.find((l) => l.label === "The bank hears");
+    expect(hears).toBeTruthy();
+    await telcoDecide(imran, "SIM-2", "REVERIFY", "Genuine owner lost the SIM (swap)", "", false, commit("SIM-2", pins, "REVERIFY"));
+    const d = await desk();
+    const h = d.handoffs.filter((x) => x.alert === "SIM-2");
+    expect(h).toHaveLength(1);
+    const { alertTrace } = await import("@/lib/server/telcotrace");
+    const paid = alertTrace(d, a).links.filter((l) => l.paid && l.paidAt && l.caseId && !l.alsoOn);
+    expect(h[0]!.links.length).toBe(paid.length);
+    expect(h[0]!.links.length).toBeGreaterThan(0);
+    expect(hears!.text.startsWith(`${h[0]!.links.length} payment`)).toBe(true);
+    expect(hears!.text).toContain(fmtInr(h[0]!.links.reduce((t, l) => t + l.stillHere, 0)));
+  });
+  it("RIG-1 bar: the read-back counts the links kept on the AI's rule at record time, as the hand-off does", async () => {
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    await readEvidence(imran, "RIG-1");
+    // A blind cross-check that agrees with the AI, then the rest are kept on its rule when he records.
+    const a = alertById("RIG-1")!;
+    const x = crossSample(a, "imran", (await desk()).linkReviews.get("RIG-1"));
+    const doubts = paidHereOf(a).filter((l) => !aiRuleCheck(a, l).pass).map((l) => l.key);
+    await crossCheck(imran, "RIG-1", Object.fromEntries([...x.keys.map((k) => [k, "match"]), ...doubts.map((k) => [k, "notie"])]), {});
+    const pre = await telcoPrecheck(imran, "RIG-1", "BAR_IMEI");
+    const hears = pre.lines.find((l) => l.label === "The bank hears");
+    const paidLine = pre.lines.find((l) => l.label === "Paid links")?.text ?? "";
+    const { alertTrace } = await import("@/lib/server/telcotrace");
+    const d = await desk();
+    const kept = alertTrace(d, a, imran.id).links.filter((l) => l.paid && l.paidAt && l.caseId && !l.alsoOn && l.review?.verdict === "kept").length;
+    const more = Number(/(\d+) more kept on the AI's rule/.exec(paidLine)?.[1] ?? 0);
+    expect(more).toBeGreaterThan(0);
+    expect(hears!.text.startsWith(`${kept + more} payment`)).toBe(true);
+  });
+});
+
+describe("Court round 4 F6: a record request's reason fits its answer", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("release 'because the station did not send it' is refused; a fitting reason goes through", async () => {
+    const { LEA_REASONS_FOR } = await import("@/lib/server/desk");
+    expect(LEA_REASONS_FOR.RELEASE).toEqual(["The request checks out", "Other"]);
+    await leaOfficer(imran, "LEA-1", "ajay kumar");
+    await leaCallback(imran, "LEA-1");
+    for (const n of leaById("LEA-1")!.numbers) await leaNumber(imran, "LEA-1", n);
+    await expect(leaDecide(imran, "LEA-1", "RELEASE", [], "", "", "The station did not send it", "")).rejects.toThrow(/doesn't fit this answer/);
+    await expect(leaDecide(imran, "LEA-1", "REFUSE", [], "", "", "The request checks out", "This one is refused for a test reason.")).rejects.toThrow(/doesn't fit this answer/);
+    expect((await leaDecide(imran, "LEA-1", "RELEASE", [], "", "", "The request checks out", "")).message).toMatch(/Released 2 numbers/);
   });
 });
