@@ -9,7 +9,8 @@ export default async function Portal() {
   if ((await currentUser())?.role === "victim") redirect("/victim");
   const d = await desk();
   const m = model();
-  const demo = d.holds.filter((h) => h.hold.state === "ACTIVE").slice(-4);
+  // Active holds first (up to 4), then one returned hold, so a returned hold's page can be looked up too.
+  const demo = [...d.holds.filter((h) => h.hold.state === "ACTIVE").slice(-4), ...d.holds.filter((h) => h.returned).slice(-1)];
   return (
     <div className="mx-auto max-w-[560px]">
       <h1 className="mt-1">Is money in your account on hold?</h1>

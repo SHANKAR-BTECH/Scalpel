@@ -19,17 +19,19 @@ export default async function Status() {
   const notes = await (await store()).notes(`holder:${ref}`);
   const review = row.clocks.find((x) => x.clock.id === "release_90");
   const active = row.hold.state === "ACTIVE";
+  // A returned hold: the money went to the fraud victims, so it is neither held nor free to use.
+  const returned = row.returned ? row.hold.amount : 0;
   const window20 = row.clocks.find((x) => x.clock.id === "explanation" && x.dueAt);
   return (
     <div className="mx-auto max-w-[760px]">
       <p className="label">Hold <span className="mono">{ref}</span> · {W.bank.name}</p>
       <p className="sim-topline" data-testid="sim-topline">Simulation with fictional data. Not legal advice.</p>
       <div className="sim-watermark" aria-hidden data-testid="sim-watermark"><span>SIMULATION – NOT AN OFFICIAL ORDER</span></div>
-      <h1 className="mt-1">{active ? `${inr(row.hold.amount)} of your money is on hold` : "Your hold has been lifted"}</h1>
-      <section className="mt-5 grid gap-3 sm:grid-cols-3">
-        <div className="card p-4"><p className="text-[13px] muted">On hold</p><p className="money text-[24px] text-[var(--accent)]" data-testid="held">{active ? inr(row.hold.amount) : "₹0"}</p></div>
-        <div className="card p-4"><p className="text-[13px] muted">Free to use</p><p className="money text-[24px]">{inr(Math.max(0, v.balance - (active ? row.hold.amount : 0)))}</p></div>
-        <div className="card p-4"><p className="text-[13px] muted">Bank must review by</p><p className="text-[18px] font-semibold">{review?.dueAt ? day(review.dueAt) : "—"}</p>{review?.dueAt && <p className="text-[12px] muted">{inDays(review.dueAt, d.now)}</p>}</div>
+      <h1 className="mt-1">{active ? `${inr(row.hold.amount)} of your money is on hold` : returned ? `${inr(returned)} was returned to the fraud victims` : "Your hold has been lifted"}</h1>
+      <section className={`mt-5 grid gap-3 ${active ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+        <div className="card p-4"><p className="text-[13px] muted">{returned ? "Returned" : "On hold"}</p><p className="money text-[24px] text-[var(--accent)]" data-testid="held">{active ? inr(row.hold.amount) : returned ? inr(returned) : "₹0"}</p></div>
+        <div className="card p-4"><p className="text-[13px] muted">Free to use</p><p className="money text-[24px]" data-testid="free">{inr(Math.max(0, v.balance - (active ? row.hold.amount : returned)))}</p></div>
+        {active && <div className="card p-4"><p className="text-[13px] muted">Bank must review by</p><p className="text-[18px] font-semibold">{review?.dueAt ? day(review.dueAt) : "—"}</p>{review?.dueAt && <p className="text-[12px] muted">{inDays(review.dueAt, d.now)}</p>}</div>}
       </section>
       <section className="mt-5 card p-4">
         <h2>Why</h2>
