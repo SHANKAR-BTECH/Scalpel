@@ -27,6 +27,8 @@ export interface AlertDeskProps {
     blind: { action: string; note: string; same: boolean } | null;
     /** What the shift lead must still open before the server lets him sign (shown up front). */
     needs?: string[];
+    /** The people named in that list, each opening its row in the trace. */
+    needLinks?: { key: string; who: string }[];
     /** Paid links the analyst ruled out: the shift lead gives each his own verdict when he signs. */
     outs?: { explain: boolean; conflict?: boolean; key: string; who: string; paid: string; reason: string; code: string; facts: string[]; refused: string[] }[];
     /** Why the ask came to him, in one line (shown on his panel). */
@@ -44,6 +46,17 @@ export interface AlertDeskProps {
 }
 
 const CUTS: string[] = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"];
+
+/** A checklist line with each named person as a link that opens their row in the trace. */
+function withLinks(text: string, people: { key: string; who: string }[]): React.ReactNode {
+  const named = people.filter((x) => x.who && text.includes(x.who)).sort((a, b) => b.who.length - a.who.length);
+  if (!named.length) return text;
+  const re = new RegExp(`(${named.map((x) => x.who.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
+  return text.split(re).map((part, i) => {
+    const x = named.find((y) => y.who === part);
+    return x ? <a key={i} href={`#link-${x.key}`} className="link" data-testid="need-link" onClick={(e) => { e.preventDefault(); window.dispatchEvent(new CustomEvent("scalpel-open-link", { detail: x.key })); }}>{part}</a> : part;
+  });
+}
 const LIGHT: string[] = ["KEEP_LIVE", "REVERIFY"];
 
 export function AlertDesk(p: AlertDeskProps) {
@@ -163,7 +176,7 @@ export function AlertDesk(p: AlertDeskProps) {
                     </label>
                   ))}
                 </fieldset>
-                <input name="note" placeholder="Name the piece you read and explain your call in at least six words" maxLength={300} className="input w-full py-2" data-testid="blind-note" />
+                <input name="note" placeholder="Explain your call in your own words (at least six words)" maxLength={300} className="input w-full py-2" data-testid="blind-note" />
                 <label className="flex flex-wrap items-center gap-2 text-[13px]">The evidence your call rests on:
                   <select name="piece" className="input max-w-[280px] py-1.5" data-testid="blind-piece" defaultValue="">
                     <option value="">Pick a piece you opened…</option>
@@ -181,7 +194,7 @@ export function AlertDesk(p: AlertDeskProps) {
               <ul className="mt-1.5 list-disc pl-5 text-[13px]">{p.pending.why.map((w) => <li key={w}>{w}</li>)}</ul>
               {!p.pending.mine && (p.pending.needs?.length ?? 0) > 0 && (
                 <div className="mt-2 border-l-[3px] border-[var(--warn)] px-3 py-1.5 text-[13px]" data-testid="signoff-needs"><b>Before you sign:</b>
-                  <ul className="list-disc pl-5">{p.pending.needs!.map((n) => <li key={n}>{n}</li>)}</ul>
+                  <ul className="list-disc pl-5">{p.pending.needs!.map((n) => <li key={n}>{withLinks(n, p.pending!.needLinks ?? [])}</li>)}</ul>
                   <p className="text-[12px] muted">What you open counts at once. The server checks this list again when you press Sign.</p></div>
               )}
               {!p.pending.mine && (
@@ -229,8 +242,8 @@ export function AlertDesk(p: AlertDeskProps) {
           {p.sentBack?.mine && <input name="reply" value={reply} onChange={(e) => setReply(e.target.value)} placeholder={`Your answer to ${p.sentBack.by.split(" ")[0]} (one line, your words)`} className="input w-full py-2" data-testid="desk-reply" />}
           <fieldset className="grid gap-1.5 sm:grid-cols-2">
             {order.map((o) => (
-              <label key={o.action} className={`flex items-start gap-2 rounded-xl px-2.5 py-2 text-[13.5px] ${o.ready ? "cursor-pointer hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" : "opacity-60"}`} data-testid={`desk-opt-${o.action}`}>
-                <input type="radio" name="action" value={o.action} disabled={!o.ready} checked={act === o.action} onChange={() => { setAct(o.action); setAnswers({}); setCheck(null); setPre(null); if (o.action !== p.ai.suggest && reason === "Signals match the suggestion") setReason(""); }} className="mt-1 accent-[var(--phone)]" />
+              <label key={o.action} className={`flex items-start gap-2 rounded-xl px-2.5 py-2 text-[13.5px] ${o.ready ? "cursor-pointer hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" : ""}`} data-testid={`desk-opt-${o.action}`}>
+                {o.ready ? <input type="radio" name="action" value={o.action} checked={act === o.action} onChange={() => { setAct(o.action); setAnswers({}); setCheck(null); setPre(null); if (o.action !== p.ai.suggest && reason === "Signals match the suggestion") setReason(""); }} className="mt-1 accent-[var(--phone)]" /> : <span className="mt-1 w-[13px] shrink-0" aria-hidden />}
                 <span>{p.labels[o.action]}{o.action === p.ai.suggest && <span className="chip chip-grey ml-1.5">AI</span>}
                   {(() => { const h = p.hurt.find((x) => x.action === o.action); const g = h?.genuine ?? 0; return <span className={`block text-[12px] ${g ? "text-[var(--warn)]" : "muted"}`} data-testid="opt-cuts">{h?.line || (g ? `Cuts ${g} genuine line${g === 1 ? "" : "s"}` : "Cuts no genuine line")}{h?.second || h?.high ? " Needs the shift lead's signature." : ""}</span>; })()}
                   {!o.ready && <span className="block text-[12px] muted">Needs: {o.missing.join("; ")}. <a className="link" href={`/telco/work?alert=${p.alert}`} data-testid={`desk-find-${o.action}`}>Find it</a></span>}</span>
@@ -244,6 +257,7 @@ export function AlertDesk(p: AlertDeskProps) {
             </label>
           )}
           {cite.map((k) => <input key={k} type="hidden" name="cite" value={k} />)}
+          {pickedNow.map((k) => <input key={`r-${k}`} type="hidden" name="rests" value={k} />)}
           {act && citable.length > 0 && (
             <div data-testid="cite-chips">
               <p className="text-[13px]"><b>Rests on</b> (pick 1 or 2):</p>

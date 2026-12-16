@@ -115,7 +115,7 @@ export async function telcoDecideAction(_: Result | null, f: FormData) {
   const answers: Record<string, string> = {};
   for (const [k, v] of f.entries()) if (k.startsWith("answer:") && typeof v === "string" && v) answers[k.slice(7)] = v;
   return run(async () => D.telcoDecide(await me(), str(f, "alert"), str(f, "action"), str(f, "reason"), str(f, "note"), str(f, "report") === "on",
-    { ceir: str(f, "ceir") === "on", cite: f.getAll("cite").map(String), answers, reply: str(f, "reply") || undefined }));
+    { ceir: str(f, "ceir") === "on", cite: f.getAll("cite").map(String), rests: f.getAll("rests").map(String).slice(0, 2), answers, reply: str(f, "reply") || undefined }));
 }
 export async function runChecksAction(_: Result | null, f: FormData) {
   return run(async () => D.runAlertChecks(await me(), str(f, "alert")));

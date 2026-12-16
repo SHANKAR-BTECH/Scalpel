@@ -872,8 +872,11 @@ describe("Slice 3: the rig comes back, past decisions return, the assistant chal
     expect(r.message).not.toMatch(/CEIR/);
     useStore(new MemoryStore());
     await saveTrace(imran, "RIG-1", rigPins(), [], "");
-    const r2 = await td(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, { ...commit("RIG-1", rigPins(), "BAR_IMEI"), ceir: true });
+    const c2 = commit("RIG-1", rigPins(), "BAR_IMEI");
+    const r2 = await td(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, { ...c2, ceir: true, rests: [c2.cite[0]!] });
     expect((await desk()).chain.filter((e) => e.type === "CEIR_REQUEST")).toHaveLength(1);
+    // The record holds what he picked as the call's footing (F8); the gate checked the full set.
+    expect((await desk()).telcoByAlert.get("RIG-1")!.cited).toEqual([c2.cite[0]]);
     expect(r2.message).toContain("National block requested from DoT (CEIR)");
   });
   it("the watch alerts appear only after RIG-1 is barred", async () => {
@@ -915,6 +918,10 @@ describe("Slice 3: the rig comes back, past decisions return, the assistant chal
     const dec = d.telcoByAlert.get("RIG-1")!;
     const lines = dotDraft("RIG-1", dec, d.traces.get("RIG-1")!.pins);
     expect(lines.some((l) => l.pin === null)).toBe(true);
+    // Court round 2, F8: short, from what he cited, no "Our records show no …", no claim a cited pin already backs.
+    expect(lines.length).toBeLessThanOrEqual(8);
+    expect(lines.some((l) => /Our records show no\b/.test(l.text))).toBe(false);
+    expect(lines.some((l) => l.id === "U2")).toBe(false);
     await expect(draftSign(imran, "RIG-1", {})).rejects.toThrow(/has no pin/);
     const stats = pinKey(pin("stats", `${W.rigs[0]!.imei}||`));
     await expect(draftSign(imran, "RIG-1", { U1: stats, U2: stats, U3: "delete" })).rejects.toThrow(/can't rest on that pin/);
@@ -1552,7 +1559,7 @@ describe("Imran cycle 1: personal evidence, Ravi as the real lead, every paid li
     const x = (await desk()).telcoPending.at(-1)!;
     await expect(telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The switch log shows the trunk is the narrowest cut and enough here", "switch")).rejects.toThrow(/Name the piece/);
     await openEvidence(ravi, "GW-1", "switch");
-    await expect(telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The call records show the trunk is the narrowest cut", "switch")).rejects.toThrow(/Mention Switch log/);
+    // The dropdown alone names the piece (court round 2, F8): the note is his reason in his own words.
     await telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The switch log shows the trunk is the narrowest cut and enough here", "switch");
     expect((await desk()).telcoPending.at(-1)!.blind?.piece).toBe("switch");
     expect(x.why.join(" ")).toContain("Records disagree");

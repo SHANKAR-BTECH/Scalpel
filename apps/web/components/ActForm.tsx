@@ -5,7 +5,7 @@ import type { Result } from "@/app/actions";
 
 type Act = (prev: Result | null, f: FormData) => Promise<Result>;
 
-export function ActForm({ action, children, label, variant = "primary", size, className = "", hidden, testid, pendingLabel, disabled = false, blocked = null, onBlocked, onDone }: {
+export function ActForm({ action, children, label, variant = "primary", size, className = "", hidden, testid, pendingLabel, disabled = false, blocked = null, onBlocked, onDone, noButton = false }: {
   action: Act; children?: React.ReactNode; label: React.ReactNode; variant?: "primary" | "ghost" | "danger" | "phone"; size?: "sm";
   className?: string; hidden?: Record<string, string | number>; testid?: string; pendingLabel?: string; disabled?: boolean;
   /** When set, the button stays clickable but a click shows this (in red) instead of running the action. */
@@ -14,6 +14,8 @@ export function ActForm({ action, children, label, variant = "primary", size, cl
   onBlocked?: () => void;
   /** Called after a successful answer (e.g. to close a panel). */
   onDone?: () => void;
+  /** Leave the button off (nothing greyed out: the form says what is missing until it can be sent). */
+  noButton?: boolean;
 }) {
   const form = useRef<HTMLFormElement>(null);
   const [state, run, pending] = useActionState(async (prev: Result | null, f: FormData) => {
@@ -34,6 +36,8 @@ export function ActForm({ action, children, label, variant = "primary", size, cl
     <form data-outcome={pending ? undefined : miss ? "error" : shown ? (shown.ok ? "ok" : "error") : undefined} ref={form} autoComplete="off" className={className} onSubmit={(e) => {
       // Submit without React's automatic form reset, so typed values stay if the answer is "try again".
       e.preventDefault();
+      // A second press while it is saving does nothing (the button is busy, never greyed out).
+      if (pending || disabled || noButton) return;
       if (blocked) { setMiss(blocked); onBlocked?.(); return; }
       setMiss(null);
       const f = new FormData(e.currentTarget);
@@ -41,9 +45,9 @@ export function ActForm({ action, children, label, variant = "primary", size, cl
     }}>
       {hidden && Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={String(v)} />)}
       {children}
-      <button type="submit" disabled={pending || disabled} data-testid={testid} className={`btn btn-${variant} ${size === "sm" ? "btn-sm" : ""}`}>
+      {!noButton && <button type="submit" disabled={disabled || undefined} aria-busy={pending || undefined} data-testid={testid} className={`btn btn-${variant} ${size === "sm" ? "btn-sm" : ""}`}>
         {pending ? (pendingLabel ?? "Saving…") : label}
-      </button>
+      </button>}
       {miss && (
         <p role="alert" data-testid={testid ? `${testid}-missing` : undefined} className="mt-2 text-[13px] font-medium text-[var(--bad)]">{miss}</p>
       )}

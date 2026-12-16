@@ -389,13 +389,13 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await imran.getByTestId("t-option-BAR_IMEI").check();
   // Commit first: nothing is pre-ticked, so the button waits until he cites the pins his call rests on.
   await expect(imran.getByTestId("call-builder")).toBeVisible();
-  await expect(imran.getByTestId("telco-decide")).toBeDisabled();
+  await expect(imran.getByTestId("telco-decide")).toHaveCount(0);
   await expect(imran.getByTestId("call-problems")).toContainText("Tick the pins");
   await imran.locator("[data-testid=cite][data-key^='stats::']").check();
   // The assistant challenges a high-impact step: checks he hasn't run that could change it, without their answers.
   await expect(imran.getByTestId("challenge-row")).toHaveCount(2);
   await expect(imran.getByTestId("challenge-row").first()).toHaveAttribute("data-done", "no");
-  await expect(imran.getByTestId("telco-decide")).toBeDisabled();
+  await expect(imran.getByTestId("telco-decide")).toHaveCount(0);
   await imran.getByTestId("challenge-row").first().getByText("Find it").click();
   await imran.waitForURL("**/telco/work?alert=RIG-1&tool=sub**");
   await imran.getByTestId("tool-run").click();
@@ -742,7 +742,7 @@ test("Meera's proof: freeze-as-asked against the team, a sampled line re-checked
   await expect(meera.getByTestId("proof-link").first()).toContainText("Signed");
 });
 
-test("a saved trace that is still short keeps the decision button on screen, with a Find it link for each missing clue", async ({ browser }) => {
+test("a saved trace that is still short says what is missing, with a Find it link for each missing clue", async ({ browser }) => {
   const imran = await as(browser, "imran");
   await imran.goto("/telco/work?alert=RIG-2");
   await imran.getByTestId("tool-run").click();
@@ -751,7 +751,7 @@ test("a saved trace that is still short keeps the decision button on screen, wit
   await expect(imran.getByTestId("save-result")).toBeVisible();
   await imran.goto("/telco/RIG-2?more=1");
   await expect(imran.getByTestId("none-ready")).toBeVisible();
-  await expect(imran.getByTestId("telco-decide")).toBeDisabled();
+  await expect(imran.getByTestId("telco-decide")).toHaveCount(0);
   const find = imran.locator("[data-testid^=find-]").first();
   await expect(find).toHaveAttribute("href", /\/telco\/work\?alert=RIG-2&tool=\w+&q=/);
   await find.click();
@@ -790,7 +790,7 @@ test("ABUSE-1: real papers tempt a clear; Imran cites the reports, answers his o
   // His own sender-registration pin argues against cutting the line: he must answer it.
   const row = imran.getByTestId("against-row").first();
   await expect(row).toContainText("registered business sender");
-  await expect(imran.getByTestId("telco-decide")).toBeDisabled();
+  await expect(imran.getByTestId("telco-decide")).toHaveCount(0);
   // Picking an unrelated pin no longer counts: only his own words do.
   await row.getByTestId("answer").fill("ok");
   await expect(imran.getByTestId("call-ok")).toHaveCount(0);

@@ -217,7 +217,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
           links={at.links.map((l) => ({ ...l, review: l.review && !hideAi ? { verdict: l.review.verdict, reason: l.review.reason, by: who(l.review.by), at: when(l.review.at), code: l.review.code ?? null, recordsDisagree: l.review.recordsDisagree,
             facts: l.paid && l.review.verdict === "ruled-out" && (l.review.code ?? "OTHER") === "OTHER" ? factsOf(l.key) : [], refused: l.review.verdict === "ruled-out" || l.review.putBack ? refusedOf(l.key) : [],
             putBack: Boolean(l.review.putBack), was: l.review.putBack ? (() => { const w = [...d.reviewLog].reverse().find((r) => r.alert === a.id && r.link === l.key && r.verdict === "ruled-out"); return w ? `${who(w.by)} had ruled it out (${CODE[w.code ?? "OTHER"] ?? "Other"}): "${w.reason}".` : null; })() : null } : null }))}
-          lead={lead ? { analyst: first(analystId) } : null} codes={RULEOUT_CODES}
+          lead={lead ? { analyst: first(analystId) } : null} codes={RULEOUT_CODES} must={requirements?.links ?? []}
           all={at.all} kept={hideAi ? at.all : at.kept} ruledOut={hideAi ? 0 : at.ruledOut} smallest={hideAi ? null : a.ai.smallest ?? null}
           aiNote={hideAi ? `${at.all.paidLinks} of ${at.all.people} people paid after a call. ${pendNow ? "The AI's view and the analyst's verdicts show after you record your own call." : "The AI's view and the analyst's verdicts show when he asks you to sign and you have recorded your own call."}` : at.aiNote}
           pins={hideAi ? [] : (tr?.pins ?? []).map((x) => ({ label: x.label, source: ai.has(pinKey(x)) ? "AI" : auto.has(pinKey(x)) ? "Automatic" : who(tr!.by) }))}
@@ -242,7 +242,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
               // Before the shift lead records his own call, the analyst's call is not sent to his screen at all.
               const hide = pend.by !== me.id && !pend.blind;
               return { sid: pend.sid, by: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id, gatewayCalls: !hide && pend.action === "BLOCK_ROUTE" && a.ai.suggest === "SUSPEND_TRUNK" ? a.calls.length : null, action: hide ? "" : actLabel(pend.action, pend.ceir), why: hide ? [] : pend.why, at: when(pend.at), overrules: !hide && pend.why.some((w) => w.startsWith("Overrules")),
-                blind: pend.blind ? { action: ACTION_LABEL[pend.blind.action], note: pend.blind.note, same: pend.blind.action === pend.action } : null, needs: lead && pend.blind ? needs : [], outs };
+                blind: pend.blind ? { action: ACTION_LABEL[pend.blind.action], note: pend.blind.note, same: pend.blind.action === pend.action } : null, needs: lead && pend.blind ? needs : [], needLinks: lead && pend.blind ? (requirements?.links ?? []).map((k) => ({ key: k, who: atMe.links.find((l) => l.key === k)?.who ?? k })) : [], outs };
             })() : null}
             sentBack={pend && pend.status === "sent-back" ? { by: userById(pend.signedBy ?? "")?.name ?? "", note: pend.signNote ?? "", to: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id } : null}
             decided={t ? actLabel(t.action, t.ceir) : null}

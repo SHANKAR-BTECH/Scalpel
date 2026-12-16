@@ -122,7 +122,7 @@ export function TelcoWork(p: TelcoWorkProps) {
           <h3>Check the AI yourself</h3>
           <p className="text-[13px] muted">Do the call and payment times match? The AI&apos;s answer shows after you save.{p.sampleState.redrawn ? " One miss, so more links were added." : ""}</p>
           <ActForm action={crossCheckAction} hidden={{ alert: p.alert }} label="Save" size="sm" testid="crosscheck-save" className="mt-2"
-            disabled={!edit || !todo.length}
+            noButton={!edit || !todo.length}
             blocked={unset.length ? `Set ${unset.length === todo.length ? "every row" : unset.map((l) => l.who).join(", ")}.` : null}
             onBlocked={() => unset[0] && go(unset[0].key)}>
             <div className="overflow-x-auto">
