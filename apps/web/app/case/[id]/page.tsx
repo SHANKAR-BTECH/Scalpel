@@ -19,7 +19,7 @@ import { draftPlan, liveOf } from "@/lib/server/coworker";
 import { askTelcoAction, runTraceAction } from "@/app/actions";
 import { ago, inr, when, count, plainRefusal } from "@/lib/format";
 import { userById } from "@/lib/users";
-import { alerts, alertForTarget, ACTION_LABEL } from "@/lib/server/telco";
+import { alerts, alertForTarget, ACTION_LABEL, actLabel } from "@/lib/server/telco";
 
 export default async function CasePage({ params }: { params: Promise<{ id: string }> }) {
   const u = await requireUser("officer", "supervisor");
@@ -173,7 +173,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
                   <ul className="mt-1 space-y-1">
                     {tal.map((a) => {
                       const t = d.telcoByAlert.get(a.id), tr = d.traces.get(a.id);
-                      return <li key={a.id}><span className="mono">{a.id}</span>: {t ? <>{ACTION_LABEL[t.action]} <span className="muted">({userById(t.by)?.name ?? t.by}, {ago(t.at, d.now)})</span></> : tr ? <span className="muted">trace in progress (version {tr.version})</span> : <span className="muted">not worked yet</span>}{a.cases.length > 1 && <span className="muted"> · also behind {a.cases.filter((x) => x !== c.id).join(", ")}</span>}</li>;
+                      return <li key={a.id}><span className="mono">{a.id}</span>: {t ? <>{actLabel(t.action, t.ceir)} <span className="muted">({userById(t.by)?.name ?? t.by}, {ago(t.at, d.now)})</span></> : tr ? <span className="muted">trace in progress (version {tr.version})</span> : <span className="muted">not worked yet</span>}{a.cases.length > 1 && <span className="muted"> · also behind {a.cases.filter((x) => x !== c.id).join(", ")}</span>}</li>;
                     })}
                   </ul>
                   <p className="mt-1 text-[12px] muted">Telco-A shares its decision with the bank, never the call records.</p>
@@ -192,7 +192,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
                     <p className="mono text-[12px] muted">{kind === "IMEI" ? `IMEI ${value}` : value}</p>
                     {gw && <p className="mt-1 text-[12.5px] muted">Rented by {GATEWAY.company}. On this kind of line the caller sets the number shown, so victims saw other people&apos;s numbers (below).</p>}
                     {rig && <p className="mt-1 text-[12.5px] muted">Cell {rig.cell}. {rig.kind === "simbox" ? "Its calls go out over the radio network through its own SIMs, so victims saw those SIMs' real numbers." : ""}</p>}
-                    {dec ? <p className="mt-2 chip chip-wrap chip-good" data-testid="phone-decided">Telco-A decided on alert {al!.id}: {ACTION_LABEL[dec.action]}, {ago(dec.at, d.now)}</p>
+                    {dec ? <p className="mt-2 chip chip-wrap chip-good" data-testid="phone-decided">Telco-A decided on alert {al!.id}: {actLabel(dec.action, dec.ceir)}, {ago(dec.at, d.now)}</p>
                       : done ? <p className="mt-2 chip chip-good">Blocked by Telco-A {ago(done.at, d.now)}</p>
                       : ask?.done ? <p className="mt-2 chip chip-wrap chip-bad">Telco-A did not block it: {plainRefusal(ask.done.reasons[0] ?? "")}</p>
                       : ask ? <p className="mt-2 chip chip-warn">Asked Telco-A {ago(ask.at, d.now)}</p>

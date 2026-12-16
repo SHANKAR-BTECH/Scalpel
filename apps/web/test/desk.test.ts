@@ -862,6 +862,20 @@ describe("Slice 3: the rig comes back, past decisions return, the assistant chal
     await td(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, commit("RIG-1", rigPins(), "BAR_IMEI"));
   };
   const subOf = (n: string) => T.subscribers.find((x) => x.msisdn === n)!;
+  it("a handset block without the DoT request records no CEIR request and never names CEIR; with it, one request", async () => {
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    const r = await td(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, { ...commit("RIG-1", rigPins(), "BAR_IMEI"), ceir: false });
+    const d = await desk();
+    expect(d.chain.filter((e) => e.type === "CEIR_REQUEST")).toHaveLength(0);
+    const rec = d.chain.find((e) => e.type === "TELCO_DECISION" && (e.payload as { alert: string }).alert === "RIG-1")!;
+    expect((rec.payload as { label: string }).label).not.toMatch(/CEIR/);
+    expect(r.message).not.toMatch(/CEIR/);
+    useStore(new MemoryStore());
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    const r2 = await td(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, { ...commit("RIG-1", rigPins(), "BAR_IMEI"), ceir: true });
+    expect((await desk()).chain.filter((e) => e.type === "CEIR_REQUEST")).toHaveLength(1);
+    expect(r2.message).toContain("National block requested from DoT (CEIR)");
+  });
   it("the watch alerts appear only after RIG-1 is barred", async () => {
     const back = alerts().find((x) => x.id === "RIG-1B")!;
     expect(alertShown(back, (await desk()).telcoByAlert)).toBe(false);

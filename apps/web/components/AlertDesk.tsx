@@ -57,6 +57,8 @@ export function AlertDesk(p: AlertDeskProps) {
   const [check, setCheck] = useState<CallCheck | null>(null);
   const [pre, setPre] = useState<Precheck | null>(null);
   const [reply, setReply] = useState("");
+  // Blocking the handset asks DoT for the national block (CEIR) unless he unticks it; the record then says so.
+  const [ceir, setCeir] = useState(true);
   // The pre-send check is read again whenever something on the page is saved or a piece of evidence is opened.
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -233,6 +235,12 @@ export function AlertDesk(p: AlertDeskProps) {
               </label>
             ))}
           </fieldset>
+          {act === "BAR_IMEI" && (
+            <label className="flex items-start gap-2 text-[13px]">
+              <input type="checkbox" name="ceir" checked={ceir} onChange={(e) => setCeir(e.target.checked)} className="switch mt-0.5" data-testid="desk-ceir" />
+              <span>Also ask DoT for a national block (CEIR)</span>
+            </label>
+          )}
           {cite.map((k) => <input key={k} type="hidden" name="cite" value={k} />)}
           {act && citable.length > 0 && (
             <div data-testid="cite-chips">

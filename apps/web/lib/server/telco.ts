@@ -33,6 +33,11 @@ export const ACTION_LABEL: Record<TAction, string> = {
   CLOSE: "Close the alert: an ordinary customer, no block",
 };
 
+/** The label of a call as it was made: a handset block without the DoT request never names CEIR. */
+export function actLabel(action: TAction, ceir?: boolean): string {
+  return action === "BAR_IMEI" && ceir === false ? "Block the handset on Telco-A and cut off its SIMs" : ACTION_LABEL[action];
+}
+
 export { LADDER, byLadder, LIGHT_STEPS } from "@/lib/ladder";
 
 export const TREASONS = [

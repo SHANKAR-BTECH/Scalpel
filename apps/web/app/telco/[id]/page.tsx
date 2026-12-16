@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { W } from "@/lib/server/world";
-import { alertById, alertShown, traceView, byLadder, ACTION_LABEL, TREASONS, TELCO_PEERS } from "@/lib/server/telco";
+import { alertById, alertShown, traceView, byLadder, ACTION_LABEL, actLabel, TREASONS, TELCO_PEERS } from "@/lib/server/telco";
 import { WatchLink, DraftPanel } from "@/components/Slice3Panels";
 import { dotDraft, REPORTED } from "@/lib/server/drafts";
 import { NumberTrace } from "@/components/NumberTrace";
@@ -241,11 +241,11 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
             pending={pend && pend.status === "pending" ? (() => {
               // Before the shift lead records his own call, the analyst's call is not sent to his screen at all.
               const hide = pend.by !== me.id && !pend.blind;
-              return { sid: pend.sid, by: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id, gatewayCalls: !hide && pend.action === "BLOCK_ROUTE" && a.ai.suggest === "SUSPEND_TRUNK" ? a.calls.length : null, action: hide ? "" : ACTION_LABEL[pend.action], why: hide ? [] : pend.why, at: when(pend.at), overrules: !hide && pend.why.some((w) => w.startsWith("Overrules")),
+              return { sid: pend.sid, by: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id, gatewayCalls: !hide && pend.action === "BLOCK_ROUTE" && a.ai.suggest === "SUSPEND_TRUNK" ? a.calls.length : null, action: hide ? "" : actLabel(pend.action, pend.ceir), why: hide ? [] : pend.why, at: when(pend.at), overrules: !hide && pend.why.some((w) => w.startsWith("Overrules")),
                 blind: pend.blind ? { action: ACTION_LABEL[pend.blind.action], note: pend.blind.note, same: pend.blind.action === pend.action } : null, needs: lead && pend.blind ? needs : [], outs };
             })() : null}
             sentBack={pend && pend.status === "sent-back" ? { by: userById(pend.signedBy ?? "")?.name ?? "", note: pend.signNote ?? "", to: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id } : null}
-            decided={t ? ACTION_LABEL[t.action] : null}
+            decided={t ? actLabel(t.action, t.ceir) : null}
             lead={lead} hideAi={hideAi} did={lead && pendNow && !hideAi ? did : null}
             pieces={keys.map((k) => ({ key: k, title: PIECE_TITLE[k], opened: myPieces(d, a.id, me.id).has(k) }))} />;
         })()}
@@ -297,7 +297,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         const st = callRecords(a.value, null, null).stats;
         const cut = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"].includes(t.action);
         const follow = alerts().filter((x) => x.after?.alert === a.id && alertShown(x, d.telcoByAlert)).map((x) => ({ id: x.id, title: x.title, rule: x.rule, decided: d.telcoByAlert.get(x.id) ? ACTION_LABEL[d.telcoByAlert.get(x.id)!.action] : null }));
-        return <div className="mt-5"><TelcoAfter lead={lead} action={ACTION_LABEL[t.action]} cut={cut} ago={when(t.at)} since={{ calls: after.length, last: after.length ? ago(after.at(-1)!.at, d.now) : null }}
+        return <div className="mt-5"><TelcoAfter lead={lead} action={actLabel(t.action, t.ceir)} cut={cut} ago={when(t.at)} since={{ calls: after.length, last: after.length ? ago(after.at(-1)!.at, d.now) : null }}
           before={{ calls: mine.filter((c) => c.at <= t.at).length, perDay: st.perDay }} follow={follow}
           recheck={cut ? (() => {
             const due = rechecksDue(d).find((x) => x.t.tid === t.tid);
@@ -313,7 +313,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
           a={a} view={traceView(a)} labels={ACTION_LABEL} reasons={TREASONS} now={d.now} trace={trace} needs={checkTrace(a.id, []).actions} packetAt={d.packets.get(a.id) ?? null}
           blasts={blasts} peers={TELCO_PEERS} groups={groups} groupLog={groupLog} shops={shops} groupLabels={GROUP_LABEL}
           linked={reportableLinks(d, a).map((l) => ({ ...l, band: BAND[band(l.msisdn)] ?? band(l.msisdn) }))}
-          done={t ? { action: ACTION_LABEL[t.action], agreed: t.agreed, reason: t.reason, note: t.note, by: userById(t.by)?.name ?? t.by, at: t.at, reported: t.reported, second: t.second } : null}
+          done={t ? { action: actLabel(t.action, t.ceir), agreed: t.agreed, reason: t.reason, note: t.note, by: userById(t.by)?.name ?? t.by, at: t.at, reported: t.reported, second: t.second } : null}
         />}
       </div>
       </details>
