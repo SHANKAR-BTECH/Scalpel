@@ -9,7 +9,7 @@ import { ago, inr, inrShort, count } from "@/lib/format";
 import { SortSelect } from "@/components/SortSelect";
 
 const SORTS = {
-  leaving: { label: "Most money at risk per minute", fn: (a: S, b: S) => b.here / Math.max(1, b.minutesToCashOut) - a.here / Math.max(1, a.minutesToCashOut) },
+  leaving: { label: "Live cases first, most money at risk per minute", fn: (_a: S, _b: S) => 0 },
   money: { label: "Most victims' money here", fn: (a: S, b: S) => b.here - a.here },
   urgent: { label: "Most urgent (money × victims ÷ minutes)", fn: (a: S, b: S) => b.priority - a.priority },
   newest: { label: "Newest complaint", fn: (a: S, b: S) => b.lastReportAt - a.lastReportAt },
@@ -20,6 +20,14 @@ type S = ReturnType<typeof model>["cases"][number] & { here: number; lastMoveAt:
 /** A case is "live" while its last ticket is under a day old: only then is "passes money on in ~N min" a real clock. */
 const LIVE_MS = 86_400_000;
 
+/** Golden hour first: live cases by money per minute, then the rest by money still here. */
+const atRiskFirst = (now: number) => (a: S, b: S) => {
+  const la = now - a.lastReportAt < LIVE_MS, lb = now - b.lastReportAt < LIVE_MS;
+  if (la !== lb) return la ? -1 : 1;
+  if (la) return b.here / Math.max(1, b.minutesToCashOut) - a.here / Math.max(1, a.minutesToCashOut);
+  return b.here - a.here;
+};
+
 export default async function Inbox({ searchParams }: { searchParams: Promise<{ sort?: string }> }) {
   await requireUser("officer", "supervisor");
   const { sort = "leaving" } = await searchParams;
@@ -27,7 +35,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   const m = model();
   const d = await desk();
   // Every figure here comes from the same calculation as the case page (lib/server/money.ts).
-  const cases: S[] = m.cases.map((c) => { const mo = caseMoney(d, c.id); return { ...c, here: mo?.here ?? c.catchable, lastMoveAt: mo?.lastMoveAt ?? null, holding: mo?.holding ?? [] }; }).sort(SORTS[key].fn);
+  const cases: S[] = m.cases.map((c) => { const mo = caseMoney(d, c.id); return { ...c, here: mo?.here ?? c.catchable, lastMoveAt: mo?.lastMoveAt ?? null, holding: mo?.holding ?? [] }; }).sort(key === "leaving" ? atRiskFirst(d.now) : SORTS[key].fn);
   const held = (c: S) => c.holding.filter((a) => d.holdByAccount.has(a));
   const hl = headline();
   const total = allHere(d);

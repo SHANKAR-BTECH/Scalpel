@@ -81,8 +81,11 @@ export function caseMoney(d: DeskLike, caseId: string): CaseMoney | null {
   // riding along in an account's everyday spending.
   for (const f of base.tr.flows) if (share(f.taint) >= 500_00) lastMoveAt = Math.max(lastMoveAt ?? 0, f.at);
   for (const x of base.tr.exits) if (share(x.taint) >= 500_00) lastMoveAt = Math.max(lastMoveAt ?? 0, x.at);
+  // Shown in whole rupees, the parts add up to the total to the rupee: "gone" is what is left of the loss once the
+  // other shown figures are taken away (it differs from the raw trace figure by at most a rupee or two of rounding).
+  const rup = (x: number) => Math.floor(Math.round(x) / 100) * 100;
   return {
-    lost: c.reported, here, scattered: base.scattered, gone: base.view.movedOut, takenOut,
+    lost: c.reported, here, scattered: base.scattered, gone: rup(c.reported) - rup(here) - rup(takenOut), takenOut,
     holding, small: [...h.keys()].filter((a) => !inList.has(a)).length,
     withCalls: lv ? { here: lv.view.catchable + lv.scattered, gone: lv.view.movedOut, calls } : null,
     lastMoveAt,

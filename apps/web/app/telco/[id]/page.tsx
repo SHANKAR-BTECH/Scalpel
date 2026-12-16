@@ -146,7 +146,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
     // A small map: the SIMs that reached a marked person first, at most 6.
     const hot = new Set(v.edges.filter(([, t]) => focus.includes(t)).map(([f]) => f));
     const sims = [...v.sims].sort((p1, p2) => Number(hot.has(p2.id)) - Number(hot.has(p1.id))).slice(0, 6);
-    return { ...v, sims, simsMore: v.simsMore + v.sims.length - sims.length, people: v.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `bank holds ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
+    return { ...v, sims, simsMore: v.simsMore + v.sims.length - sims.length, people: v.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `still at SDB Bank ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
   })();
   const ev = alertEvidence(a);
   const unitOf = (x: (typeof ev.sources)[number]) => { const u = x.unit === "entries" ? "switch log entries" : x.unit; return x.total === 1 ? u.replace(/s$/, "") : u; };
@@ -212,7 +212,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         const view = traceView(a);
         // The graph's people show what the bank can still hold from each one's payment.
         const here = new Map(at.links.map((l) => [l.key, l]));
-        const drawn = { ...view, people: view.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `bank holds ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
+        const drawn = { ...view, people: view.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `still at SDB Bank ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
         return <details className="card mt-5 p-4" id="full-record" data-testid="full-record" open={lead || work.state.misses.length >= 2 || undefined}><summary className="cursor-pointer"><h2 className="inline">Full record</h2></summary><div className="mt-3"><TelcoTrace alert={a.id} device={view.device} simCount={a.sims.length} view={drawn}
           links={at.links.map((l) => ({ ...l, review: l.review && !hideAi ? { verdict: l.review.verdict, reason: l.review.reason, by: who(l.review.by), at: when(l.review.at), code: l.review.code ?? null, recordsDisagree: l.review.recordsDisagree,
             facts: l.paid && l.review.verdict === "ruled-out" && (l.review.code ?? "OTHER") === "OTHER" ? factsOf(l.key) : [], refused: l.review.verdict === "ruled-out" || l.review.putBack ? refusedOf(l.key) : [],
