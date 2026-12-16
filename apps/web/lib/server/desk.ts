@@ -68,7 +68,7 @@ export interface HoldRow { hold: Hold; ref: string; caseId: string; requestId: s
   returned?: { at: number; by: string; order: { kind: OrderKind; ref: string }; split: SplitLine[] } }
 export interface CaseClosed { caseId: string; by: string; at: number; returned: number; released: number; holds: number; hash: string }
 export interface TelcoAsk { aid: string; caseId: string; kind: "IMEI" | "MSISDN" | "ROUTE"; value: string; note: string; by: string; at: number; done?: TelcoAction }
-export interface TelcoAction { kind: "IMEI" | "MSISDN" | "ROUTE"; value: string; outcome: "BLOCKED" | "REFUSED"; reasons: string[]; by: string; at: number; aid?: string }
+export interface TelcoAction { kind: "IMEI" | "MSISDN" | "ROUTE"; value: string; outcome: "BLOCKED" | "LIMITED" | "REFUSED"; reasons: string[]; by: string; at: number; aid?: string }
 export interface SimCheck { msisdn: string; swappedHoursAgo: number | null; at: number; by: string }
 
 /** One person-vs-AI decision on an account. Overruling a confident AI needs the supervisor's sign-off. */
@@ -1658,12 +1658,14 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   // Any bank request on this phone is answered by this decision, so the bank's case shows what Telco-A did.
   const cutsLine = (CUTS_LINE as readonly string[]).includes(act);
   for (const ask of dk.asks.filter((x) => !x.done && alertForTarget(x.value)?.id === a.id))
-    drafts.push({ at: now, actor: u.id, type: "TELCO_ACTION", caseId: ask.caseId, payload: { kind: ask.kind, value: ask.value, outcome: cutsLine ? "BLOCKED" : "REFUSED", reasons: cutsLine ? [] : [`Telco-A decided this on alert ${a.id}: ${lc(label)}.`], aid: ask.aid, signals: [], alert: a.id, decision: label } });
+    drafts.push({ at: now, actor: u.id, type: "TELCO_ACTION", caseId: ask.caseId, payload: { kind: ask.kind, value: ask.value, outcome: cutsLine ? "BLOCKED" : act === "REVERIFY" ? "LIMITED" : "REFUSED",
+      reasons: cutsLine ? [] : act === "REVERIFY" ? [`Outgoing calls stopped until the owner re-verifies (${a.id})`] : [`Telco-A decided this on alert ${a.id}: ${lc(label)}.`], aid: ask.aid, signals: [], alert: a.id, decision: label } });
   if (reported.length) drafts.push({ at: now, actor: "dot", type: "DOT_FRI", caseId, payload: { alert: a.id, msisdns: reported, band: "HIGH", source: "Telco-A report via DIP" } });
   // The bank hears which of its cases' payments followed calls on the line he cut (money links only, never call
   // records), with a clock to say whether it held the money. Links he ruled out are left off.
   const { alertTrace } = await import("./telcotrace");
-  const handLinks = cutsLine ? alertTrace(dk, a).links.filter((l) => l.paid && l.paidAt && l.caseId && !l.alsoOn && (l.review?.verdict === "kept" || opts.verdicts?.[l.key] === "putback"))
+  // A re-verify stops the line's outgoing calls too: the bank hears the same money links, on the same clock.
+  const handLinks = cutsLine || act === "REVERIFY" ? alertTrace(dk, a).links.filter((l) => l.paid && l.paidAt && l.caseId && !l.alsoOn && (l.review?.verdict === "kept" || opts.verdicts?.[l.key] === "putback"))
     .map((l) => ({ caseId: l.caseId!, who: l.who, paid: l.paid!, paidAt: l.paidAt!, stillHere: l.stillHere ?? 0 })) : [];
   const hid = id("HO");
   if (handLinks.length) drafts.push({ at: now, actor: u.id, type: "TELCO_HANDOFF", caseId, payload: { hid, alert: a.id, action: act, due: now + HANDOFF_CLOCK, links: handLinks } });
@@ -1690,7 +1692,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   if (!agreed && !lighter) notes.push({ at: now, to: "meera", text: `${u.name} (Telco-A) overruled Telco-A's AI on ${a.title}: ${label.toLowerCase()}.`, link: "/assure" });
   for (const cid of new Set(handLinks.map((l) => l.caseId))) {
     const n = handLinks.filter((l) => l.caseId === cid).length;
-    notes.push({ at: now, to: "priya", text: `Telco-A cut the line that called ${n} victim${n === 1 ? "" : "s"} on ${cid}. Say within 2 hours whether the money is held.`, link: `/case/${cid}#telco-handoff` });
+    notes.push({ at: now, to: "priya", text: `Telco-A ${cutsLine ? "cut" : "limited"} the line that called ${n} victim${n === 1 ? "" : "s"} on ${cid}. Say within 2 hours whether the money is held.`, link: `/case/${cid}#telco-handoff` });
   }
   if (reviewAfter.length) { const { USERS } = await import("@/lib/users"); for (const x of USERS.filter((y) => y.lead)) notes.push({ at: now, to: x.id, text: `${u.name} cut ${a.title} and ruled out ${reviewAfter.length} paid link${reviewAfter.length === 1 ? "" : "s"}: review the rule-out.`, link: `/telco/${a.id}#ruleout-review` }); }
   if (notes.length) await s.notify(notes);
@@ -1888,7 +1890,7 @@ export async function telcoPrecheck(u: User, alertId: string, action: string, ce
   const cutsLine = (CUTS_LINE as readonly string[]).includes(act);
   const light = LIGHT_STEPS.includes(act);
   const reportN = reportableLinks(d, a).length;
-  const hand = cutsLine ? at.links.filter((l) => l.paid && l.caseId && !l.alsoOn && l.review?.verdict === "kept") : [];
+  const hand = cutsLine || act === "REVERIFY" ? at.links.filter((l) => l.paid && l.caseId && !l.alsoOn && l.review?.verdict === "kept") : [];
   const cases = [...new Set(hand.map((l) => l.caseId!))];
   const paidOut = at.links.filter((l) => l.paid && !l.alsoOn && l.review?.verdict === "ruled-out");
   const checked = paidOut.filter(l => l.review?.code && l.review.code !== "OTHER");
@@ -1914,7 +1916,7 @@ export async function telcoPrecheck(u: User, alertId: string, action: string, ce
     { label: "Trace", text: (() => { const here = at.links.filter((l) => l.paid && !l.alsoOn), kept = here.filter((l) => l.review?.verdict === "kept").length, out = here.filter((l) => l.review?.verdict === "ruled-out").length, other = at.links.filter((l) => l.paid && l.alsoOn).length;
       return `Of ${here.length} paid links here: ${kept} kept, ${out} ruled out${here.length - kept - out ? `, ${here.length - kept - out} open` : ""}${other ? ` (${other} more counted on other alerts)` : ""}${at.kept.paidLinks ? `; ${inr(at.kept.paid)} paid after a call` : ""}.`; })(), tone: "plain" },
     { label: "Who gets cut off", text: `${radius.lines[0] ?? "Nobody else."}${radius.genuine ? ` ${radius.genuine} genuine line${radius.genuine === 1 ? "" : "s"}.` : ""}`, tone: radius.genuine ? "warn" : "good" },
-    ...(cutsLine && hand.length ? [{ label: "The bank hears", text: `${hand.length} payment${hand.length === 1 ? "" : "s"} on ${cases.join(", ")} followed calls on this line; it can still hold ${inr(hand.reduce((t, l) => t + (l.stillHere ?? 0), 0))}. The bank has 2 hours to say whether it held the money. It never sees the call records.`, tone: "plain" as const }] : []),
+    ...((cutsLine || act === "REVERIFY") && hand.length ? [{ label: "The bank hears", text: `${hand.length} payment${hand.length === 1 ? "" : "s"} on ${cases.join(", ")} followed calls on this line; it can still hold ${inr(hand.reduce((t, l) => t + (l.stillHere ?? 0), 0))}. The bank has 2 hours to say whether it held the money. It never sees the call records.`, tone: "plain" as const }] : []),
     // Only an act that cuts a line can report, and only the phones the bank's officer signed as mules.
     ...(cutsLine && a.reportable && reportN ? [{ label: "DoT report", text: `${reportN} linked phone${reportN === 1 ? "" : "s"} can be reported (you choose below).`, tone: "plain" as const }] : []),
     { label: "Sign-off", text: ravi.length === 1 && ravi[0] === "" ? `Takes effect now. Ravi Menon reviews the ${checked.length} rule-out${checked.length === 1 ? "" : "s"} the records confirmed afterwards; if he puts ${checked.length === 1 ? "it" : "them"} back, the bank is told.` : ravi.length ? `Ravi Menon signs it on his own login, because ${ravi.join(" and ")}. Nothing changes on the network until he does.` : "Takes effect when you record it.", tone: ravi.length ? "warn" : "plain" },

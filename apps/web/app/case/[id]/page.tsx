@@ -198,6 +198,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
                     {rig && <p className="mt-1 text-[12.5px] muted">Cell {rig.cell}. {rig.kind === "simbox" ? "Its calls go out over the radio network through its own SIMs, so victims saw those SIMs' real numbers." : ""}</p>}
                     {dec ? <p className="mt-2 chip chip-wrap chip-good" data-testid="phone-decided">Telco-A decided on alert {al!.id}: {actLabel(dec.action, dec.ceir)}, {ago(dec.at, d.now)}</p>
                       : done ? <p className="mt-2 chip chip-good">Blocked by Telco-A {ago(done.at, d.now)}</p>
+                      : ask?.done?.outcome === "LIMITED" ? <p className="mt-2 chip chip-wrap chip-warn">Telco-A limited it: {ask.done.reasons[0]}</p>
                       : ask?.done ? <p className="mt-2 chip chip-wrap chip-bad">Telco-A did not block it: {plainRefusal(ask.done.reasons[0] ?? "")}</p>
                       : ask ? <p className="mt-2 chip chip-warn">Asked Telco-A {ago(ask.at, d.now)}</p>
                       : u.role === "officer" && (
@@ -249,7 +250,7 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "RETURNED": return `Held money returned to ${count((p.split as unknown[] ?? []).length, "victims")}`;
     case "CASE_CLOSED": return `${who} signed the case closed`;
     case "TELCO_ASK": return `${who} asked Telco-A to block ${p.kind === "IMEI" ? "handset" : "number"} ${p.value}`;
-    case "TELCO_ACTION": return `Telco-A ${p.outcome === "BLOCKED" ? "blocked" : "refused to block"} ${p.value}`;
+    case "TELCO_ACTION": return `Telco-A ${p.outcome === "BLOCKED" ? "blocked" : p.outcome === "LIMITED" ? "limited" : "refused to block"} ${p.value}`;
     case "EVIDENCE_EXPORTED": return `${who} downloaded the evidence file`;
     case "TRACE_SAVED": return `${who} saved the SIM trace for ${p.alert}, version ${p.version}`;
     case "TRAIL_SAVED": return p.source === "scalpel" ? `${who} ${p.version === 1 ? "started Scalpel's trace" : `re-ran the trace (version ${p.version})`}${typeof p.note === "string" && p.version !== 1 ? `: ${p.note}` : ""}` : `${who} saved the money trail, version ${p.version} (${count((p.pins as unknown[]).length, "pins")})`;

@@ -2214,3 +2214,36 @@ describe("Court round 3 F6: reasons fit the call, and a reason the record contra
     await returnDecide(imran, "RET-7", "CUT_OTHERS", others, "Only the reporter's own line is hers", "cut the SIMs she never bought");
   });
 });
+
+import { askTelco } from "@/lib/server/desk";
+describe("Court round 3 F7: a re-verify answers the bank truthfully and hands over the money links", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  const decideOn = async (id: string, act: TAction, reason: string) => {
+    const { aiDraftTrace } = await import("@/lib/server/tracecheck");
+    const a = alertById(id)!;
+    await askTelco(priya, a.cases[0]!, "MSISDN", a.value, "Victims were called from this number");
+    const pins = [...aiDraftTrace(id)!.pins, pin("police", a.value)];
+    await saveTrace(imran, id, pins, [], "");
+    await keepOne(imran, id);
+    await telcoDecide(imran, id, act, reason, "The owner must come to the store with ID", false, commit(id, pins, act));
+    const d = await desk();
+    const action = d.chain.find((e) => e.type === "TELCO_ACTION")!.payload as { outcome: string; reasons: string[] };
+    return { d, action, handoffs: d.chain.filter((e) => e.type === "TELCO_HANDOFF") };
+  };
+  it("REVERIFY: the bank's ask reads LIMITED and the kept paid links go to the bank on the 2-hour clock", async () => {
+    const { d, action, handoffs } = await decideOn("SIM-1", "REVERIFY", "Other");
+    expect(action.outcome).toBe("LIMITED");
+    expect(action.reasons[0]).toBe("Outgoing calls stopped until the owner re-verifies (SIM-1)");
+    const { alertTrace } = await import("@/lib/server/telcotrace");
+    const kept = alertTrace(d, alertById("SIM-1")!).links.filter((l) => l.paid && l.caseId && !l.alsoOn && l.review?.verdict === "kept");
+    expect(kept.length).toBeGreaterThan(0);
+    expect(handoffs).toHaveLength(1);
+    expect(d.asks.find((x) => x.value === alertById("SIM-1")!.value)!.done!.outcome).toBe("LIMITED");
+  });
+  it("KEEP_LIVE: still REFUSED, and no hand-off", async () => {
+    // FWD-1 carries the police letter asking to keep the line live.
+    const { action, handoffs } = await decideOn("FWD-1", "KEEP_LIVE", "Police asked to keep it live");
+    expect(action.outcome).toBe("REFUSED");
+    expect(handoffs).toHaveLength(0);
+  });
+});
