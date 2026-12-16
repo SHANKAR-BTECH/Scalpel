@@ -68,7 +68,7 @@ export default async function Assure() {
             return (
               <li key={c.id}><Link href={`/assure/proof/${c.id}`} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] px-3 py-2 text-[13.5px] hover:bg-white/70" data-testid="proof-link">
                 <span><span className="mono">{c.id}</span> <span className="muted">· {c.title}</span></span>
-                <span className={`chip whitespace-normal text-right ${sg ? "chip-good" : n ? "chip-warn" : "chip-grey"}`} style={{ whiteSpace: "normal" }}>{sg ? "Signed" : n ? [heldN ? `${heldN} held` : "", waitN ? `${waitN} waiting` : "", n - heldN - waitN - signedN ? `${n - heldN - waitN - signedN} decided` : "", signedN ? `${signedN} signed by the officer` : ""].filter(Boolean).join(" · ") + ` of ${mine.length}` : "Not started"}</span>
+                <span className={`chip whitespace-normal text-right ${sg ? "chip-good" : n ? "chip-warn" : "chip-grey"}`} style={{ whiteSpace: "normal" }}>{sg ? "Signed" : n ? [heldN ? `${heldN} held` : "", waitN ? `${waitN} waiting` : "", n - heldN - waitN - signedN ? `${n - heldN - waitN - signedN} decided` : "", signedN ? `${signedN} signed by the officer` : ""].filter(Boolean).join(" · ") + ` of ${mine.length} holding ₹1,000+` : "Not started"}</span>
               </Link></li>
             );
           })}
