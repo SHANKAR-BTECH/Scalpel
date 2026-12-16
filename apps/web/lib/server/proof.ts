@@ -51,7 +51,8 @@ function issuesOf(d: Desk, account: string): { issues: string[]; owner: string |
   const issues: string[] = [];
   let owner: string | null = null;
   const dec = d.decisionByAccount.get(account);
-  const tr = d.trailOfAccount.get(account);
+  // The decision's own case trail (an account can sit on several cases' trails).
+  const tr = dec ? d.trails.get(dec.caseId) ?? d.trailOfAccount.get(account) : undefined;
   if (dec?.trail && tr && tr.version !== dec.trail.version) { issues.push(`Decided on trail version ${dec.trail.version}; the trail was saved again (version ${tr.version}) after the decision.`); owner = dec.by; }
   const p = dec?.pid ? d.proposals.find((x) => x.pid === dec.pid) : undefined;
   const rv = p?.review;
