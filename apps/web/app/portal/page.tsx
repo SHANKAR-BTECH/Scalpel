@@ -22,7 +22,7 @@ export default async function Portal() {
         </ActForm>
       </div>
       <div className="panel mt-4 p-4 text-[13px]" data-testid="demo-helper">
-        <p className="font-semibold">Reference to try</p>
+        <p className="font-semibold">Sample holds (simulation)</p>
         {demo.length === 0 ? <p className="mt-1 muted">No holds yet.</p> : (
           <ul className="mt-1 space-y-0.5">{demo.map((h) => { const v = m.accounts.get(h.hold.account)!; return <li key={h.ref}><span className="mono">{h.ref}</span> · phone ending <span className="mono">{v.a.phone.slice(-4)}</span> <span className="muted">({holderName(v.a)})</span></li>; })}</ul>
         )}

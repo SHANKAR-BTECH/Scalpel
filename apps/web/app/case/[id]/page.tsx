@@ -135,7 +135,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
         // The tickets and the finished check are two folds in one outline; an unfinished check is its own step below.
         const evidence = <EvidenceStep caseId={c.id} packet={evidencePacket(c.id)} canDecide={u.role === "officer"} open={false}
           asks={(d.policeAsks.get(c.id) ?? []).map((x) => ({ what: x.what, to: x.to, by: userById(x.by)?.name ?? x.by, ago: ago(x.at, d.now) }))} />;
-        const saved = intake ? { by: userById(intake.by)?.name ?? intake.by, answers: intake.answers, leftOut } : trail ? { by: "nobody (the trail was started before the check)", answers: {}, leftOut: 0 } : null;
+        const saved = intake ? { by: userById(intake.by)?.name ?? intake.by, answers: intake.answers, leftOut } : trail ? { by: "", answers: {}, leftOut: 0 } : null;
         const check = <IntakeStep caseId={c.id} summary={summary} checks={checks} canDecide={u.role === "officer"} payments={c.complaints.length} total={paid} saved={saved} />;
         return saved ? <div className="fold-group mt-5">{evidence}{check}</div>
           : <><div className="fold-group mt-5">{evidence}</div><div className="mt-5">{check}</div></>;
