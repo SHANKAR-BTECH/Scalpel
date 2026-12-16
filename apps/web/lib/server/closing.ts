@@ -3,6 +3,8 @@
  * split between victims pro rata to each victim's money still traced in the account; a person checks it.
  */
 import { model, W } from "./world";
+import { holdBasis } from "./money";
+import type { Desk } from "./desk";
 
 /** Below this, the press and the MHA SOP (unverified) describe a police restoration route without a court order. */
 export const POLICE_RESTORE_BELOW = 50_000_00;
@@ -11,14 +13,15 @@ export type OrderKind = keyof typeof ORDER_KINDS;
 
 export interface SplitLine { victim: string; complaint: string; name: string; amount: number }
 
-/** Split `amount` held on `account` between the case's victims, pro rata to what each still has in it. Sums to `amount`. */
-export function returnSplit(account: string, caseId: string, amount: number): SplitLine[] {
+/**
+ * Split `amount` held on `account` between the victims, pro rata to what each still has in it on the trace the hold
+ * was sized on (holdBasis). Sums to `amount`; no victim's line is more than her own money traced in the account.
+ */
+export function returnSplit(d: Pick<Desk, "trails">, account: string, caseId: string, amount: number): SplitLine[] {
   const m = model();
   const c = m.cases.find((x) => x.id === caseId);
-  const v = m.accounts.get(account);
-  if (!c || !v) return [];
-  // Every victim whose money is in the account shares in it, whichever case their complaint sits on: an account
-  // reached by two cases never pays one case's victims with the other's money.
+  if (!c || !m.accounts.has(account)) return [];
+  const v = holdBasis(d, caseId, account);
   const shares = Object.entries(v.victimShares).filter(([, s]) => s > 0)
     .map(([victim, s]) => ({ cp: c.complaints.find((x) => x.victim === victim) ?? W.complaints.find((x) => x.victim === victim)!, s }))
     .filter((x) => x.cp);

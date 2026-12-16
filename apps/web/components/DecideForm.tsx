@@ -133,7 +133,7 @@ export function DecideForm({ suggest, alert, options, trace, labels, reasons, bl
       {reportable && linked.length > 0 && (
         <label className="flex items-start gap-3 rounded-2xl bg-[var(--phone-tint)] px-3.5 py-3 text-[13px]">
           <input type="checkbox" name="report" className="switch mt-0.5" data-testid="t-report" />
-          <span><b>Report to DoT</b> (through DIP). These Telco-A phones belong to accounts the bank's trace marks as likely mules on the same cases (that is all the record shows):
+          <span><b>Report to DoT</b> (through DIP), if you cut the line. These Telco-A phones belong to accounts the bank&apos;s officer signed as mules on the same cases:
             <span className="mt-1 block mono text-[12px]">{linked.map((l) => `${l.msisdn} (${l.name}, now ${l.band})`).join(" · ")}</span>
             <span className="mt-1 block muted">DoT can raise their fraud-risk rating to High. Banks see only that rating.</span>
           </span>

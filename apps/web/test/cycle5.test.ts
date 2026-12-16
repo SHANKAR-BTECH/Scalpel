@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryStore, useStore } from "@/lib/server/store";
 import { desk, sendPlan, callHolder, callBatch, openAccount, cleanGroup } from "@/lib/server/desk";
-import { draftPlan, movedPast, clueAgrees, BATCH_UNDER } from "@/lib/server/coworker";
+import { draftPlan, movedPast, clueAgrees, BATCH_UNDER, topUpOf, learningView } from "@/lib/server/coworker";
 import { liveCase, intakeChecks } from "@/lib/server/live";
 import { model, W } from "@/lib/server/world";
 import { userById } from "@/lib/users";
@@ -55,15 +55,21 @@ describe("the plan groups and the batch signature", () => {
 
 describe("the record tells the truth about a mule call", () => {
   beforeEach(() => useStore(new MemoryStore()));
-  it("Scalpel's draft stays the fair share, the top-up is Priya's change, and it never rides in Vikram's clean group", async () => {
+  it("Scalpel's draft stays the fair share, the top-up on Scalpel's own read is agreement, and it never rides in Vikram's clean group", async () => {
     const id = "CASE-001";
     await traceIt(priya, id);
     await sendPlan(priya, id, [], { opened: await signAll(priya, id) });
     const d = await desk();
     const sarita = d.decisions.find((x) => x.caseId === id && x.amount === 197375_00)!;
     expect(sarita.draft?.amount).toBe(167356_00);
-    expect(sarita.reviewed).toBe("change");
+    expect(sarita.reviewed).toBe("agree");
+    expect(topUpOf(sarita)).toBe(30019_00);
+    expect(sarita.changedAfterAi).toBe(false);
     expect(sarita.note).toMatch(/top-up ₹30,019/);
+    // The learning loop does not count her signing Scalpel's mule row as overruling Scalpel.
+    const hold = learningView(d).kinds.find((k) => k.choice === "HOLD")!;
+    expect(hold.overruled).toBe(0);
+    expect(learningView(d).topUps).toBeGreaterThanOrEqual(1);
     const g = cleanGroup(d, "vikram");
     expect(g.pids).not.toContain(sarita.pid);
     for (const pid of g.pids) { const x = d.decisions.find((y) => y.pid === pid)!; expect(x.amount).toBe(x.draft!.amount); }

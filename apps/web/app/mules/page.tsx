@@ -7,7 +7,7 @@ import { muleClues, clueClashes } from "@/lib/server/judge";
 import { MuleBoard, type MuleRow, type Link as Flow } from "@/components/MuleBoard";
 import { CountUp } from "@/components/CountUp";
 import { How } from "@/components/How";
-import { allHere, fairAccount } from "@/lib/server/money";
+import { allHere, fairAccount, holdBasis } from "@/lib/server/money";
 import { ROLE_LABEL } from "@/lib/server/desk";
 import { inr } from "@/lib/format";
 
@@ -46,6 +46,8 @@ export default async function Mules() {
         phone: v.phone?.msisdn ?? null, signs: v.a.signals.map((s) => SIGN[s]).filter(Boolean) as string[], devices,
         status: d.holdByAccount.has(id) ? "held" : d.pendingByAccount.has(id) ? "pending" : null, ins, outs,
         call: call ? { label: ROLE_LABEL[call.role], hold: call.amount } : null,
+        // Her mule call counts the holder's own money as spent first: the hold is sized on that figure, shown beside the fair share.
+        withCall: call?.role === "mule" ? holdBasis(d, c.id, id).traced : null,
       });
     }
   }

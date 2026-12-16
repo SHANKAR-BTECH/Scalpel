@@ -5,7 +5,7 @@
  * The rule: the headline is the trace's facts with every holder counted at a fair share (her labels never move it),
  * on the payments she confirmed and minus arrows she ruled "not scam money". Her mule calls show as a second figure.
  */
-import { liveCase, liveOfTrails, ruledOutMoney, type LiveCase } from "./live";
+import { liveAccount, liveCase, liveOfTrails, ruledOutMoney, type LiveCase } from "./live";
 import { model, W, type AccountView } from "./world";
 import type { Desk } from "./desk";
 
@@ -103,5 +103,22 @@ export function fairAccount(d: DeskLike, caseId: string, account: string): Accou
 export function victimHere(d: DeskLike, caseId: string, victim: string): number {
   const lv = fairTrace(d, caseId);
   if (!lv) return 0;
+  return Object.values(lv.tr.accounts).reduce((s, t) => s + (t?.taint?.[victim] ?? 0), 0);
+}
+
+/**
+ * The figures a hold is sized on: the officer's live trace for the case as one whole (her confirmed payments, the
+ * arrows she ruled out and her holder calls), the same view the hold check, Vikram's brief and the proof read.
+ * A victim's split, Meera's ratio and the victim's own page read this too, so a held share can never be more than
+ * the traced money it was sized on.
+ */
+export function holdBasis(d: Pick<Desk, "trails">, caseId: string, account: string): AccountView {
+  return liveAccount(d.trails, caseId, account);
+}
+
+/** One victim's own money at the bank on the trace the holds use (with the case's holder calls, if any). */
+export function victimOnHoldTrace(d: DeskLike, caseId: string, victim: string): number {
+  const lv = liveOfTrails(d.trails, caseId);
+  if (!lv) return victimHere(d, caseId, victim);
   return Object.values(lv.tr.accounts).reduce((s, t) => s + (t?.taint?.[victim] ?? 0), 0);
 }

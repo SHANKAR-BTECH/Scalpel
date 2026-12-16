@@ -49,6 +49,12 @@ export function presentedOwner(number: string) {
 }
 
 export const W = raw as unknown as WorldFile;
+// A SIM swap that leads to scam calls comes before them: the generator placed two swaps after the first call to a
+// victim. Put each one hours before its first call, so every screen tells the same order of events.
+for (const s of W.soloSims) {
+  const first = Math.min(...W.calls.filter((c) => c.imei === s.imei).map((c) => c.at));
+  if (Number.isFinite(first) && s.swappedAt >= first) s.swappedAt = first - 6 * 3_600_000;
+}
 
 // The mule-score model and the warning signs, worked out from the rows above (never read from the file).
 {

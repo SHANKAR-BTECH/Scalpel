@@ -16,7 +16,7 @@ import { model, policyNow, START, W, isProtectedNumber, holderName, GATEWAY, typ
 import type { User } from "@/lib/users";
 import { isLead } from "@/lib/users";
 import { aiView, REASONS, SIGNOFF_AT, CHOICE_LABEL, type Choice } from "./judge";
-import { alertById, alertForTarget, alertShown, traceLinks, paymentOwner, ACTION_LABEL, TREASONS, TELCO_PEERS, type TAction } from "./telco";
+import { alertById, alertForTarget, alertShown, traceLinks, paymentOwner, ACTION_LABEL, TREASONS, TELCO_PEERS, type TAction, type Linked } from "./telco";
 import { returnById, returnShown, returnCheck, outcomeLabel, type ReturnOutcome, type ReturnCheckKind } from "./returns";
 import { dotDraft, checkDraft, REPORTED } from "./drafts";
 import { leaById, officerLookup, LEA_MAX_DAYS, RANK_OK, type LeaOutcome } from "./lea";
@@ -653,10 +653,11 @@ export async function proposeReturn(u: User, holdId: string, orderKind: string, 
   must(ORDER_REF.test(ref), "Type the reference as it is written on the order: court or office letters, the order number and the year, e.g. CMM/123/2026.");
   const s = await store();
   const now = await demoNow(s);
-  const row = fold(await s.chain(), now).holds.find((h) => h.hold.id === holdId);
+  const dk = fold(await s.chain(), now);
+  const row = dk.holds.find((h) => h.hold.id === holdId);
   must(row && row.hold.state === "ACTIVE", "This hold is not active.");
   must(orderKind !== "POLICE" || row.hold.amount < POLICE_RESTORE_BELOW, "From ₹50,000 up, the money goes back only on a court order.");
-  const split = returnSplit(row.hold.account, row.caseId, row.hold.amount);
+  const split = returnSplit(dk, row.hold.account, row.caseId, row.hold.amount);
   must(split.length > 0, "No victim's money is traced in this account, so there is nobody to return it to.");
   const label = holderName(model().accounts.get(row.hold.account)!.a);
   await s.append([{ at: now, actor: u.id, type: "PROPOSE", caseId: row.caseId, payload: { pid: id("P"), kind: "RETURN", account: row.hold.account, amount: row.hold.amount, holdId, note: `${ORDER_KINDS[orderKind as OrderKind]}: ${ref}`, order: { kind: orderKind, ref }, split: split as unknown as Json } }], (c) => {
@@ -1108,16 +1109,16 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
     if (!c) continue;
     // A row her mule calls emptied (no victims' money reaches it any more) stays on her screen, but there is nothing to decide.
     if (r.emptied && r.choice !== "HOLD") continue;
-    // Scalpel's draft as the record keeps it: when she agrees with Scalpel's read, the figure that read gives (so an
-    // agreed mule call is not an overrule); otherwise the fair share. The fair share is kept as draftAmount too.
-    // Scalpel's draft as the record keeps it is always its fair share: a mule call's top-up is her change, so it is
-    // shown to Vikram as a change and never rides in his group of clean holds.
-    // (For any other call the draft is the fair share as the case now stands: a few rupees moved by her calls on other
-    // accounts are not a change she made here.)
+    // Scalpel's draft as the record keeps it is always its fair share. A mule call on Scalpel's own read adds the
+    // holder's own money counted as spent first: that top-up is agreement with Scalpel, not a change, but the amount
+    // differs from the draft, so the hold never rides in Vikram's group of clean holds and his brief asks for the path
+    // and amount checks. (For any other call the draft is the fair share as the case now stands: a few rupees moved by
+    // her calls on other accounts are not a change she made here.)
     const draft = { choice: r.choice, amount: r.choice === "HOLD" ? (c.role === "mule" ? r.draft : r.amount) : null };
+    const topUp = c.role === "mule" && (!c.scalpel || c.scalpel === "mule") && r.choice === "HOLD" && r.amount > r.draft;
     const note = [c.role === "mule" && r.amount !== r.draft ? `Mule call: own money counted as spent first (fair share ${inr(r.draft)} + top-up ${inr(shownDiff(r.amount, r.draft))})` : "", c.finding, c.reason].filter(Boolean).join(" · ");
-    await decideAccount(u, r.account, r.choice, ROLE_REASON[c.role], note, r.choice === "HOLD" ? r.amount : null, draft,
-      { draft, reviewed: (c.scalpel && c.scalpel !== c.role) || (r.choice === "HOLD" && r.amount !== draft.amount) ? "change" : "agree", flagged: (r.flag !== null && !(r.model?.disagree && r.flag.startsWith(r.model.disagree))) || c.check?.ok === false, spot: r.spot, draftWrong: false, caught: false,
+    await decideAccount(u, r.account, r.choice, ROLE_REASON[c.role], note, r.choice === "HOLD" ? r.amount : null, topUp ? { choice: r.choice, amount: r.amount } : draft,
+      { draft, reviewed: (c.scalpel && c.scalpel !== c.role) || (r.choice === "HOLD" && r.amount !== draft.amount && !topUp) ? "change" : "agree", flagged: (r.flag !== null && !(r.model?.disagree && r.flag.startsWith(r.model.disagree))) || c.check?.ok === false, spot: r.spot, draftWrong: false, caught: false,
         holderCall: c as unknown as Json, method: c.role === "mule" ? "own money first" : "fair share", draftAmount: r.draft }, true);
     if (r.choice === "HOLD") holds++;
   }
@@ -1511,6 +1512,14 @@ export function fastKeeps(d: Pick<Desk, "linkReviews"> & Partial<Pick<Desk, "lin
 }
 
 /** Steps that always need a second Telco-A analyst: blocking a whole gateway, or barring a handset many SIMs used. */
+/** Telco-A acts that cut a line off. */
+export const CUTS_LINE = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"] as const;
+/** The linked bank customers Telco-A may report to DoT: only accounts on which the bank's officer signed a mule call
+ *  on the case (never on the mule-score model alone). */
+export function reportableLinks(d: Pick<Desk, "trails">, a: { linked: Linked[] }): Linked[] {
+  return a.linked.filter((l) => l.caseId && d.trails.get(l.caseId)?.calls?.[l.account]?.role === "mule");
+}
+
 export function highImpact(a: { kind: string; sims: unknown[] }, act: TAction): boolean {
   return act === "BLOCK_ROUTE" || (act === "BAR_IMEI" && a.kind === "IMEI" && a.sims.length > 2);
 }
@@ -1588,8 +1597,10 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   }
   const second = opts.signedBy ? (await import("@/lib/users")).userById(opts.signedBy)?.name ?? opts.signedBy : "";
   const agreed = act === a.ai.suggest;
-  const fraudAction = act === "BAR_IMEI" || act === "BLOCK_ROUTE" || act === "SUSPEND_TRUNK" || act === "DISCONNECT" || act === "KEEP_LIVE" || act === "REVERIFY";
-  const reported = report && fraudAction && a.reportable ? a.linked.map((l) => l.msisdn) : [];
+  // Linked bank customers go to DoT only on an act that cuts a line, and only those the bank's officer signed a mule
+  // call on: never on the mule-score model alone, and never on a keep-live or re-verify.
+  const cutting = (CUTS_LINE as readonly string[]).includes(act);
+  const reported = report && cutting && a.reportable ? reportableLinks(dk, a).map((l) => l.msisdn) : [];
   const tid = id("TD");
   const caseId = a.cases[0] ?? "TELCO";
   const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [
@@ -1601,7 +1612,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
     drafts.unshift({ at: now, actor: opts.signedBy, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "kept", reason: opts.linkReasons?.[k] ?? "", putBack: true } });
   if (ceir && act === "BAR_IMEI") drafts.push({ at: now, actor: u.id, type: "CEIR_REQUEST", caseId, payload: { alert: a.id, imei: a.value, to: "DoT (CEIR)", basis: `Telco-A trace v${tr.version}` } });
   // Any bank request on this phone is answered by this decision, so the bank's case shows what Telco-A did.
-  const cutsLine = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"].includes(act);
+  const cutsLine = (CUTS_LINE as readonly string[]).includes(act);
   for (const ask of dk.asks.filter((x) => !x.done && alertForTarget(x.value)?.id === a.id))
     drafts.push({ at: now, actor: u.id, type: "TELCO_ACTION", caseId: ask.caseId, payload: { kind: ask.kind, value: ask.value, outcome: cutsLine ? "BLOCKED" : "REFUSED", reasons: cutsLine ? [] : [`Telco-A decided this on alert ${a.id}: ${lc(ACTION_LABEL[act])}.`], aid: ask.aid, signals: [], alert: a.id, decision: ACTION_LABEL[act] } });
   if (reported.length) drafts.push({ at: now, actor: "dot", type: "DOT_FRI", caseId, payload: { alert: a.id, msisdns: reported, band: "HIGH", source: "Telco-A report via DIP" } });
@@ -1830,7 +1841,7 @@ export async function telcoPrecheck(u: User, alertId: string, action: string): P
   const back = [...d.telcoPending].reverse().find((x) => x.alert === a.id && x.by === u.id);
   const locked = countLocked(d, a.id, u.id);
   const radius = blast(a, act);
-  const cutsLine = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"].includes(act);
+  const cutsLine = (CUTS_LINE as readonly string[]).includes(act);
   const hand = cutsLine ? at.links.filter((l) => l.paid && l.caseId && !l.alsoOn && l.review?.verdict === "kept") : [];
   const cases = [...new Set(hand.map((l) => l.caseId!))];
   const paidOut = at.links.filter((l) => l.paid && !l.alsoOn && l.review?.verdict === "ruled-out");
