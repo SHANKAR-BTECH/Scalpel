@@ -275,6 +275,9 @@ function sumOf(v: AccountView, lv: LiveCase | null, vs: Set<string>) {
 }
 const TYPE: Record<string, string> = { CURRENT: "Current", SALARY: "Salary", SAVINGS: "Savings" };
 
+/** Scalpel's doubt in one line: a fragment reads "I'm unsure of …"; a full sentence (a clash) reads "Unsure: …", one full stop. */
+export const doubtLine = (u: string) => /^[A-Z]/.test(u) ? `Unsure: ${u.trim().replace(/\.+$/, "")}.` : `I'm unsure of ${u.trim().replace(/\.+$/, "")}.`;
+
 /** Scalpel's draft plan for one case: every undecided account her saved trail reaches with ₹1,000 or more. */
 export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => string): DraftRow[] {
   const m = model();
@@ -351,7 +354,7 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
       flag, lean: null, fix: dr.ai.suggest === "HOLD" ? dr.ai.amount : 0, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
       evidence: ev,
       returned: back?.signoff ? { by: returnedBy(back.signoff.by), note: back.signoff.note } : null,
-      lane: "none", why1: oneLine(dr.choice, dr.amount, v, ai.clues ?? [], null), doubt: flag ?? (unsure[0] ? `I'm unsure of ${unsure[0]}.` : null),
+      lane: "none", why1: oneLine(dr.choice, dr.amount, v, ai.clues ?? [], null), doubt: flag ?? (unsure[0] ? doubtLine(unsure[0]) : null),
       sum: sumOf(v, lv, vs), proof: Math.floor(v.traced / 100) * 100, cap: ai.amount, model: mv,
     };
   });

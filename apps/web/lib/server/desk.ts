@@ -4,7 +4,7 @@
  * cannot approve the same proposal twice or approve their own proposal.
  */
 import { DeskError, must } from "./validate";
-import { inr, shownDiff, when as whenOf } from "@/lib/format";
+import { inr, restIsFree, shownDiff, when as whenOf } from "@/lib/format";
 import { createHash } from "node:crypto";
 import {
   verifyChain, createHold, applyEvent, clockViews, settle, evaluateGate,
@@ -749,7 +749,7 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
     const ref = holdRef(seq);
     drafts.push({ at: now, actor: u.id, type: "HOLD_PLACED", caseId: pre.caseId, payload: { pid, holdId, ref, account: pre.account, amount: pre.amount, requestId: v.request.id } });
     drafts.push({ at: now, actor: "system", type: "NOTICE_SENT", caseId: pre.caseId, payload: { holdId, ref, channel: "SMS and email" } });
-    notes.push({ to: `holder:${ref}`, text: `SDB Bank: ${inr(pre.amount)} in your account is on hold because of a police request linked to a fraud complaint.${model().accounts.get(pre.account)!.balance > pre.amount ? " The rest of your money is free to use." : ""} Reference ${ref}. Reply at the SDB Bank hold page.`, link: "/portal/status" });
+    notes.push({ to: `holder:${ref}`, text: `SDB Bank: ${inr(pre.amount)} in your account is on hold because of a police request linked to a fraud complaint.${restIsFree(model().accounts.get(pre.account)!.balance, pre.amount) ? " The rest of your money is free to use." : ""} Reference ${ref}. Reply at the SDB Bank hold page.`, link: "/portal/status" });
     notes.push({ to: pre.by, text: `${u.name} approved your hold of ${inr(pre.amount)} on ${holderName(v.a)}. Hold ${ref} placed and the holder told.`, link: `/case/${pre.caseId}` });
     notes.push({ to: "meera", text: `New hold ${ref}: ${inr(pre.amount)} on ${holderName(v.a)}`, link: "/assure" });
     msg = `Approved. Hold ${ref} placed and the account holder notified.`;

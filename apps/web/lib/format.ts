@@ -58,3 +58,7 @@ export function plainRefusal(r: string): string {
   const m = r.match(/^(\d+) signals \((\d+) telecom\); needs (\d+) incl\. (\d+) telecom/);
   return m ? `Not enough signs yet: ${m[1]} found (${m[2]} from the phone network). Telco-A needs ${m[3]}, including ${m[4]} from the phone network.` : r;
 }
+
+/** Is anything left free after a hold, as the screen shows it? Under ₹1 shows as "Free to use ₹0", so no "rest of
+ *  your balance" line goes with it. */
+export const restIsFree = (balance: number, hold: number) => balance - hold >= 100;

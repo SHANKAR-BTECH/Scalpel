@@ -63,7 +63,8 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
         {cases.map((c, i) => {
           const h = held(c);
           const withMoney = c.holding;
-          const pending = c.accounts.filter((a) => d.pendingByAccount.has(a)).length;
+          // Only this case's own proposals: an account shared with another case counts where it was proposed.
+          const pending = c.accounts.filter((a) => d.pendingByAccount.get(a)?.caseId === c.id).length;
           const started = d.trails.has(c.id);
           const linked = [...new Set(c.rigs.flatMap((r) => (m.casesOfRig.get(r) ?? []).filter((x) => x !== c.id)))];
           const live = d.now - c.lastReportAt < LIVE_MS;

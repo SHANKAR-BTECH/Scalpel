@@ -156,3 +156,25 @@ describe("the police paperwork point doesn't move a holder out of its group", ()
     expect(after.filter((r) => r.group === "mule").length).toBe(before.filter((r) => r.group === "mule").length);
   });
 });
+
+describe("small truths on the bank desk", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("a hold within ₹1 of the balance leaves nothing free: no 'rest of your balance' line", async () => {
+    const { restIsFree, inr } = await import("@/lib/format");
+    expect(restIsFree(100_050, 100_000)).toBe(false);
+    expect(inr(Math.max(0, 100_050 - 100_000))).toBe("₹0");
+    expect(restIsFree(100_100, 100_000)).toBe(true);
+  });
+  it("no doubt line reads 'unsure of High' or ends in '..'", async () => {
+    const { doubtLine } = await import("@/lib/server/coworker");
+    expect(doubtLine("High fraud-risk rating from DoT, but the statement looks ordinary.")).toBe("Unsure: High fraud-risk rating from DoT, but the statement looks ordinary.");
+    expect(doubtLine("whether the magistrate was told within 24 hours")).toBe("I'm unsure of whether the magistrate was told within 24 hours.");
+    for (const c of model().cases.slice(0, 6)) {
+      await traceIt(priya, c.id);
+      for (const r of draftPlan(await desk(), c.id, name)) {
+        expect(r.doubt ?? "").not.toMatch(/unsure of [A-Z]/);
+        expect(r.doubt ?? "").not.toMatch(/\.\./);
+      }
+    }
+  });
+});
