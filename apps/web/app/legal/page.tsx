@@ -52,7 +52,7 @@ export default function Legal() {
   return (
     <div className="mx-auto max-w-[900px]">
       <h1 className="mt-1">The law behind Scalpel</h1>
-      <p className="mt-2 muted">What each source says, how strong it is, and what Scalpel does with it. Each line was checked against the source on 30 Nov 2026.</p>
+      <p className="mt-2 muted">What each source says, how strong it is, and what Scalpel does with it. Read against the source on 30 Nov 2026. Where the rules engine still marks a source unverified, its card says so.</p>
       <ol className="mt-5 space-y-4" data-testid="legal-sources">
         {ROWS.map((r) => (
           <li key={r.title} className="card p-4">

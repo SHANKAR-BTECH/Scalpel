@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bot, Check, Lock, Scale } from "lucide-react";
 import type { TAction } from "@/lib/server/telco";
+import { LADDER } from "@/lib/ladder";
 import type { CallCheck, PinMeaning } from "@/lib/server/tracecheck";
 import { ActForm } from "./ActForm";
 import { callCheckAction, telcoDecideAction } from "@/app/actions";
@@ -41,7 +42,7 @@ export function DecideForm({ suggest, alert, options, trace, labels, reasons, bl
 
       <fieldset className="space-y-1.5">
         <legend className="label mb-1">1 · Your call</legend>
-        {trace.actions.filter((x) => options.includes(x.action)).map((x) => (
+        {trace.actions.filter((x) => options.includes(x.action)).sort((x, y) => LADDER.indexOf(x.action) - LADDER.indexOf(y.action)).map((x) => (
           <label key={x.action} data-ready={x.ready ? "yes" : "no"} data-testid={`opt-${x.action}`} className={`flex items-start gap-2.5 rounded-xl px-2.5 py-2 text-[14px] transition-colors ${x.ready ? "cursor-pointer hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" : "opacity-60"}`}>
             <input type="radio" name="action" value={x.action} disabled={!x.ready} checked={act === x.action} onChange={() => { setAct(x.action); setAnswers({}); }} className="mt-1 accent-[var(--phone)]" data-testid={`t-option-${x.action}`} />
             <span>{labels[x.action]}
@@ -133,7 +134,7 @@ export function DecideForm({ suggest, alert, options, trace, labels, reasons, bl
       {reportable && linked.length > 0 && (
         <label className="flex items-start gap-3 rounded-2xl bg-[var(--phone-tint)] px-3.5 py-3 text-[13px]">
           <input type="checkbox" name="report" className="switch mt-0.5" data-testid="t-report" />
-          <span><b>Report to DoT</b> (through DIP). These Telco-A phones belong to accounts the bank's trace marks as likely mules on the same cases (that is all the record shows):
+          <span><b>Report to DoT</b> (through DIP), if you cut the line. These Telco-A phones belong to accounts the bank&apos;s officer signed as mules on the same cases:
             <span className="mt-1 block mono text-[12px]">{linked.map((l) => `${l.msisdn} (${l.name}, now ${l.band})`).join(" · ")}</span>
             <span className="mt-1 block muted">DoT can raise their fraud-risk rating to High. Banks see only that rating.</span>
           </span>

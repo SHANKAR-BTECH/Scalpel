@@ -11,11 +11,13 @@ export interface MuleRow {
   status: "held" | "pending" | null; ins: Link[]; outs: Link[];
   /** The officer's signed call on this account, if any, and the hold it puts on the case page. */
   call?: { label: string; hold: number } | null;
+  /** Victims' money here on her mule call (own money counted as spent first), when she made one. */
+  withCall?: number | null;
 }
 
 const SORTS = { money: "Most victims' money here", score: "Highest score", passed: "Most money passed through", layer: "Closest to the victims" } as const;
 
-export function MuleBoard({ rows }: { rows: MuleRow[] }) {
+export function MuleBoard({ rows, auditor = false }: { rows: MuleRow[]; auditor?: boolean }) {
   const [q, setQ] = useState("");
   const [cs, setCs] = useState("all");
   const [dev, setDev] = useState("all");
@@ -54,7 +56,8 @@ export function MuleBoard({ rows }: { rows: MuleRow[] }) {
                     <div className="text-right">
                       <p className="money text-[16px] text-[var(--accent)]">{inr(r.traced)}</p>
                       <p className="text-[11.5px] muted">victims&apos; money here</p>
-                      {r.call && <p className="text-[11.5px]" data-testid="mule-call">Priya&apos;s call: hold {inr(r.call.hold)}</p>}
+                      {r.withCall != null && r.withCall !== r.traced ? <p className="text-[11.5px]" data-testid="mule-call">{inr(r.withCall)} with the mule call</p>
+                        : r.call && <p className="text-[11.5px]" data-testid="mule-call">Priya&apos;s call: hold {inr(r.call.hold)}</p>}
                     </div>
                   </div>
                   <div className="mt-2 flex items-center gap-2">
@@ -97,7 +100,8 @@ export function MuleBoard({ rows }: { rows: MuleRow[] }) {
             <MiniNet r={cur} />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <p className="text-[12.5px] muted">{cur.devices.length > 0 ? `Scam calls in this case came from: ${cur.devices.join(", ")}` : ""}</p>
-              <a href={`/case/${cur.caseId}#acct-${cur.id}`} className="btn btn-primary btn-sm">Open in {cur.caseId}</a>
+              {auditor ? <a href={`/assure/proof/${cur.caseId}`} className="btn btn-primary btn-sm" data-testid="open-proof">Open proof for {cur.caseId}</a>
+                : <a href={`/case/${cur.caseId}#acct-${cur.id}`} className="btn btn-primary btn-sm">Open in {cur.caseId}</a>}
             </div>
           </div>
         )}

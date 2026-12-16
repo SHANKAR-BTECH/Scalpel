@@ -37,6 +37,12 @@ export const same = (a: string, b: string) => { const x = norm(a); return x.leng
     if (moved.has(s.call)) { s.originSim = GATEWAY.pilot; s.imei = GATEWAY.device; s.entry = GATEWAY.gateway; }
     else { s.presented = s.originSim; s.entry = "Local radio network"; }
   }
+  // The subscriber record's last swap is the same event as the world's swap (one source of truth for the date).
+  for (const s of W.soloSims) {
+    const sub = T.subscribers.find((x) => norm(x.msisdn) === norm(s.msisdn));
+    const last = sub?.swaps.at(-1);
+    if (last) last.at = s.swappedAt;
+  }
   const shared = T.routes.find((r) => r.lines.length) ?? { id: "", lines: [], devices: [] };
   T.routes = [{ id: GATEWAY.gateway, lines: shared.lines, devices: [GATEWAY.device] }];
   T.subscribers.push({

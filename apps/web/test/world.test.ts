@@ -39,3 +39,16 @@ describe("headline figures, one source", () => {
     expect(h.unheld + h.held).toBeCloseTo(h.catchable, 6);
   });
 });
+
+describe("SIM swaps come before the calls they lead to", () => {
+  it("every solo SIM is swapped before its first call to a victim, and the subscriber record says the same date", async () => {
+    const { W } = await import("@/lib/server/world");
+    const { T, norm } = await import("@/lib/server/telcodata");
+    for (const s of W.soloSims) {
+      const first = Math.min(...W.calls.filter((c) => c.imei === s.imei).map((c) => c.at));
+      expect(s.swappedAt).toBeLessThan(first);
+      const sub = T.subscribers.find((x) => norm(x.msisdn) === norm(s.msisdn));
+      if (sub?.swaps.length) expect(sub.swaps.at(-1)!.at).toBe(s.swappedAt);
+    }
+  });
+});

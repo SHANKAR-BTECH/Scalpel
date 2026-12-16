@@ -23,6 +23,8 @@ export default async function Status() {
   return (
     <div className="mx-auto max-w-[760px]">
       <p className="label">Hold <span className="mono">{ref}</span> · {W.bank.name}</p>
+      <p className="sim-topline" data-testid="sim-topline">Simulation with fictional data. Not legal advice.</p>
+      <div className="sim-watermark" aria-hidden data-testid="sim-watermark"><span>SIMULATION – NOT AN OFFICIAL ORDER</span></div>
       <h1 className="mt-1">{active ? `${inr(row.hold.amount)} of your money is on hold` : "Your hold has been lifted"}</h1>
       <section className="mt-5 grid gap-3 sm:grid-cols-3">
         <div className="card p-4"><p className="text-[13px] muted">On hold</p><p className="money text-[24px] text-[var(--accent)]" data-testid="held">{active ? inr(row.hold.amount) : "₹0"}</p></div>
@@ -31,7 +33,7 @@ export default async function Status() {
       </section>
       <section className="mt-5 card p-4">
         <h2>Why</h2>
-        <p className="mt-1 text-[14.5px]">The police sent a request (Cyber Crime Police Station, {v.request.issuer.station.replace("Cyber Crime PS, ", "")}) about a {c?.scamType.replace(/^./, (x) => x.toLowerCase())} fraud complaint. Money from that fraud reached your account. Only that amount is held; the rest of your balance is yours to use.</p>
+        <p className="mt-1 text-[14.5px]">The police sent a request (Cyber Crime Police Station, {v.request.issuer.station.replace("Cyber Crime PS, ", "")}) about a {c?.scamType.replace(/^./, (x) => x.toLowerCase())} fraud complaint. Money from that fraud reached your account. Only that amount is held{v.balance > row.hold.amount ? "; the rest of your balance is yours to use" : ""}.</p>
         <p className="mt-2 text-[13.5px] muted">This does not mean you did anything wrong. Many people receive scam money without knowing, for example as payment for goods.</p>
       </section>
       <section className="mt-4 card p-4" data-testid="explain">

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { verifyChain } from "@scalpel/engine";
 import { MemoryStore, PgStore, useStore, type Store } from "@/lib/server/store";
-import { decide, desk, holderReply, lockFindings, moveClock, phoneTarget, proposeHold, proposeRelease, telcoAct, uploadGrievance, DeskError } from "@/lib/server/desk";
+import { decide, desk, holderReply, lockFindings, moveClock, phoneTarget, proposeHold, proposeRelease, telcoAct, uploadGrievance, reportableLinks, DeskError } from "@/lib/server/desk";
 import { model, W, GATEWAY } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 
@@ -258,6 +258,12 @@ describe("Telco-A analyst decides with its AI", () => {
     await expect(telcoDecide(imran, a.id, "BAR_IMEI", "Signals match the suggestion", "", true)).rejects.toThrow(/Still missing/);
     await saveTrace(imran, a.id, rigPins(), ["many"], "");
     await expect(telcoDecide(imran, a.id, "BAR_IMEI", "Would cut off genuine customers", "", true)).rejects.toThrow(/Tick the pins/);
+    // Only accounts the bank's officer signed as mules can be reported: never on the mule-score model alone.
+    expect(reportableLinks(await desk(), a)).toHaveLength(0);
+    await traceIt(priya, l.caseId!);
+    const row = draftPlan(await desk(), l.caseId!, (x) => x).find((x) => x.account === l.account)!;
+    await callHolder(priya, l.caseId!, l.account, "mule", [row.cite ?? row.ledger[0]!.id], "Checked the statement and the holder's history", null, "");
+    expect(reportableLinks(await desk(), a).map((x) => x.msisdn)).toEqual([l.msisdn]);
     const r = await td(imran, a.id, "BAR_IMEI", "Would cut off genuine customers", "route has 2 business lines", true, commit(a.id, rigPins(), "BAR_IMEI"));
     expect(r.message).toMatch(/Reported to DoT/);
     const d = await desk();
@@ -298,6 +304,22 @@ describe("Telco-A analyst decides with its AI", () => {
     expect(forged.empty).toHaveLength(0); // a "no letter" pin is a finding, and it backs nothing
     expect(forged.pins.find((x) => x.kind === "police")!.positive).toBe(false);
     expect(forged.actions.find((x) => x.action === "KEEP_LIVE")?.ready ?? false).toBe(false);
+  });
+  it("a keep-live or re-verify never reports anyone to DoT, whatever the box says", async () => {
+    const a = alerts().find((x) => x.reportable && x.options.includes("KEEP_LIVE") && x.linked.length > 0);
+    if (!a) return;
+    for (const l of a.linked.filter((x) => x.caseId)) {
+      if (!(await desk()).trails.has(l.caseId!)) await traceIt(priya, l.caseId!);
+      const row = draftPlan(await desk(), l.caseId!, (x) => x).find((x) => x.account === l.account);
+      if (row) await callHolder(priya, l.caseId!, l.account, "mule", [row.cite ?? row.ledger[0]!.id], "Checked the statement and the holder's history", null, "");
+    }
+    expect(reportableLinks(await desk(), a).length).toBeGreaterThan(0);
+    const pins = (await import("@/lib/server/tracecheck")).aiDraftTrace(a.id)?.pins ?? [];
+    if (pins.length) await saveTrace(imran, a.id, pins, [], "");
+    let decided = false;
+    try { await telcoDecide(imran, a.id, "KEEP_LIVE", "Signals match the suggestion", "", true); decided = true; } catch (e) { (globalThis as { __keepLiveWhy?: string }).__keepLiveWhy = String(e); }
+    expect((await desk()).fri.size).toBe(0);
+    if (decided) expect((await desk()).telcoByAlert.get(a.id)!.reported).toEqual([]);
   });
   it("a lookalike is never reported, and call records go only to police", async () => {
     await saveTrace(imran, "BIZ-1", bizPins(), [], "");
@@ -1274,15 +1296,19 @@ describe("Review fixes (2 Dec)", () => {
     expect(ownWords("x::y the a b c d")).toBe(false);
     expect(ownWords("The reports say the caller pretends to be the bank")).toBe(true);
   });
-  it("an account two cases reached returns its money to every victim in it, not one case's", async () => {
+  it("an account two cases reached returns a hold's money to the victims it was sized on, never more than each one's share", async () => {
     const { returnSplit } = await import("@/lib/server/closing");
+    const { holdBasis } = await import("@/lib/server/money");
     const m = model();
     const multi = [...m.accounts.values()].find((v) => m.cases.filter((c) => c.accounts.includes(v.a.id)).length > 1 && v.traced > 0)!;
     const c = m.cases.find((x) => x.accounts.includes(multi.a.id))!;
-    const lines = returnSplit(multi.a.id, c.id, multi.traced);
-    const victims = Object.entries(multi.victimShares).filter(([, s]) => s > 0).length;
+    const d = await desk();
+    const basis = holdBasis(d, c.id, multi.a.id);
+    const lines = returnSplit(d, multi.a.id, c.id, basis.traced);
+    const victims = Object.entries(basis.victimShares).filter(([, s]) => s > 0).length;
     expect(lines.length).toBe(victims);
-    for (const l of lines) expect(Math.abs(l.amount - (multi.victimShares[l.victim] ?? 0))).toBeLessThanOrEqual(1);
+    expect(lines.reduce((t, l) => t + l.amount, 0)).toBe(basis.traced);
+    for (const l of lines) expect(Math.abs(l.amount - (basis.victimShares[l.victim] ?? 0))).toBeLessThanOrEqual(100);
   });
   it("every suggested hold is whole rupees", () => {
     for (const v of model().accounts.values()) expect(v.suggested % 100).toBe(0);

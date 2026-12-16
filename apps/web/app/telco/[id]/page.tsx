@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { W } from "@/lib/server/world";
-import { alertById, alertShown, traceView, ACTION_LABEL, TREASONS, TELCO_PEERS } from "@/lib/server/telco";
+import { alertById, alertShown, traceView, byLadder, ACTION_LABEL, TREASONS, TELCO_PEERS } from "@/lib/server/telco";
 import { WatchLink, DraftPanel } from "@/components/Slice3Panels";
 import { dotDraft, REPORTED } from "@/lib/server/drafts";
 import { NumberTrace } from "@/components/NumberTrace";
@@ -22,7 +22,7 @@ import { alertTrace } from "@/lib/server/telcotrace";
 import { TelcoHandoffStatus } from "@/components/TelcoHandoff";
 import { AlertDesk } from "@/components/AlertDesk";
 import { RuleoutPanel } from "@/components/RuleoutPanel";
-import { reviewsHash, needsLinkReason, highImpact, rechecksDue, RULEOUT_CODES, signoffNeeds, ruleoutFacts, fastKeeps, myPieces, myLinks, countLocked, COUNT_TRIES, evidenceGaps, FAST_BULK_MS, aiRuleCheck, crossSample, paidHereOf } from "@/lib/server/desk";
+import { reportableLinks, reviewsHash, needsLinkReason, highImpact, rechecksDue, RULEOUT_CODES, signoffNeeds, ruleoutFacts, fastKeeps, myPieces, myLinks, countLocked, COUNT_TRIES, evidenceGaps, FAST_BULK_MS, aiRuleCheck, crossSample, paidHereOf } from "@/lib/server/desk";
 import { isLead, USERS } from "@/lib/users";
 import { alertHere } from "@/lib/server/telcotrace";
 import { pieceKeys, PIECE_TITLE } from "@/lib/server/telcoevidence";
@@ -146,7 +146,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
     // A small map: the SIMs that reached a marked person first, at most 6.
     const hot = new Set(v.edges.filter(([, t]) => focus.includes(t)).map(([f]) => f));
     const sims = [...v.sims].sort((p1, p2) => Number(hot.has(p2.id)) - Number(hot.has(p1.id))).slice(0, 6);
-    return { ...v, sims, simsMore: v.simsMore + v.sims.length - sims.length, people: v.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `bank holds ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
+    return { ...v, sims, simsMore: v.simsMore + v.sims.length - sims.length, people: v.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `still at SDB Bank ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
   })();
   const ev = alertEvidence(a);
   const unitOf = (x: (typeof ev.sources)[number]) => { const u = x.unit === "entries" ? "switch log entries" : x.unit; return x.total === 1 ? u.replace(/s$/, "") : u; };
@@ -212,7 +212,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         const view = traceView(a);
         // The graph's people show what the bank can still hold from each one's payment.
         const here = new Map(at.links.map((l) => [l.key, l]));
-        const drawn = { ...view, people: view.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `bank holds ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
+        const drawn = { ...view, people: view.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `still at SDB Bank ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
         return <details className="card mt-5 p-4" id="full-record" data-testid="full-record" open={lead || work.state.misses.length >= 2 || undefined}><summary className="cursor-pointer"><h2 className="inline">Full record</h2></summary><div className="mt-3"><TelcoTrace alert={a.id} device={view.device} simCount={a.sims.length} view={drawn}
           links={at.links.map((l) => ({ ...l, review: l.review && !hideAi ? { verdict: l.review.verdict, reason: l.review.reason, by: who(l.review.by), at: when(l.review.at), code: l.review.code ?? null, recordsDisagree: l.review.recordsDisagree,
             facts: l.paid && l.review.verdict === "ruled-out" && (l.review.code ?? "OTHER") === "OTHER" ? factsOf(l.key) : [], refused: l.review.verdict === "ruled-out" || l.review.putBack ? refusedOf(l.key) : [],
@@ -231,13 +231,13 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         {(() => {
           const pend = [...d.telcoPending].reverse().find((x) => x.alert === a.id);
           const ran = Boolean(tr?.pins.some((x) => x.kind === "police"));
-          const opts = (chk ?? checkTrace(a.id, [])).actions.filter((x) => a.options.includes(x.action));
+          const opts = byLadder((chk ?? checkTrace(a.id, [])).actions.filter((x) => a.options.includes(x.action)));
           return <AlertDesk alert={a.id} title={a.title} labels={ACTION_LABEL} reasons={TREASONS}
             ai={hideAi ? { suggest: a.options[0]!, confidence: 0, drivers: [] } : { suggest: a.ai.suggest, confidence: a.ai.confidence, drivers: a.ai.drivers }}
             hurt={a.options.map((o) => ({ action: o, genuine: blasts[o]!.genuine, line: blasts[o]!.lines[1] ?? blasts[o]!.lines[0] ?? "", second: blasts[o]!.second, high: highImpact(a, o) }))}
             checks={ran ? autoChecks(a.id).checks : null}
             options={opts.map((x) => (hideAi ? { action: x.action, ready: true, missing: [] } : { action: x.action, ready: x.ready, missing: x.missing }))}
-            meanings={hideAi ? [] : chk?.pins ?? []} reportable={a.reportable} linked={a.linked.map((l) => l.msisdn)}
+            meanings={hideAi ? [] : chk?.pins ?? []} reportable={a.reportable} linked={reportableLinks(d, a).map((l) => ({ msisdn: l.msisdn, name: l.name, caseId: l.caseId }))}
             pending={pend && pend.status === "pending" ? (() => {
               // Before the shift lead records his own call, the analyst's call is not sent to his screen at all.
               const hide = pend.by !== me.id && !pend.blind;
@@ -312,7 +312,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         {hideAi ? <p className="text-[13px] muted" data-testid="tools-hidden">The workbench shows the AI&apos;s suggestion and the analyst&apos;s pins: it opens {pendNow ? "after you record your own call" : "when the analyst asks you to sign and you have recorded your own call"}.</p> : <NumberTrace lead={lead}
           a={a} view={traceView(a)} labels={ACTION_LABEL} reasons={TREASONS} now={d.now} trace={trace} needs={checkTrace(a.id, []).actions} packetAt={d.packets.get(a.id) ?? null}
           blasts={blasts} peers={TELCO_PEERS} groups={groups} groupLog={groupLog} shops={shops} groupLabels={GROUP_LABEL}
-          linked={a.linked.map((l) => ({ ...l, band: BAND[band(l.msisdn)] ?? band(l.msisdn) }))}
+          linked={reportableLinks(d, a).map((l) => ({ ...l, band: BAND[band(l.msisdn)] ?? band(l.msisdn) }))}
           done={t ? { action: ACTION_LABEL[t.action], agreed: t.agreed, reason: t.reason, note: t.note, by: userById(t.by)?.name ?? t.by, at: t.at, reported: t.reported, second: t.second } : null}
         />}
       </div>

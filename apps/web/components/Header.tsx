@@ -35,9 +35,8 @@ export async function Header() {
     // The same count as the "need you" line on /telco: alerts not yet decided or waiting on a sign-off, open bank
     // requests, returns, police requests, due re-checks and pending signatures.
     const waiting = new Set(d.telcoPending.filter((x) => x.status === "pending").map((x) => x.alert));
-    badge["/telco"] = d.asks.filter((a) => !a.done).length + alerts().filter((a) => alertShown(a, d.telcoByAlert) && !d.telcoByAlert.has(a.id) && !waiting.has(a.id)).length
-      + returnItems().filter((r) => returnShown(r, d.telcoByAlert) && !d.returnByItem.has(r.id)).length + d.telcoPending.filter((x) => x.status === "pending" && x.by !== u.id).length
-      + leaRequests().filter(r => !d.leaByReq.has(r.id)).length + rechecksDue(d).filter(r => r.t.by === u.id).length;
+    // Alerts only, the same count as the "Alerts open" tile: record requests have their own tab and badge.
+    badge["/telco"] = alerts().filter((a) => alertShown(a, d.telcoByAlert) && !d.telcoByAlert.has(a.id) && !waiting.has(a.id)).length;
   }
   if (d && u?.role === "telco") badge["/telco/police"] = leaRequests().filter((r) => !d.leaByReq.has(r.id)).length;
   // The shift lead's desk is his sign-offs: the badge counts only what waits for his signature.
@@ -62,7 +61,7 @@ export async function Header() {
             <div className="flex items-center gap-2" data-testid="holder-bar">
               <LiveBell signedIn />
               <Link href="/portal/status" className="btn btn-sm whitespace-nowrap" data-testid="my-hold">My hold<span className="mono hidden sm:inline"> {ref}</span></Link>
-              <form action={logout}><button className="btn btn-ghost btn-sm whitespace-nowrap" data-testid="holder-logout">Log out</button></form>
+              <form action={logout}><button className="btn btn-ghost btn-sm whitespace-nowrap" data-testid="holder-logout">Sign out</button></form>
             </div>
           ) : (
             <StaffSignIn />

@@ -9,7 +9,7 @@ import { returnItems, returnShown, outcomeLabel } from "@/lib/server/returns";
 import { checkTrace } from "@/lib/server/tracecheck";
 import { alertForTarget, traceLinks } from "@/lib/server/telco";
 import { alertHere, alertTrace } from "@/lib/server/telcotrace";
-import { caseMoney } from "@/lib/server/money";
+import { allHere, caseMoney } from "@/lib/server/money";
 import { ASK_CLOCK, myPieces, countLocked, spotCandidates, rechecksDue } from "@/lib/server/desk";
 import { ActForm } from "@/components/ActForm";
 import { simCheckAction, telcoActAction, telcoSpotAction } from "@/app/actions";
@@ -195,7 +195,7 @@ export default async function Telco() {
         for (const a of openAsks) follow.push({ key: a.aid, text: `Bank request on ${a.value} (${a.caseId})`, href: "#asks", due: a.at + ASK_CLOCK, tone: "plain" });
         const replies = bankPending;
         return <ShiftDesk now={d.now} start={start} label={label} feed={feed} follow={follow}
-          stats={{ open: open.length, atRisk: open.reduce((t, a) => t + (hereOf.get(a.id) ?? 0), 0), replies, decided: d.telco.filter((t) => t.at >= start).length }} />;
+          stats={{ open: open.length, atRisk: allHere(d), replies, decided: d.telco.filter((t) => t.at >= start).length }} />;
       })()}
       <p className="mt-3 text-[14px]" data-testid="telco-need">{open.length + openAsks.length + backOpen.length + toSign.length + police.length + rechecks.length} need you: {count(open.length, "alerts")} to decide, {count(openAsks.length, "bank requests")}, {count(backOpen.length, "numbers")} coming back, {count(rechecks.length, "re-checks")}, {count(police.length, "police requests")}{toSign.length ? `, ${count(toSign.length, "calls")} to sign off` : ""}.{" "}Waiting on the bank for {count(bankPending, "replies")}.{waiting.length - toSign.length > 0 ? ` ${count(waiting.length - toSign.length, "calls")} waiting for Ravi to sign.` : ""}</p>
       <section className="card board mt-5" data-testid="alerts">

@@ -115,7 +115,8 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
           <div><dt className="text-[12px] muted">Already gone</dt><dd className="text-[20px]" data-testid="gone"><How v={inr(money.gone)} how="Victims' money that left the bank: cash at ATMs, crypto, gold, or other banks." />
             {withCalls && <span className="block text-[12px] muted">{inr(withCalls.gone)} with your {count(muleCount, "mule calls")}</span>}</dd></div>
           {ruled + outPays >= 100 && <div><dt className="text-[12px] muted">Taken out by you</dt><dd className="text-[20px]" data-testid="ruled-total"><How v={inr(ruled + outPays)} how={[ruled >= 100 && `${inr(ruled)} went along arrows you ruled "not scam money".`, outPays >= 100 && `${inr(outPays)} is the complaint you left out at the check.`].filter(Boolean).join(" ")} /></dd></div>}
-          <div><dt className="text-[12px] muted">Holds</dt><dd className="text-[20px]" data-testid="held-total"><How v={trail ? inr(drafted) : "—"} how={trail ? `Holds on the plan, waiting for Vikram, or placed (${inr(heldTotal)} placed).` : "Scalpel drafts holds after the trace."} />
+          <div><dt className="text-[12px] muted">Holds proposed</dt><dd className="text-[20px]" data-testid="held-total"><How v={trail ? inr(drafted) : "—"} how={trail ? `Holds on the plan, waiting for Vikram, or placed (${inr(heldTotal)} placed).` : "Scalpel drafts holds after the trace."} />
+            {trail && <span className="block text-[12px] muted" data-testid="held-placed">{inr(heldTotal)} placed</span>}
             {trail && drafted !== fairDrafted && <span className="block text-[12px] muted">fair share {inr(fairDrafted)}</span>}</dd></div>
         </dl>
       </div>
@@ -264,7 +265,7 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "REVIEW_FINDINGS": return `${who} recorded their checks of the hold${p.afterAssistant ? " (revised)" : ""}`;
     case "PROOF_CHECK": return `${who} spot-checked a hold on ${acct}: ${p.ok ? "it matched the record" : "it did not match the record"}`;
     case "PROOF_SIGNED": return `${who} signed the proof of the case's holds`;
-    case "SEED_HOLDS": return "Four holds were placed for the supervisor's review";
+    case "SEED_HOLDS": return "Four holds were waiting for the supervisor's review";
     case "CLOCK_MOVED": return `${who} moved the clock on ${count(Number(p.days) || 0, "days")}`;
     case "LEA_CHECK": return `${who} checked a police request (${p.ref}): ${p.ok ? "it matched" : "it did not match"}`;
     case "LEA_DECISION": return `${who} decided a police request: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;

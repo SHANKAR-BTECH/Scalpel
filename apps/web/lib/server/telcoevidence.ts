@@ -38,7 +38,7 @@ export interface Evidence { pieces: EvidencePiece[]; claims: ClaimRow[]; excepti
 
 const pct = (x: number) => (x > 0 && x < 0.01 ? "under 1%" : `${Math.round(x * 100)}%`);
 const DAY = 86_400_000;
-const gapText = (ms: number) => { const h = Math.max(1, Math.round(ms / 3_600_000)); return h < 48 ? `${h} hour${h === 1 ? "" : "s"}` : `${Math.round(h / 24)} days`; };
+const gapText = (ms: number) => { const h = Math.max(1, Math.round(Math.abs(ms) / 3_600_000)); const t = h < 48 ? `${h} hour${h === 1 ? "" : "s"}` : `${Math.round(h / 24)} days`; return ms < 0 ? `${t} before the swap` : `${t} later`; };
 const day = (t: number) => new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
 /** The SIMs of an alert's line: every SIM that sat in the handset, or the one number. */
@@ -121,7 +121,7 @@ function build(a: Alert) {
       ...[...shops.values()].filter((x) => !x.verified).map((x) => ({ text: `${x.n} SIM${x.n === 1 ? "" : "s"} from ${x.name}, a shop that is not verified.`, tone: "bad" as const })),
       ...swapped.map((s) => {
         const years = s.activatedAt ? (s.swaps!.at(-1)!.at - s.activatedAt) / (365 * DAY) : 0;
-        return years >= 1 ? { text: `${s.msisdn} was swapped after ${Math.round(years)} years with the same owner: the owner may be a victim.`, tone: "warn" as const } : { text: `${s.msisdn} was swapped on a new connection.`, tone: "bad" as const };
+        return years >= 1 ? { text: `${s.msisdn} was swapped after ${Math.floor(years)} years with the same owner: the owner may be a victim.`, tone: "warn" as const } : { text: `${s.msisdn} was swapped on a new connection.`, tone: "bad" as const };
       }),
       ...police.map((s) => ({ text: `Police letter ${s.police!.ref} on ${s.msisdn}: ${s.police!.text}`, tone: "warn" as const })),
       ...(papers.length ? [{ text: `${papers.length} SIM${papers.length === 1 ? " is" : "s are"} on a registered business's papers.`, tone: "warn" as const }] : []),
@@ -177,7 +177,7 @@ function build(a: Alert) {
       if (!me) return { shows: "no SIM papers on file", piece: "papers" };
       const sw0 = me.swaps?.at(-1);
       const firstCall = a.calls.length ? Math.min(...a.calls.map((c) => c.at)) : null;
-      const shows = l.includes("swapped") && sw0 ? `swapped ${day(sw0.at)} at ${sw0.shop}${firstCall ? `; first call to a victim ${gapText(firstCall - sw0.at)} later` : ""}`
+      const shows = l.includes("swapped") && sw0 ? `swapped ${day(sw0.at)} at ${sw0.shop}${firstCall ? `; first call to a victim ${gapText(firstCall - sw0.at)}` : ""}`
         : l.includes("owned for") && me.activatedAt ? `on file since ${day(me.activatedAt)}${me.kycName ? ` (${me.kycName})` : ""}`
         : l.includes("forwarding") ? (me.forwarding ? `forwards calls to ${me.forwarding}` : "no forwarding on file")
         : l.includes("registered") ? (me.dlt ? `registered sender ${me.dlt.header} (${me.dlt.entity})` : me.bulk ? `company papers: ${me.bulk.company}` : "no business registration on file")

@@ -3,7 +3,7 @@ import { fairnessReport, verifyChain } from "@scalpel/engine";
 import { requireUser } from "@/lib/server/auth";
 import { desk, closeBlockers } from "@/lib/server/desk";
 import { headline, model, policyNow } from "@/lib/server/world";
-import { allHere, caseMoney } from "@/lib/server/money";
+import { allHere, caseMoney, holdBasis } from "@/lib/server/money";
 import { inr, pct, ago, count, day } from "@/lib/format";
 import { ActForm } from "@/components/ActForm";
 import { tamperAction, closeCaseAction } from "@/app/actions";
@@ -11,7 +11,7 @@ import { CHOICE_LABEL, REASONS, clueClashes } from "@/lib/server/judge";
 import { holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 import { LearningPanel } from "@/components/LearningPanel";
-import { learningView, catchesOf } from "@/lib/server/coworker";
+import { learningView, catchesOf, topUpOf } from "@/lib/server/coworker";
 import { alertById, ACTION_LABEL } from "@/lib/server/telco";
 import { GROUP_LABEL, ROLE_LABEL, type Decision } from "@/lib/server/desk";
 import { returnById, outcomeLabel, returnRecordOutcome } from "@/lib/server/returns";
@@ -19,7 +19,7 @@ import { returnById, outcomeLabel, returnRecordOutcome } from "@/lib/server/retu
 const GROUP: Record<string, string> = { small_shop: "Small shops", salaried: "Salaried", gig_worker: "Gig workers", student: "Students", pensioner: "Pensioners", homemaker: "Homemakers", other: "Others" };
 
 /** Did the person go with the AI? Against Scalpel's draft when there was one (choice and amount), else its suggestion. */
-const withAi = (x: Decision) => x.draft ? x.draft.choice === x.choice && (x.choice !== "HOLD" || x.draft.amount === x.amount) : x.agreed;
+const withAi = (x: Decision) => x.draft ? x.draft.choice === x.choice && (x.choice !== "HOLD" || x.draft.amount === x.amount || topUpOf(x) !== null) : x.agreed;
 
 export default async function Assure() {
   await requireUser("auditor");
@@ -28,9 +28,9 @@ export default async function Assure() {
   const policy = policyNow(d.now);
   const chainOk = await verifyChain(d.chain);
   const active = d.holds.filter((h) => h.hold.state === "ACTIVE");
-  // Every account with victim money in it: held amount (0 if none) against the traced amount.
-  const rows = [...m.accounts.values()].filter((v) => v.traced > 0).map((v) => ({ account: v.a.id, held: d.holdByAccount.get(v.a.id)?.hold.amount ?? 0, traced: v.traced, group: v.a.holder.group }));
-  const heldRows = rows.filter((r) => r.held > 0);
+  // Every held account: the amount held against the victims' money the hold was sized on (the officer's live trace,
+  // with her holder calls), the same figure as the hold check, Vikram's brief and the proof page.
+  const heldRows = active.map((h) => ({ account: h.hold.account, held: h.hold.amount, traced: holdBasis(d, h.caseId, h.hold.account).traced, group: m.accounts.get(h.hold.account)!.a.holder.group }));
   const hl = headline(new Map(heldRows.map((r) => [r.account, r.held])), allHere(d));
   const f = fairnessReport(heldRows);
   const overdue = active.filter((r) => r.clocks.some((c) => c.state === "EXPIRED")).length;
@@ -133,7 +133,7 @@ export default async function Assure() {
           <h2>Person and AI: every decision</h2>
           {people.length > 0 && <p className="text-[13px] muted">{count(people.length, "decisions")} · <span data-testid="agreed-opened">{people.filter((x) => withAi(x) && x.reviewed !== "unopened").length} agreed after looking</span> · <span data-testid="as-drafted">{people.filter((x) => withAi(x) && x.reviewed === "unopened").length} sent as drafted without opening</span> · <span data-testid="overruled">{people.filter((x) => !withAi(x)).length} changed the draft</span> · <span data-testid="changed-after-ai">{people.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>}
         </div>
-        {setup > 0 && <p className="mt-1 text-[12.5px] muted" data-testid="setup-note">{count(setup, "decisions")} made by the setup at reset {setup === 1 ? "is" : "are"} left out.</p>}
+        {setup > 0 && <p className="mt-1 text-[12.5px] muted" data-testid="setup-note">{count(setup, "decisions")} made by the system, not a person, {setup === 1 ? "is" : "are"} left out.</p>}
         {(() => {
           // Her signed calls on who holds the money, written to the record as she signs, before anything goes to Vikram.
           const signed = m.cases.flatMap((c) => Object.entries(d.trails.get(c.id)?.calls ?? {}).filter(([a]) => !d.decisionByAccount.has(a)).map(([a, k]) => ({ a, k, caseId: c.id })))
@@ -242,7 +242,7 @@ export default async function Assure() {
           <section className="mt-6 card p-4" data-testid="scorecard">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2>Supervisor as reviewer</h2>
-              <p className="text-[13px] muted">{count(rv.length, "holds")} decided on his review{seeds.length ? ` · ${seeds.filter((p) => p.status !== "pending").length} of ${seeds.length} setup holds done` : ""}</p>
+              <p className="text-[13px] muted">{count(rv.length, "holds")} decided on his review{seeds.length ? ` · ${seeds.filter((p) => p.status !== "pending").length} of ${seeds.length} holds waiting at reset done` : ""}</p>
             </div>
             <dl className="mt-3 grid gap-3 text-[14px] sm:grid-cols-4">
               <div><dt className="label">Holds with a problem, approved</dt><dd className={`money text-[20px] ${flawedApproved ? "text-[var(--bad)]" : ""}`} data-testid="sc-flawed">{flawedApproved}</dd></div>

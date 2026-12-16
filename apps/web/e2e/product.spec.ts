@@ -412,7 +412,8 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await expect(imran.getByTestId("call-ok")).toBeVisible();
   await imran.getByTestId("t-reason").selectOption("Signals match the suggestion");
   await imran.getByTestId("t-ceir").check();
-  await imran.getByTestId("t-report").check();
+  // No bank account on this case is signed as a mule yet, so there is nobody to report to DoT.
+  await expect(imran.getByTestId("t-report")).toHaveCount(0);
   await imran.getByTestId("telco-decide").click();
   // Barring a handset many SIMs have used is high impact: Ravi signs it on his own login before anything happens.
   await expect(imran.getByTestId("telco-decide-result")).toContainText("for sign-off", { timeout: 10_000 });
@@ -420,7 +421,7 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await imran.goto("/telco/RIG-1?more=1");
   // A SIM box uses no shared route, so the scorecard and he agree: bar the handset.
   await expect(imran.getByTestId("telco-decided")).toContainText("Agreed with the AI", { timeout: 10_000 });
-  await expect(imran.getByTestId("telco-decided")).toContainText("Sent to DoT with the decision");
+  await expect(imran.getByTestId("telco-decided")).not.toContainText("Sent to DoT with the decision");
   await imran.getByTestId("replay-trace").click();
   await expect(imran.getByTestId("trace-done")).toBeVisible({ timeout: 15_000 });
   await imran.getByTestId("police-packet").click();
@@ -708,6 +709,13 @@ test("Meera's proof: freeze-as-asked against the team, a sampled line re-checked
   await expect(vikram.getByTestId("flash")).toContainText("Hold H-", { timeout: 10_000 });
 
   const meera = await as(browser, "meera");
+  // Her case links open the proof, never another person's sign-in.
+  await meera.goto("/holds");
+  await meera.getByTestId("hold-row").first().getByRole("link").first().click();
+  await meera.waitForURL("**/assure/proof/CASE-001");
+  await meera.goto("/mules");
+  await meera.getByTestId("mule-row").first().click();
+  await expect(meera.getByTestId("open-proof")).toHaveAttribute("href", /\/assure\/proof\/CASE-/);
   await meera.goto("/assure");
   await meera.getByTestId("proof-link").first().click();
   await meera.waitForURL("**/assure/proof/CASE-001");
@@ -878,9 +886,9 @@ test("Lakshmi's \"Not my number\" report: he looks up her ID, cuts what she neve
 test("Vikram works Scalpel's brief on the four demo seeds; Scalpel itself flags the hold whose money path starts at a salary", async ({ browser }) => {
   const admin = await as(browser, "asha");
   await admin.getByTestId("reset").click();
-  await expect(admin.getByTestId("reset-result")).toContainText("four setup holds");
+  await expect(admin.getByTestId("reset-result")).toContainText("four holds waiting");
   await admin.reload();
-  // No answer key in the product: the admin page only shows the order of the setup holds.
+  // No answer key in the product: the admin page says nothing about what each waiting hold holds.
   await expect(admin.getByTestId("answer-key")).toHaveCount(0);
   const vikram = await as(browser, "vikram");
   await vikram.goto("/approvals");
@@ -1010,7 +1018,7 @@ test("Priya rules a money move 'not scam money': Scalpel re-runs the trace, hold
   test.setTimeout(90_000);
   const p = await as(browser, "priya");
   await startTrace(p);
-  const before = await p.getByTestId("held-total").innerText();
+  const before = await p.getByTestId("held-total").textContent() ?? "";
   // An arrow into an account Scalpel drafted a hold on.
   await expect(p.getByTestId("replay-trace")).toBeVisible({ timeout: 20_000 });
   const held = await p.locator("[data-testid=plan-row][data-draft=HOLD]").evaluateAll((xs) => xs.map((x) => x.getAttribute("data-account")));

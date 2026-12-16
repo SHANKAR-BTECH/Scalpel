@@ -5,7 +5,7 @@
  * The rule: the headline is the trace's facts with every holder counted at a fair share (her labels never move it),
  * on the payments she confirmed and minus arrows she ruled "not scam money". Her mule calls show as a second figure.
  */
-import { liveCase, liveOfTrails, ruledOutMoney, type LiveCase } from "./live";
+import { liveAccount, liveCase, liveOfTrails, ruledOutMoney, type LiveCase } from "./live";
 import { model, W, type AccountView } from "./world";
 import type { Desk } from "./desk";
 
@@ -81,8 +81,11 @@ export function caseMoney(d: DeskLike, caseId: string): CaseMoney | null {
   // riding along in an account's everyday spending.
   for (const f of base.tr.flows) if (share(f.taint) >= 500_00) lastMoveAt = Math.max(lastMoveAt ?? 0, f.at);
   for (const x of base.tr.exits) if (share(x.taint) >= 500_00) lastMoveAt = Math.max(lastMoveAt ?? 0, x.at);
+  // Shown in whole rupees, the parts add up to the total to the rupee: "gone" is what is left of the loss once the
+  // other shown figures are taken away (it differs from the raw trace figure by at most a rupee or two of rounding).
+  const rup = (x: number) => Math.floor(Math.round(x) / 100) * 100;
   return {
-    lost: c.reported, here, scattered: base.scattered, gone: base.view.movedOut, takenOut,
+    lost: c.reported, here, scattered: base.scattered, gone: rup(c.reported) - rup(here) - rup(takenOut), takenOut,
     holding, small: [...h.keys()].filter((a) => !inList.has(a)).length,
     withCalls: lv ? { here: lv.view.catchable + lv.scattered, gone: lv.view.movedOut, calls } : null,
     lastMoveAt,
@@ -103,5 +106,22 @@ export function fairAccount(d: DeskLike, caseId: string, account: string): Accou
 export function victimHere(d: DeskLike, caseId: string, victim: string): number {
   const lv = fairTrace(d, caseId);
   if (!lv) return 0;
+  return Object.values(lv.tr.accounts).reduce((s, t) => s + (t?.taint?.[victim] ?? 0), 0);
+}
+
+/**
+ * The figures a hold is sized on: the officer's live trace for the case as one whole (her confirmed payments, the
+ * arrows she ruled out and her holder calls), the same view the hold check, Vikram's brief and the proof read.
+ * A victim's split, Meera's ratio and the victim's own page read this too, so a held share can never be more than
+ * the traced money it was sized on.
+ */
+export function holdBasis(d: Pick<Desk, "trails">, caseId: string, account: string): AccountView {
+  return liveAccount(d.trails, caseId, account);
+}
+
+/** One victim's own money at the bank on the trace the holds use (with the case's holder calls, if any). */
+export function victimOnHoldTrace(d: DeskLike, caseId: string, victim: string): number {
+  const lv = liveOfTrails(d.trails, caseId);
+  if (!lv) return victimHere(d, caseId, victim);
   return Object.values(lv.tr.accounts).reduce((s, t) => s + (t?.taint?.[victim] ?? 0), 0);
 }

@@ -107,7 +107,8 @@ export function blast(a: Alert, act: TAction): Blast {
     const why = protectedReason(a.value);
     const c = contacts(a.value);
     if (s) lines.push(`${act === "DISCONNECT" ? "The number is cut off and goes on the revoked list" : "Outgoing calls stop until the owner re-verifies; incoming calls still work"}. On record: ${s.kycName}, since ${new Date(s.activatedAt).getFullYear()}.`);
-    if (why) { genuine = 1; lines.push("The record has signs of a genuine customer (a long-time owner or a registered business). The subscriber record shows which."); }
+    // Re-verifying protects a possible victim and cuts no one off: the sign is shown, but only a disconnection counts it.
+    if (why) { if (act === "DISCONNECT") genuine = 1; lines.push("The record has signs of a genuine customer (a long-time owner or a registered business). The subscriber record shows which."); }
     if (c.length) lines.push(`${c.length} number${c.length === 1 ? "" : "s"} called it in the records (family, friends or work).`);
   } else if (act === "LABEL_SPAM") {
     const s = I().sub.get(norm(a.value));

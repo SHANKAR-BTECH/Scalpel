@@ -21,7 +21,7 @@ export interface AlertDeskProps {
   checks: AutoCheck[] | null;
   options: { action: TAction; ready: boolean; missing: string[] }[];
   meanings: PinMeaning[];
-  reportable: boolean; linked: string[];
+  reportable: boolean; linked: { msisdn: string; name: string; caseId: string | null }[];
   pending: { gatewayCalls: number | null; sid: string; by: string; mine: boolean; action: string; why: string[]; at: string; overrules: boolean;
     /** The shift lead's own call, made before he sees the analyst's (null until he makes it). */
     blind: { action: string; note: string; same: boolean } | null;
@@ -42,6 +42,8 @@ export interface AlertDeskProps {
   /** One line on what the analyst did, then the detail (shown to the shift lead with the ask). */
   did?: { line: string; rows: string[]; flags: string[] } | null;
 }
+
+const CUTS: string[] = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"];
 
 export function AlertDesk(p: AlertDeskProps) {
   const store = `scalpel-alert:${p.lead ? "lead" : "analyst"}:${p.alert}`;
@@ -87,11 +89,11 @@ export function AlertDesk(p: AlertDeskProps) {
   const against = check?.against ?? [];
   const reasons = [...(pre?.ravi ?? []).filter(Boolean), ...against.map(x => `you overrule the red check on ${x.label}`)];
   const needsSecond = !!act && reasons.length > 0;
-  const signoff = needsSecond ? `Ravi Menon must sign. ${reasons.map(r => r[0]!.toUpperCase() + r.slice(1) + ".").join(" ")}` : "";
+  const signoff = needsSecond ? `Ravi Menon must sign. ${reasons.map(r => r[0]!.toUpperCase() + r.slice(1) + (r.endsWith(".") ? "" : ".")).join(" ")}` : "";
   const blockers0 = !p.checks ? ["Run the checks first."] : !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : reason === "Other" && note.trim().length < 5 ? ["Explain your reason in the note."] : [...(check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins")), ...(pre?.missing ?? []), ...(p.sentBack?.mine && !reply.trim() ? [`Answer ${p.sentBack.by.split(" ")[0]}'s note in a line first.`] : [])];
   const blockers = blockers0.length || !act || !citable.length || pickedNow.length ? blockers0 : ["Point at 1 or 2 things your call rests on."];
-  // Smallest cut first: the actions in order of genuine lines they cut off.
-  const order = [...p.options].sort((x, y) => (p.hurt.find((h) => h.action === x.action)?.genuine ?? 0) - (p.hurt.find((h) => h.action === y.action)?.genuine ?? 0));
+  // Lightest step first: the page passes the options in Telco-A's one ladder order (LADDER).
+  const order = p.options;
   const ready = Boolean(act && reason && pre && check && blockers.length === 0);
 
   if (p.decided) return null;
@@ -261,9 +263,10 @@ export function AlertDesk(p: AlertDeskProps) {
             <input value={note} onChange={e => setNote(e.target.value)} placeholder={reason === "Other" ? "Your reason, in your words" : "Anything Ravi should know? (optional)"} className="input min-w-[200px] flex-1" data-testid="desk-note" />
             <input type="hidden" name="note" value={[citing.length ? `Citing: ${citing.join("; ")}.` : "", note.trim()].filter(Boolean).join(" ")} />
           </div>
-          {p.reportable && p.linked.length > 0 && (
-            <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" name="report" defaultChecked className="mt-0.5" data-testid="desk-report" />
-              <span title={p.linked.join(", ")}>Report the {p.linked.length} linked phone{p.linked.length === 1 ? "" : "s"} to DoT.</span></label>
+          {p.reportable && p.linked.length > 0 && act && CUTS.includes(act) && (
+            <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" name="report" className="mt-0.5" data-testid="desk-report" />
+              <span>Report to DoT the {p.linked.length === 1 ? "phone" : `${p.linked.length} phones`} of accounts the bank signed as mules:
+                <span className="mt-0.5 block mono text-[12px]" data-testid="desk-report-list">{p.linked.map((l) => `${l.msisdn} (${l.name}${l.caseId ? `, ${l.caseId}` : ""})`).join(" · ")}</span></span></label>
           )}
           {needsSecond && <p className="text-[12.5px]" data-testid="desk-second">{signoff}</p>}
           {act && pre && (

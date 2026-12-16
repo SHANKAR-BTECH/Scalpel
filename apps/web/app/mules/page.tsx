@@ -7,7 +7,7 @@ import { muleClues, clueClashes } from "@/lib/server/judge";
 import { MuleBoard, type MuleRow, type Link as Flow } from "@/components/MuleBoard";
 import { CountUp } from "@/components/CountUp";
 import { How } from "@/components/How";
-import { allHere, fairAccount } from "@/lib/server/money";
+import { allHere, fairAccount, holdBasis } from "@/lib/server/money";
 import { ROLE_LABEL } from "@/lib/server/desk";
 import { inr } from "@/lib/format";
 
@@ -17,7 +17,7 @@ const SIGN: Record<string, string> = {
 };
 
 export default async function Mules() {
-  await requireUser("officer", "supervisor", "auditor");
+  const me = await requireUser("officer", "supervisor", "auditor");
   const m = model();
   const d = await desk();
   const rows: MuleRow[] = [];
@@ -46,6 +46,8 @@ export default async function Mules() {
         phone: v.phone?.msisdn ?? null, signs: v.a.signals.map((s) => SIGN[s]).filter(Boolean) as string[], devices,
         status: d.holdByAccount.has(id) ? "held" : d.pendingByAccount.has(id) ? "pending" : null, ins, outs,
         call: call ? { label: ROLE_LABEL[call.role], hold: call.amount } : null,
+        // Her mule call counts the holder's own money as spent first: the hold is sized on that figure, shown beside the fair share.
+        withCall: call?.role === "mule" ? holdBasis(d, c.id, id).traced : null,
       });
     }
   }
@@ -70,7 +72,7 @@ export default async function Mules() {
         <div className="stat"><p className="label">Still sitting in these {rows.length}</p><p className="money text-[24px] text-[var(--accent)]"><CountUp value={still} format="inrShort" /></p></div>
         <div className="stat"><p className="label">Cases they appear in</p><p className="money text-[24px]"><CountUp value={cases} /></p></div>
       </div>
-      <div className="mt-5"><MuleBoard rows={rows} /></div>
+      <div className="mt-5"><MuleBoard rows={rows} auditor={me.role === "auditor"} /></div>
       {unsure.length > 0 && (
         <section className="card mt-6 p-4" data-testid="mules-unsure">
           <h2>{count(unsure.length, "accounts")} the model is unsure about</h2>

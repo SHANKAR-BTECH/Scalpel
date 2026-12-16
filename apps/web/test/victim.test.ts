@@ -78,10 +78,41 @@ describe("victim status from the live record", () => {
     expect((await verifyChain(d.chain)).ok).toBe(true);
   });
 
-  it("the split is pro rata to each victim's money in the account and adds up exactly", () => {
+  it("the split is pro rata to each victim's money in the account and adds up exactly", async () => {
     const v = [...model().accounts.values()].find((x) => Object.keys(x.victimShares).length > 2 && x.traced > 0 && model().caseOfAccount.get(x.a.id))!;
-    const lines = returnSplit(v.a.id, model().caseOfAccount.get(v.a.id)!, 1_234_567);
+    const lines = returnSplit(await desk(), v.a.id, model().caseOfAccount.get(v.a.id)!, 1_234_567);
     expect(lines.reduce((t, l) => t + l.amount, 0)).toBe(1_234_567);
+  });
+
+  it("with every CASE-001 hold placed on Priya's plan and her mule calls, nobody is shown more on hold than traced, nor traced more than lost", async () => {
+    const { sendPlan, approveClean, cleanGroup, reviewBrief } = await import("@/lib/server/desk");
+    const { signAll } = await import("./intake");
+    await traceIt(priya, "CASE-001");
+    await sendPlan(priya, "CASE-001", [], { opened: await signAll(priya, "CASE-001") });
+    let d = await desk();
+    // Vikram approves every waiting hold: one in full, the clean group together, the rest one by one.
+    const all = Object.fromEntries(["path", "amount", "income", "police"].map((k) => [k, { verdict: "agree" }]));
+    const g = cleanGroup(d, vikram.id);
+    if (g.spot) { await reviewBrief(vikram, g.spot, all); await approveClean(vikram, g.pids, "Checked one in full"); }
+    for (const p of (await desk()).proposals.filter((x) => x.caseId === "CASE-001" && x.kind === "HOLD" && x.status === "pending")) {
+      await lockFindings(vikram, p.pid, OK);
+      await decide(vikram, p.pid, true, "ok", CHECKED);
+    }
+    d = await desk();
+    const held = d.holds.filter((h) => h.caseId === "CASE-001" && h.hold.state === "ACTIVE");
+    expect(held.length).toBeGreaterThan(2);
+    for (const h of held) expect(returnSplit(d, h.hold.account, "CASE-001", h.hold.amount).reduce((t, l) => t + l.amount, 0)).toBe(h.hold.amount);
+    for (const k of case1().complaints) {
+      const mine = held.reduce((t, h) => t + (returnSplit(d, h.hold.account, "CASE-001", h.hold.amount).find((l) => l.victim === k.victim)?.amount ?? 0), 0);
+      const { victimOnHoldTrace } = await import("@/lib/server/money");
+      const traced = victimOnHoldTrace(d, "CASE-001", k.victim);
+      expect(mine).toBeLessThanOrEqual(traced);
+      expect(traced).toBeLessThanOrEqual(W.txns.find((x) => x.id === k.txnId)!.amount);
+    }
+    const s = victimStatus(victim, d)!;
+    expect(s.held).toBeGreaterThan(0);
+    expect(s.held).toBeLessThanOrEqual(s.traced);
+    expect(s.traced).toBeLessThanOrEqual(s.lost);
   });
 
   it("only the victim role gets a status", async () => {

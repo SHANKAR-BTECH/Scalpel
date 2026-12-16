@@ -3,7 +3,7 @@ import type { User } from "@/lib/users";
 import type { Desk } from "./desk";
 import { model, W } from "./world";
 import { lossOf, returnSplit } from "./closing";
-import { victimHere } from "./money";
+import { victimOnHoldTrace } from "./money";
 
 /** The demo victim is a real complaint in CASE-001's world. */
 export const VICTIM_COMPLAINT = "C00012";
@@ -25,9 +25,10 @@ export function victimStatus(user: User, d: Desk) {
   if (!cp) return null;
   const c = m.cases.find((x) => x.complaints.some((y) => y.id === cp.id));
   if (!c) return null;
-  const mine = (account: string, amount: number) => returnSplit(account, c.id, amount).find((l) => l.victim === cp.victim)?.amount ?? 0;
-  // Her own money still at the bank on the same trace the officer works from (lib/server/money.ts).
-  const traced = victimHere(d, c.id, cp.victim);
+  const mine = (account: string, amount: number) => returnSplit(d, account, c.id, amount).find((l) => l.victim === cp.victim)?.amount ?? 0;
+  // Her own money still at the bank on the same trace the holds were sized on (lib/server/money.ts), so what is on
+  // hold for her can never be more than what is traced, nor more than she lost.
+  const traced = victimOnHoldTrace(d, c.id, cp.victim);
   const rows = d.holds.filter((h) => h.caseId === c.id);
   const held = rows.filter((h) => h.hold.state === "ACTIVE").reduce((t, h) => t + mine(h.hold.account, h.hold.amount), 0);
   const returned = rows.filter((h) => h.returned).reduce((t, h) => t + (h.returned!.split.find((l) => l.victim === cp.victim)?.amount ?? 0), 0);

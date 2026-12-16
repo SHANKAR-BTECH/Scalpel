@@ -33,6 +33,8 @@ export const ACTION_LABEL: Record<TAction, string> = {
   CLOSE: "Close the alert: an ordinary customer, no block",
 };
 
+export { LADDER, byLadder, LIGHT_STEPS } from "@/lib/ladder";
+
 export const TREASONS = [
   "Signals match the suggestion",
   "Registered business traffic",

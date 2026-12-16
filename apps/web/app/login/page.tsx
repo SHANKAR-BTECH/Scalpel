@@ -15,7 +15,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   return (
     <div className="mx-auto max-w-[880px]">
       <h1>Who are you today?</h1>
-      <p className="mt-2 max-w-[640px] muted">Each person sees only their own work. Open a second browser window as someone else to watch requests and approvals arrive live.</p>
+      <p className="mt-2 max-w-[640px] muted">Each person sees only their own work.</p>
       {denied && <p className="mt-3 chip chip-warn">That page is for another role. Sign in as the right person.</p>}
       <div className="mt-6 space-y-6">
         {ORGS.map((org) => (

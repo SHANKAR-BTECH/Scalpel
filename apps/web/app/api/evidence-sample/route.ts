@@ -14,6 +14,6 @@ export async function GET() {
   const n = (c: string) => d.chain.filter((e) => e.caseId === c).length;
   const cases = [...new Set(d.chain.map((e) => e.caseId))].filter((c) => c.startsWith("CASE-"));
   const pick = n("CASE-001") >= 3 ? "CASE-001" : cases.sort((a, b) => n(b) - n(a))[0] ?? "CASE-001";
-  const pack = await buildEvidencePack(pick, d.chain, d.now, { name: W.bank.name, system: "Scalpel demo (simulation)" });
+  const pack = await buildEvidencePack(pick, d.chain, d.now, { name: W.bank.name, system: "Scalpel (simulation)" });
   return NextResponse.json(pack, { headers: { "cache-control": "no-store" } });
 }
