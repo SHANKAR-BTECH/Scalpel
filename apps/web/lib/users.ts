@@ -14,7 +14,7 @@ export const USERS: User[] = [
     can: ["Checks that holds match the traced money", "Downloads the evidence file for any case", "Proves nothing was edited later"] },
   { id: "imran", name: "Imran Shaikh", role: "telco", org: "Telco-A", title: "Telecom fraud analyst", home: "/telco",
     can: ["Finds the phone behind many cases (SIM boxes, shared handsets)", "Blocks handsets, SIMs and routes", "Refuses to block spoofed or protected numbers"] },
-  { id: "ravi", name: "Ravi Menon", role: "telco", lead: true, org: "Telco-A", title: "Shift lead, Telco-A fraud desk", home: "/telco",
+  { id: "ravi", name: "Ravi Menon", role: "telco", lead: true, org: "Telco-A", title: "Shift lead, fraud desk", home: "/telco",
     can: ["Imran's shift lead: the second person on big steps (blocking a gateway, barring a handset with many SIMs) and on any red check Imran overrules", "Signs on his own login, or sends the call back with a reason"] },
   { id: "victim", name: "Geeta Bose", role: "victim", org: "Fraud victim", title: "Complaint C00012, Kanpur", home: "/victim",
     can: ["See the progress of your complaint"] },
@@ -25,8 +25,8 @@ export const USERS: User[] = [
 /** Who did the demo's seeded work at reset. Not people, and no one can sign in as them (sign-in reads USERS only).
  *  Two ids, because the seeded hold still goes through the two-person rule. */
 export const SEED_USERS: User[] = [
-  { id: "system:seed", name: "Setup", role: "officer", org: "Scalpel", title: "Set up at reset", home: "/", can: [] },
-  { id: "system:seed-check", name: "Setup (check)", role: "supervisor", org: "Scalpel", title: "Set up at reset", home: "/", can: [] },
+  { id: "system:seed", name: "Night-shift officer", role: "officer", org: "SDB Bank", title: "Night shift", home: "/", can: [] },
+  { id: "system:seed-check", name: "Night-shift supervisor", role: "supervisor", org: "SDB Bank", title: "Night shift", home: "/", can: [] },
 ];
 
 export const userById = (id: string) => USERS.find((u) => u.id === id) ?? SEED_USERS.find((u) => u.id === id);

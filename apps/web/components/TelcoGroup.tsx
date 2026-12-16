@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Store, Users } from "lucide-react";
 import { ActForm } from "./ActForm";
 import { telcoGroupAction, telcoShopAction } from "@/app/actions";
-import { when } from "@/lib/format";
+import { istYear, when } from "@/lib/format";
 
 export interface GroupView {
   anchor: string; note: string; overLimit: boolean; docCount: number;
@@ -74,7 +74,7 @@ function Group({ alert, g, labels }: { alert: string; g: GroupView; labels: Reco
               <tr key={r.msisdn} data-testid="group-pick-row">
                 <td>{r.acted ? <span className="chip chip-grey">{r.acted}</span> : <input type="checkbox" name="sim" value={r.msisdn} checked={on.has(r.msisdn)} onChange={() => flip(r.msisdn)} aria-label={`Tick ${r.msisdn}`} data-testid="group-pick" />}</td>
                 <td className="mono">{r.msisdn}</td><td>{r.kycName}</td><td>{r.why.join(", ")}</td>
-                <td className="whitespace-nowrap">{new Date(r.activatedAt).getFullYear()}{r.ownerYears > 0 && <span className="muted"> ({r.ownerYears} yr{r.ownerYears > 1 ? "s" : ""})</span>}</td>
+                <td className="whitespace-nowrap">{istYear(r.activatedAt)}{r.ownerYears > 0 && <span className="muted"> ({r.ownerYears} yr{r.ownerYears > 1 ? "s" : ""})</span>}</td>
                 <td>{r.callsOut} · {r.callsIn}</td>
               </tr>
             ))}</tbody>

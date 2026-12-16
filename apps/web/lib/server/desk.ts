@@ -1589,7 +1589,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   // step cuts off lines that look genuine, or it is high impact. Until then nothing happens on the network.
   const why = [
     ...call.against.map((x) => `Overrules a red check: ${x.label} shows ${x.says}. ${u.name.split(" ")[0]}'s words: "${x.answer}"`),
-    ...(radius.second ? [`Cuts off ${radius.genuine} line${radius.genuine === 1 ? "" : "s"} that look genuine.`] : []),
+    ...(radius.second ? [`Cuts off ${radius.genuine} line${radius.genuine === 1 ? "" : "s"} that look${radius.genuine === 1 ? "s" : ""} genuine.`] : []),
     ...(highImpact(a, act) ? [act === "BLOCK_ROUTE" ? "Blocks a whole gateway: every line on it." : `Bars a handset ${a.sims.length} SIMs have used.`] : []),
     ...paidOut.map((l) => { const r = dk.linkReviews.get(a.id)!.get(l.key)!; return `${r.recordsDisagree ? "Records disagree. " : ""}Rules out a paid link: ${l.who} paid ${inr(l.paid!)} after a call. Reason: ${RULEOUT_CODES[(r.code ?? "OTHER") as RuleoutCode] ?? "Other"}. ${u.name.split(" ")[0]}'s words: "${r.reason}"`; }),
     ...(locked ? [`His own count missed ${COUNT_TRIES} times, so it is locked: the shift lead checks the evidence.`] : []),

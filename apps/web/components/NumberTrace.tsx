@@ -12,7 +12,7 @@ import { ActForm } from "./ActForm";
 import { policePacketAction } from "@/app/actions";
 import { DecideForm } from "./DecideForm";
 import type { PinMeaning } from "@/lib/server/tracecheck";
-import { inr, when } from "@/lib/format";
+import { clipKeepMoney, inr, when } from "@/lib/format";
 import { TelcoGroup, type GroupView, type GroupLogView, type ShopView } from "./TelcoGroup";
 
 const PACE = 1500;
@@ -351,5 +351,5 @@ function Node({ x, y, w, label, sub, color, on, delay = 0, strong, struck, mark,
     </motion.g>
   );
 }
-const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+const clip = clipKeepMoney;
 const curve = (x1: number, y1: number, x2: number, y2: number) => { const m = (x1 + x2) / 2; return `M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}`; };

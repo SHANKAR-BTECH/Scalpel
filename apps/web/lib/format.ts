@@ -64,3 +64,13 @@ export function plainRefusal(r: string): string {
 export const restIsFree = (balance: number, hold: number) => balance - hold >= 100;
 /** The calendar year of a moment in Indian time (1 Jan 00:00 IST is already the new year). */
 export const istYear = (t: number) => new Date(t + 19_800_000).getUTCFullYear();
+/** Shortens a card line to n characters by cutting the words, never a rupee figure. */
+export function clipKeepMoney(s: string, n: number): string {
+  if (s.length <= n) return s;
+  const m = /[+−-]?₹[\d,]+(?:\.\d+)?/.exec(s);
+  if (!m) return s.slice(0, Math.max(0, n - 1)) + "…";
+  const pre = s.slice(0, m.index), money = s.slice(m.index);
+  if (money.length >= n - 1) return (pre ? "…" : "") + money;
+  const room = n - money.length;
+  return pre.length <= room ? pre + money : pre.slice(0, Math.max(0, room - 2)).trimEnd() + "… " + money;
+}

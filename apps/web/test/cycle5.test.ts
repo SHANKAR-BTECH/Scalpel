@@ -178,3 +178,17 @@ describe("small truths on the bank desk", () => {
     }
   });
 });
+
+describe("Meera's page and the wording leftovers (court round 2, F10)", () => {
+  it("graph cards clip the words, never the money; years and names read the IST way", async () => {
+    const { clipKeepMoney, istYear } = await import("@/lib/format");
+    const { userById } = await import("@/lib/users");
+    const c = clipKeepMoney("still at SDB Bank ₹2,70,000", 20);
+    expect(c).toContain("₹2,70,000");
+    expect(c.length).toBeLessThanOrEqual(20);
+    expect(clipKeepMoney("₹29,900", 5)).toBe("₹29,900");
+    expect(clipKeepMoney("short", 20)).toBe("short");
+    expect(istYear(Date.parse("2017-12-31T18:30:00Z"))).toBe(2018);
+    expect(userById("system:seed")?.name ?? "").not.toMatch(/setup|seed/i);
+  });
+});

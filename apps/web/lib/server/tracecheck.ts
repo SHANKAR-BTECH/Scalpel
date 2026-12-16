@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { alertById, ACTION_LABEL, type TAction } from "./telco";
 import { T, norm, I } from "./telcodata";
 import { GATEWAY } from "./world";
+import { istYear } from "@/lib/format";
 import { sisters, DOT_SIM_LIMIT } from "./telcogroup";
 import { callRecords, subscriber, handset, shopLookup, kycDoc, switchLog, route, tower } from "./lookup";
 
@@ -262,7 +263,7 @@ export function checkTrace(alertId: string, pins: PinRef[]): TraceCheck {
   for (const p of inPins.filter((x) => x.kind === "police")) { const r = sub(p); if (r.police) shows.push(`Police letter ${r.police.ref} on ${r.msisdn}: ${r.police.text}`); }
   for (const p of inPins.filter((x) => x.kind === "dlt")) { const r = sub(p); if (r.dlt) shows.push(`${r.msisdn} is a registered sender (${r.dlt.header}, ${r.dlt.entity}).`); }
   for (const p of inPins.filter((x) => x.kind === "chakshu")) { const r = sub(p); shows.push(`${r.chakshu ?? 0} citizen reports on ${r.msisdn}.`); }
-  for (const p of inPins.filter((x) => x.kind === "swap")) { const r = sub(p); if (r.swaps?.length) shows.push(`${r.msisdn} owned since ${new Date(r.activatedAt!).getFullYear()}, swapped at ${r.swaps.at(-1)!.shop}.`); }
+  for (const p of inPins.filter((x) => x.kind === "swap")) { const r = sub(p); if (r.swaps?.length) shows.push(`${r.msisdn} owned since ${istYear(r.activatedAt!)}, swapped at ${r.swaps.at(-1)!.shop}.`); }
   for (const p of inPins.filter((x) => x.kind === "forwarding")) { const r = sub(p); if (r.forwarding) shows.push(`${r.msisdn} forwards its calls to ${r.forwarding}.`); }
 
   for (const p of sorted.neg) shows.push(`${PIN_TITLE[p.kind]} on ${p.ref}: none on record.`);
