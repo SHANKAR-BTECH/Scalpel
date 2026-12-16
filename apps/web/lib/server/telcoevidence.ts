@@ -235,8 +235,8 @@ function build(a: Alert) {
   };
   const sources: SourceRead[] = pieces.map((p) => ({ piece: p.key, title: p.title, total: totals[p.key][0], read: totals[p.key][1], unit: totals[p.key][2] }));
   for (const x of sources) if (x.read < x.total && !exceptions.some((e) => e.piece === x.piece)) exceptions.push({ text: `${x.title}: the AI read ${x.read} of ${x.total} ${x.unit}.`, piece: x.piece });
-  const times = cr.rows.map((r) => r.at);
-  const window = times.length ? `${day(Math.min(...times))} – ${day(Math.max(...times))}` : null;
+  // The whole read window (the listed rows stop at 300; the counts above read every call).
+  const window = cr.total ? `${day(Math.min(cr.from, cr.to))} – ${day(Math.max(cr.from, cr.to))}` : null;
   const out = { pieces, claims, exceptions, count, answer, sources, window };
   cache.set(a.id, out);
   return out;

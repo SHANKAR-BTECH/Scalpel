@@ -94,3 +94,20 @@ describe("Round 4 F5: returned money leaves /mules and the graph", () => {
     expect(node?.sub).toMatch(/^returned ₹/);
   });
 });
+
+describe("Round 4 F8: the AI's read window is the true window", () => {
+  it("RIG-1's window ends on or after the last paid call it reads", async () => {
+    const { alertEvidence } = await import("@/lib/server/telcoevidence");
+    const { alertById } = await import("@/lib/server/telco");
+    const { callRecords } = await import("@/lib/server/lookup");
+    const { day } = await import("@/lib/format");
+    const a = alertById("RIG-1")!;
+    const cr = callRecords(a.value, null, null);
+    expect(cr.total).toBeGreaterThan(cr.rows.length);
+    const w = (alertEvidence(a) as unknown as { window: string | null }).window;
+    expect(w).toBe(`${day(cr.from)} – ${day(cr.to)}`);
+    const lastScam = Math.max(...a.calls.filter((c) => c.scam).map((c) => c.at));
+    expect(cr.to).toBeGreaterThanOrEqual(lastScam);
+    expect(Math.max(...cr.rows.map((r) => r.at))).toBeLessThan(cr.to);
+  });
+});
