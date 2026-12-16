@@ -814,6 +814,12 @@ describe("Police requests for call records: Imran vets, then releases, narrows o
     expect(d.hash).toMatch(/^[0-9a-f]{16}$/);
     await expect(leaNumber(imran, "LEA-1", leaById("LEA-1")!.numbers[0]!)).rejects.toThrow(/already been answered/);
   });
+  it("a looked-up number names the alert it is on, and where that alert stands", async () => {
+    const rig = alertById("RIG-1")!;
+    const n = leaById("LEA-1")!.numbers.find((x) => rig.sims.some((s) => s.msisdn === x));
+    expect(n).toBeTruthy();
+    expect((await leaNumber(imran, "LEA-1", n!)).message).toContain("on alert RIG-1 (open)");
+  });
   it("the hacked mailbox: only the call back shows it; releasing anyway is flagged for compliance", async () => {
     await leaOfficer(imran, "LEA-2", "Ajay Kumar Singh");
     expect((await leaCallback(imran, "LEA-2")).message).toMatch(/sent no such request/);
@@ -928,6 +934,14 @@ describe("Slice 3: the rig comes back, past decisions return, the assistant chal
     const r = await draftSign(imran, "RIG-1", { U1: "delete", U2: stats, U3: "delete" });
     expect(r.message).toMatch(/2 deleted/);
     expect((await desk()).drafts.get("RIG-1")!.lines.every((l) => l.pin)).toBe(true);
+  });
+  it("RET-1's check adds where the swap was done, where the line usually connects and where this request came from; no preset reason", async () => {
+    await expect(returnDecide(imran, "RET-1", "RESTORE", [], "", "Checked the ID against the record")).rejects.toThrow(/Pick a reason/);
+    const r1 = returnItems().find((x) => x.id === "RET-1")!;
+    const { returnCheck } = await import("@/lib/server/returns");
+    const where = returnCheck(r1).lines.find((l) => l.startsWith("Swapped at"))!;
+    expect(where).toMatch(/Swapped at .+, \w+ · usual towers Pune · this request: Telco-A own store, Patna/);
+    expect(returnCheck(r1).lines[0]).toContain("since 2018");
   });
   it("Lakshmi's report: check first, never her own line, and lines left live are flagged", async () => {
     const it7 = returnItems().find((x) => x.id === "RET-7")!;

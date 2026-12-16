@@ -4,7 +4,7 @@
  * cannot approve the same proposal twice or approve their own proposal.
  */
 import { DeskError, must } from "./validate";
-import { inr, restIsFree, shownDiff, when as whenOf } from "@/lib/format";
+import { inr, istYear, restIsFree, shownDiff, when as whenOf } from "@/lib/format";
 import { createHash } from "node:crypto";
 import {
   verifyChain, createHold, applyEvent, clockViews, settle, evaluateGate,
@@ -2576,9 +2576,13 @@ export async function leaNumber(u: User, reqId: string, msisdn: string): Promise
   const n = r.numbers.find((x) => tnorm(x) === tnorm(msisdn));
   must(n, "That number is not in this request.");
   const sub = subscriber(n);
+  // When the number is on one of Telco-A's alerts, say which and where it stands (a fact from the desk's own record).
+  const al = alertForTarget(n);
+  const dec = al ? fold(await s.chain(), now).telcoByAlert.get(al.id) : undefined;
+  const onAlert = al ? ` · on alert ${al.id} (${dec ? `decided: ${lc(actLabel(dec.action, dec.ceir))}` : "open"})` : "";
   const text = sub.found
-    ? `${sub.msisdn}: ${sub.kycName}, ${sub.plan}, since ${new Date(sub.activatedAt!).getFullYear()}; shop ${sub.shop?.name ?? "—"}; ${sub.handsets?.length ?? 0} handset${sub.handsets?.length === 1 ? "" : "s"} on record (${(sub.handsets ?? []).map((h) => h.imei).join(", ")}).`
-    : sub.note;
+    ? `${sub.msisdn}: ${sub.kycName}, ${sub.plan}, since ${istYear(sub.activatedAt!)}; shop ${sub.shop?.name ?? "—"}; ${sub.handsets?.length ?? 0} handset${sub.handsets?.length === 1 ? "" : "s"} on record (${(sub.handsets ?? []).map((h) => h.imei).join(", ")})${onAlert}.`
+    : `${sub.note}${onAlert}`;
   await s.append([{ at: now, actor: u.id, type: "LEA_CHECK", caseId: "LEA", payload: { req: r.id, kind: "number", ref: n, ok: sub.found, text } }]);
   return { message: text };
 }

@@ -52,7 +52,7 @@ export default async function PoliceRequest({ params }: { params: Promise<{ id: 
               <p className="font-medium">1 · Who is the officer?</p>
               {officer && <p className={`mt-1 text-[13.5px] ${officer.ok ? "" : "text-[var(--warn)]"}`} data-testid="lea-officer-done">{officer.text}</p>}
               {!lead && !done && !officer?.ok && <ActForm action={leaOfficerAction} hidden={{ req: r.id }} label="Look up in the directory" variant="ghost" size="sm" testid="lea-officer" className="mt-2 flex flex-wrap items-center gap-2">
-                <input name="name" className="input max-w-[280px]" placeholder="Officer's name, as on the request" data-testid="lea-officer-name" />
+                <input name="name" className="input max-w-[280px]" defaultValue={r.officer} placeholder="Officer's name, as on the request" data-testid="lea-officer-name" />
               </ActForm>}
             </div>
             <div className="mt-4 border-t border-[var(--line)] pt-3">

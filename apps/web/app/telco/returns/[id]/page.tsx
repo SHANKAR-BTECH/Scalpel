@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TickAllButHers } from "@/components/TickAllButHers";
 import { notFound } from "next/navigation";
 import { ChevronLeft, Inbox, History } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
@@ -8,7 +9,7 @@ import { ACTION_LABEL } from "@/lib/server/telco";
 import { checkTrace } from "@/lib/server/tracecheck";
 import { ActForm } from "@/components/ActForm";
 import { returnCheckAction, returnDecideAction } from "@/app/actions";
-import { when } from "@/lib/format";
+import { istYear, when } from "@/lib/format";
 import { isLead, userById } from "@/lib/users";
 
 export default async function ReturnItemPage({ params }: { params: Promise<{ id: string }> }) {
@@ -41,7 +42,7 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
           {prev && (
             <section className="card p-5" data-testid="return-prev">
               <h2 className="flex items-center gap-2"><History size={17} className="text-[var(--phone)]" aria-hidden />Your decision on {r.after!.alert}</h2>
-              <p className="mt-1 text-[14px]">{when(prev.at)}: {ACTION_LABEL[prev.action].charAt(0).toLowerCase() + ACTION_LABEL[prev.action].slice(1)} ({prev.reason.toLowerCase()}). {prev.note && <span className="muted">Note: {prev.note}</span>}</p>
+              <p className="mt-1 text-[14px]">{when(prev.at)}: {ACTION_LABEL[prev.action].charAt(0).toLowerCase() + ACTION_LABEL[prev.action].slice(1)} ({prev.reason.charAt(0).toLowerCase() + prev.reason.slice(1)}). {prev.note && <span className="muted">Note: {prev.note}</span>}</p>
               <p className="mt-3 label">The pins it rested on</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[13.5px]">
                 {prev.cited.map((k) => { const m = meanings.get(k); return <li key={k}>{m ? <>{m.label}: <span className="muted">{m.says}</span></> : k}</li>; })}
@@ -61,7 +62,7 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
                     <table className="table w-full min-w-[520px] text-[13px]" data-testid="return-sims">
                       <thead><tr><th>Number</th><th>Name on the KYC</th><th>Shop</th><th>Since</th></tr></thead>
                       <tbody>{sims.map((x) => (
-                        <tr key={x.msisdn}><td className="mono">{x.msisdn}{x.msisdn === r.number && <span className="ml-1.5 chip chip-phone">the number she gave</span>}</td><td>{x.kycName}</td><td className="mono">{x.pos}</td><td>{new Date(x.at).getFullYear()}</td></tr>
+                        <tr key={x.msisdn}><td className="mono">{x.msisdn}{x.msisdn === r.number && <span className="ml-1.5 chip chip-phone">the number she gave</span>}</td><td>{x.kycName}</td><td className="mono">{x.pos}</td><td>{istYear(x.at)}</td></tr>
                       ))}</tbody>
                     </table>
                   </div>
@@ -95,16 +96,17 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
               {sims.length > 0 && (
                 <fieldset className="rounded-2xl border border-[var(--line)] p-3">
                   <legend className="px-1 label">SIMs to cut (if you cut)</legend>
+                  {r.kind === "report" && <TickAllButHers own={r.number} />}
                   <ul className="space-y-1 text-[13px]">
                     {sims.map((x) => (
                       <li key={x.msisdn}><label className="flex items-start gap-2"><input type="checkbox" name="number" value={x.msisdn} className="mt-1" data-testid="ret-sim" data-n={x.msisdn} />
-                        <span><span className="mono">{x.msisdn}</span> <span className="muted">· {x.kycName} · {x.pos} · since {new Date(x.at).getFullYear()}</span></span></label></li>
+                        <span><span className="mono">{x.msisdn}</span> <span className="muted">· {x.kycName} · {x.pos} · since {istYear(x.at)}</span></span></label></li>
                     ))}
                   </ul>
                 </fieldset>
               )}
               <label className="block"><span className="label">Reason</span>
-                <select name="reason" className="input mt-1" defaultValue={RETURN_REASONS[0]} data-testid="ret-reason">{RETURN_REASONS.map((x) => <option key={x}>{x}</option>)}</select>
+                <select name="reason" className="input mt-1" defaultValue="" data-testid="ret-reason"><option value="">Pick a reason…</option>{RETURN_REASONS.map((x) => <option key={x}>{x}</option>)}</select>
               </label>
               <textarea name="note" className="input min-h-[72px]" placeholder="What you checked, and what the customer will be told" data-testid="ret-note" />
             </ActForm>

@@ -62,3 +62,5 @@ export function plainRefusal(r: string): string {
 /** Is anything left free after a hold, as the screen shows it? Under ₹1 shows as "Free to use ₹0", so no "rest of
  *  your balance" line goes with it. */
 export const restIsFree = (balance: number, hold: number) => balance - hold >= 100;
+/** The calendar year of a moment in Indian time (1 Jan 00:00 IST is already the new year). */
+export const istYear = (t: number) => new Date(t + 19_800_000).getUTCFullYear();
