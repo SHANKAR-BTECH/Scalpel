@@ -35,7 +35,7 @@ export default async function Status() {
       </section>
       <section className="mt-5 card p-4">
         <h2>Why</h2>
-        <p className="mt-1 text-[14.5px]">The police sent a request (Cyber Crime Police Station, {v.request.issuer.station.replace("Cyber Crime PS, ", "")}) about a {c?.scamType.replace(/^./, (x) => x.toLowerCase())} fraud complaint. Money from that fraud reached your account. Only that amount is held{restIsFree(v.balance, row.hold.amount) ? "; the rest of your balance is yours to use" : ""}.</p>
+        <p className="mt-1 text-[14.5px]">The police sent a request (Cyber Crime Police Station, {v.request.issuer.station.replace("Cyber Crime PS, ", "")}) about a {c?.scamType.replace(/^./, (x) => x.toLowerCase())} fraud complaint. Money from that fraud reached your account.{active ? ` Only that amount is held${restIsFree(v.balance, row.hold.amount) ? "; the rest of your balance is yours to use" : ""}.` : returned ? " That amount was returned to the victims." : ""}</p>
         <p className="mt-2 text-[13.5px] muted">This does not mean you did anything wrong. Many people receive scam money without knowing, for example as payment for goods.</p>
       </section>
       <section className="mt-4 card p-4" data-testid="explain">
