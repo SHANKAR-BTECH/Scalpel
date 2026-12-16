@@ -17,7 +17,7 @@ export interface MuleRow {
 
 const SORTS = { money: "Most victims' money here", score: "Highest score", passed: "Most money passed through", layer: "Closest to the victims" } as const;
 
-export function MuleBoard({ rows }: { rows: MuleRow[] }) {
+export function MuleBoard({ rows, auditor = false }: { rows: MuleRow[]; auditor?: boolean }) {
   const [q, setQ] = useState("");
   const [cs, setCs] = useState("all");
   const [dev, setDev] = useState("all");
@@ -100,7 +100,8 @@ export function MuleBoard({ rows }: { rows: MuleRow[] }) {
             <MiniNet r={cur} />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <p className="text-[12.5px] muted">{cur.devices.length > 0 ? `Scam calls in this case came from: ${cur.devices.join(", ")}` : ""}</p>
-              <a href={`/case/${cur.caseId}#acct-${cur.id}`} className="btn btn-primary btn-sm">Open in {cur.caseId}</a>
+              {auditor ? <a href={`/assure/proof/${cur.caseId}`} className="btn btn-primary btn-sm" data-testid="open-proof">Open proof for {cur.caseId}</a>
+                : <a href={`/case/${cur.caseId}#acct-${cur.id}`} className="btn btn-primary btn-sm">Open in {cur.caseId}</a>}
             </div>
           </div>
         )}

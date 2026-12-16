@@ -16,7 +16,7 @@ import { model, policyNow, START, W, isProtectedNumber, holderName, GATEWAY, typ
 import type { User } from "@/lib/users";
 import { isLead } from "@/lib/users";
 import { aiView, REASONS, SIGNOFF_AT, CHOICE_LABEL, type Choice } from "./judge";
-import { alertById, alertForTarget, alertShown, traceLinks, paymentOwner, ACTION_LABEL, TREASONS, TELCO_PEERS, type TAction, type Linked } from "./telco";
+import { alertById, alertForTarget, alertShown, traceLinks, paymentOwner, ACTION_LABEL, TREASONS, TELCO_PEERS, LIGHT_STEPS, type TAction, type Linked } from "./telco";
 import { returnById, returnShown, returnCheck, outcomeLabel, type ReturnOutcome, type ReturnCheckKind } from "./returns";
 import { dotDraft, checkDraft, REPORTED } from "./drafts";
 import { leaById, officerLookup, LEA_MAX_DAYS, RANK_OK, type LeaOutcome } from "./lea";
@@ -1548,8 +1548,10 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   // Commit first: the pins his call rests on, and an answer for every pin of his that argues against it.
   const call = checkCall(a.id, tr.pins, act, opts.cite ?? [], opts.answers ?? {});
   must(call.ready, call.problems.join(" "));
-  must(humanTouch(dk, a.id, u.id), "Check at least one link of the trace yourself first: keep it or rule it out. The AI drew the trace; the call rests on your own check.");
-  const gaps = evidenceGaps(dk0, a.id, u.id);
+  // A step that cuts no one off (keep live, re-verify) rests on its own record, checked above: no cross-check needed.
+  const light = LIGHT_STEPS.includes(act);
+  must(light || humanTouch(dk, a.id, u.id), "Check at least one link of the trace yourself first: keep it or rule it out. The AI drew the trace; the call rests on your own check.");
+  const gaps = light ? [] : evidenceGaps(dk0, a.id, u.id);
   must(!gaps.length, gaps.join(" "));
   // His blind sample passed and the doubts are set: the AI's other links are kept on its rule, logged before the call.
   const rest = acceptRestDrafts(dk0, a, u.id, now);
@@ -1849,7 +1851,7 @@ export async function telcoPrecheck(u: User, alertId: string, action: string): P
   const other = paidOut.filter((l) => !checked.includes(l));
   const mine = d.telcoCounts.get(a.id)?.filter((c) => c.by === u.id) ?? [];
   const ravi = [
-    ...(radius.second ? [`it cuts off ${radius.genuine} line${radius.genuine === 1 ? "" : "s"} that look genuine`] : []),
+    ...(radius.second ? [`it cuts off ${radius.genuine === 1 ? "1 line that looks" : `${radius.genuine} lines that look`} genuine`] : []),
     ...(highImpact(a, act) ? [act === "BLOCK_ROUTE" ? "it blocks a whole gateway (high impact)" : `it bars a handset ${a.sims.length} SIMs have used (high impact)`] : []),
     ...(other.length ? [`you ruled out ${other.length} paid link${other.length === 1 ? "" : "s"} for "Other"`] : []),
     ...(locked ? [`your count missed ${COUNT_TRIES} times`] : []),
@@ -1873,7 +1875,7 @@ export async function telcoPrecheck(u: User, alertId: string, action: string): P
   ];
   const willKeep = new Set(acceptRestDrafts(d, a, u.id, 0).map((x) => (x.payload as { link: string }).link));
   const open = cutsLine ? paidAll.filter((l) => !l.review && !willKeep.has(l.key)) : [];
-  return { lines, missing: [...evidenceGaps(d, a.id, u.id), ...(open.length ? [`Give every paid link a verdict before cutting the line: ${open.length} left.`] : [])], ravi: ravi.filter(Boolean) };
+  return { lines, missing: [...(LIGHT_STEPS.includes(act) ? [] : evidenceGaps(d, a.id, u.id)), ...(open.length ? [`Give every paid link a verdict before cutting the line: ${open.length} left.`] : [])], ravi: ravi.filter(Boolean) };
 }
 
 /** The shift lead's own call on a waiting alert, made before the analyst's call is shown to him. */

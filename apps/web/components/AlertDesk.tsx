@@ -89,11 +89,11 @@ export function AlertDesk(p: AlertDeskProps) {
   const against = check?.against ?? [];
   const reasons = [...(pre?.ravi ?? []).filter(Boolean), ...against.map(x => `you overrule the red check on ${x.label}`)];
   const needsSecond = !!act && reasons.length > 0;
-  const signoff = needsSecond ? `Ravi Menon must sign. ${reasons.map(r => r[0]!.toUpperCase() + r.slice(1) + ".").join(" ")}` : "";
+  const signoff = needsSecond ? `Ravi Menon must sign. ${reasons.map(r => r[0]!.toUpperCase() + r.slice(1) + (r.endsWith(".") ? "" : ".")).join(" ")}` : "";
   const blockers0 = !p.checks ? ["Run the checks first."] : !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : reason === "Other" && note.trim().length < 5 ? ["Explain your reason in the note."] : [...(check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins")), ...(pre?.missing ?? []), ...(p.sentBack?.mine && !reply.trim() ? [`Answer ${p.sentBack.by.split(" ")[0]}'s note in a line first.`] : [])];
   const blockers = blockers0.length || !act || !citable.length || pickedNow.length ? blockers0 : ["Point at 1 or 2 things your call rests on."];
-  // Smallest cut first: the actions in order of genuine lines they cut off.
-  const order = [...p.options].sort((x, y) => (p.hurt.find((h) => h.action === x.action)?.genuine ?? 0) - (p.hurt.find((h) => h.action === y.action)?.genuine ?? 0));
+  // Lightest step first: the page passes the options in Telco-A's one ladder order (LADDER).
+  const order = p.options;
   const ready = Boolean(act && reason && pre && check && blockers.length === 0);
 
   if (p.decided) return null;

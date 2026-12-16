@@ -709,6 +709,13 @@ test("Meera's proof: freeze-as-asked against the team, a sampled line re-checked
   await expect(vikram.getByTestId("flash")).toContainText("Hold H-", { timeout: 10_000 });
 
   const meera = await as(browser, "meera");
+  // Her case links open the proof, never another person's sign-in.
+  await meera.goto("/holds");
+  await meera.getByTestId("hold-row").first().getByRole("link").first().click();
+  await meera.waitForURL("**/assure/proof/CASE-001");
+  await meera.goto("/mules");
+  await meera.getByTestId("mule-row").first().click();
+  await expect(meera.getByTestId("open-proof")).toHaveAttribute("href", /\/assure\/proof\/CASE-/);
   await meera.goto("/assure");
   await meera.getByTestId("proof-link").first().click();
   await meera.waitForURL("**/assure/proof/CASE-001");

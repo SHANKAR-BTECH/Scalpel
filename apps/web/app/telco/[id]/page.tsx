@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { W } from "@/lib/server/world";
-import { alertById, alertShown, traceView, ACTION_LABEL, TREASONS, TELCO_PEERS } from "@/lib/server/telco";
+import { alertById, alertShown, traceView, byLadder, ACTION_LABEL, TREASONS, TELCO_PEERS } from "@/lib/server/telco";
 import { WatchLink, DraftPanel } from "@/components/Slice3Panels";
 import { dotDraft, REPORTED } from "@/lib/server/drafts";
 import { NumberTrace } from "@/components/NumberTrace";
@@ -231,7 +231,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         {(() => {
           const pend = [...d.telcoPending].reverse().find((x) => x.alert === a.id);
           const ran = Boolean(tr?.pins.some((x) => x.kind === "police"));
-          const opts = (chk ?? checkTrace(a.id, [])).actions.filter((x) => a.options.includes(x.action));
+          const opts = byLadder((chk ?? checkTrace(a.id, [])).actions.filter((x) => a.options.includes(x.action)));
           return <AlertDesk alert={a.id} title={a.title} labels={ACTION_LABEL} reasons={TREASONS}
             ai={hideAi ? { suggest: a.options[0]!, confidence: 0, drivers: [] } : { suggest: a.ai.suggest, confidence: a.ai.confidence, drivers: a.ai.drivers }}
             hurt={a.options.map((o) => ({ action: o, genuine: blasts[o]!.genuine, line: blasts[o]!.lines[1] ?? blasts[o]!.lines[0] ?? "", second: blasts[o]!.second, high: highImpact(a, o) }))}

@@ -104,17 +104,14 @@ export function NumberTrace({ lead = false, a, view, labels, reasons, done, pack
             </div>
           ) : lead ? <p>Imran records the decision.</p> : !trace ? (
             <div className="mt-3" data-testid="decide-locked">
-              <p className="text-[13.5px]"><Lock size={13} className="mr-1 inline" aria-hidden />Your options open once you save a trace in the workbench with the clues each one needs:</p>
+              <p className="text-[13.5px] font-medium"><Lock size={13} className="mr-1 inline" aria-hidden />What each option needs in your saved trace</p>
               <ul className="mt-2 space-y-1.5 text-[13.5px]">
                 {(needs ?? []).map((x) => (
-                  <li key={x.action} data-testid={`opt-${x.action}`} data-ready="no" className="flex items-start gap-2.5 rounded-xl px-2.5 py-2 opacity-70">
-                    <input type="radio" disabled className="mt-1" aria-label={labels[x.action]} />
-                    <span><span className="font-medium">{labels[x.action]}</span><Steps x={x} alert={a.id} prefix="Needs" /></span>
+                  <li key={x.action} data-testid={`opt-${x.action}`} data-ready="no" className="rounded-xl px-2.5 py-2">
+                    <span className="font-medium">{labels[x.action]}</span><Steps x={x} alert={a.id} prefix="Needs" />
                   </li>
                 ))}
               </ul>
-              <button type="button" disabled className="btn btn-phone mt-2" data-testid="telco-decide-off">Record decision</button>
-              <span className="ml-2 text-[12.5px] muted">Opens when your saved trace supports an option.</span>
             </div>
           ) : (
             <DecideForm suggest={a.ai.suggest} alert={a.id} options={a.options} trace={trace} labels={labels} reasons={reasons} blasts={blasts} peers={peers}

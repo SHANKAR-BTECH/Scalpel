@@ -17,7 +17,7 @@ const SIGN: Record<string, string> = {
 };
 
 export default async function Mules() {
-  await requireUser("officer", "supervisor", "auditor");
+  const me = await requireUser("officer", "supervisor", "auditor");
   const m = model();
   const d = await desk();
   const rows: MuleRow[] = [];
@@ -72,7 +72,7 @@ export default async function Mules() {
         <div className="stat"><p className="label">Still sitting in these {rows.length}</p><p className="money text-[24px] text-[var(--accent)]"><CountUp value={still} format="inrShort" /></p></div>
         <div className="stat"><p className="label">Cases they appear in</p><p className="money text-[24px]"><CountUp value={cases} /></p></div>
       </div>
-      <div className="mt-5"><MuleBoard rows={rows} /></div>
+      <div className="mt-5"><MuleBoard rows={rows} auditor={me.role === "auditor"} /></div>
       {unsure.length > 0 && (
         <section className="card mt-6 p-4" data-testid="mules-unsure">
           <h2>{count(unsure.length, "accounts")} the model is unsure about</h2>

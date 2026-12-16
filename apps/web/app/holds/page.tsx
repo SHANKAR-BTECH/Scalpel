@@ -46,7 +46,7 @@ export default async function Holds() {
               const pending = d.pendingByAccount.get(r.hold.account);
               return (
                 <tr key={r.hold.id} data-testid="hold-row">
-                  <td><span className="mono">{r.ref}</span><br /><Link className="text-[12px] link" href={`/case/${r.caseId}#acct-${r.hold.account}`}>{r.caseId}</Link></td>
+                  <td><span className="mono">{r.ref}</span><br /><Link className="text-[12px] link" href={u.role === "auditor" ? `/assure/proof/${r.caseId}` : `/case/${r.caseId}#acct-${r.hold.account}`}>{r.caseId}</Link></td>
                   <td>{holderName(v.a)}<br /><span className="mono text-[12px] muted">{v.a.id}</span></td>
                   <td className="money">{inr(r.hold.amount)}</td>
                   <td>{day(r.hold.events[0]!.at)}</td>
