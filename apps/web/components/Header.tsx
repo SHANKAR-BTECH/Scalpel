@@ -62,7 +62,7 @@ export async function Header() {
             <div className="flex items-center gap-2" data-testid="holder-bar">
               <LiveBell signedIn />
               <Link href="/portal/status" className="btn btn-sm whitespace-nowrap" data-testid="my-hold">My hold<span className="mono hidden sm:inline"> {ref}</span></Link>
-              <form action={logout}><button className="btn btn-ghost btn-sm whitespace-nowrap" data-testid="holder-logout">Log out</button></form>
+              <form action={logout}><button className="btn btn-ghost btn-sm whitespace-nowrap" data-testid="holder-logout">Sign out</button></form>
             </div>
           ) : (
             <StaffSignIn />

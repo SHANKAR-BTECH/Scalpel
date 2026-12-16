@@ -16,6 +16,7 @@ export default async function VictimPage() {
     return (
       <div className="mx-auto max-w-[560px]">
         <p className="label">SDB Bank · fraud complaints</p>
+        <p className="sim-topline" data-testid="sim-topline">Simulation with fictional data. Not legal advice.</p>
         <h1 className="mt-1">Follow your complaint</h1>
         <p className="mt-2 muted">Enter your complaint number and the acknowledgement number you were given when you reported the fraud.</p>
         <div className="card mt-5 p-5">
@@ -27,9 +28,8 @@ export default async function VictimPage() {
         <Helpline />
         {cp && (
           <div className="panel mt-4 p-4 text-[13px]" data-testid="victim-helper">
-            <p className="font-semibold">Test sign-in details</p>
+            <p className="font-semibold">Reference to try</p>
             <p className="mt-1">Complaint <span className="mono">{cp.id}</span> · acknowledgement <span className="mono">{cp.ack}</span></p>
-            <p className="mt-1 muted">A real bank would never show this; it is here so you can try the page.</p>
           </div>
         )}
       </div>
@@ -39,7 +39,8 @@ export default async function VictimPage() {
   return (
     <div className="mx-auto max-w-[760px]">
       <p className="label">SDB Bank · complaint status</p>
-      <h1 className="mt-1">Hello, {status.name.split(" ")[0]}</h1>
+      <p className="sim-topline" data-testid="sim-topline">Simulation with fictional data. Not legal advice.</p>
+        <h1 className="mt-1">Hello, {status.name.split(" ")[0]}</h1>
       <p className="mt-2">{status.scamType} · complaint <strong className="mono">{status.complaint}</strong> (acknowledgement <span className="mono">{status.ack}</span>) · filed {day(status.reportedAt)}</p>
       <p className="mt-1 text-[13px] muted">As of {when(status.asOf, true)} (India time). This page updates by itself.</p>
       <dl className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4" data-testid="victim-money">

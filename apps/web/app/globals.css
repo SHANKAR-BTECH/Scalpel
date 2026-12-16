@@ -278,3 +278,12 @@ a.board-row { color: inherit; }
     .orbit { animation: parallax linear both; animation-timeline: view(); animation-range: exit 0% exit 100%; }
   }
 }
+
+/* The required simulation marks: a faint watermark on what can leave the screen as a document (the holder's notice
+   on screen, every printed page), and a thin top line on the two public pages. Never adds width, never takes clicks. */
+.sim-watermark { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; display: flex; align-items: center; justify-content: center; }
+.sim-watermark span { transform: rotate(-24deg); font-size: clamp(18px, 4.2vw, 44px); font-weight: 700; letter-spacing: 0.06em; color: rgba(20, 20, 20, 0.06); white-space: nowrap; }
+.sim-topline { border: 1px solid var(--line, #e5e7eb); padding: 4px 10px; font-size: 12px; margin-bottom: 12px; }
+@media print {
+  body::after { content: "SIMULATION – NOT AN OFFICIAL ORDER"; position: fixed; top: 45%; left: 0; right: 0; text-align: center; transform: rotate(-24deg); font-size: 40px; font-weight: 700; color: rgba(0, 0, 0, 0.08); pointer-events: none; }
+}

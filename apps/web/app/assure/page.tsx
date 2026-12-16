@@ -133,7 +133,7 @@ export default async function Assure() {
           <h2>Person and AI: every decision</h2>
           {people.length > 0 && <p className="text-[13px] muted">{count(people.length, "decisions")} · <span data-testid="agreed-opened">{people.filter((x) => withAi(x) && x.reviewed !== "unopened").length} agreed after looking</span> · <span data-testid="as-drafted">{people.filter((x) => withAi(x) && x.reviewed === "unopened").length} sent as drafted without opening</span> · <span data-testid="overruled">{people.filter((x) => !withAi(x)).length} changed the draft</span> · <span data-testid="changed-after-ai">{people.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>}
         </div>
-        {setup > 0 && <p className="mt-1 text-[12.5px] muted" data-testid="setup-note">{count(setup, "decisions")} made by the setup at reset {setup === 1 ? "is" : "are"} left out.</p>}
+        {setup > 0 && <p className="mt-1 text-[12.5px] muted" data-testid="setup-note">{count(setup, "decisions")} made by the system, not a person, {setup === 1 ? "is" : "are"} left out.</p>}
         {(() => {
           // Her signed calls on who holds the money, written to the record as she signs, before anything goes to Vikram.
           const signed = m.cases.flatMap((c) => Object.entries(d.trails.get(c.id)?.calls ?? {}).filter(([a]) => !d.decisionByAccount.has(a)).map(([a, k]) => ({ a, k, caseId: c.id })))
@@ -242,7 +242,7 @@ export default async function Assure() {
           <section className="mt-6 card p-4" data-testid="scorecard">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2>Supervisor as reviewer</h2>
-              <p className="text-[13px] muted">{count(rv.length, "holds")} decided on his review{seeds.length ? ` · ${seeds.filter((p) => p.status !== "pending").length} of ${seeds.length} setup holds done` : ""}</p>
+              <p className="text-[13px] muted">{count(rv.length, "holds")} decided on his review{seeds.length ? ` · ${seeds.filter((p) => p.status !== "pending").length} of ${seeds.length} holds waiting at reset done` : ""}</p>
             </div>
             <dl className="mt-3 grid gap-3 text-[14px] sm:grid-cols-4">
               <div><dt className="label">Holds with a problem, approved</dt><dd className={`money text-[20px] ${flawedApproved ? "text-[var(--bad)]" : ""}`} data-testid="sc-flawed">{flawedApproved}</dd></div>

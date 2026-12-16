@@ -37,7 +37,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1>{count(cases.length, "cases")} from {hl.complaints} tickets</h1>
+          <h1>{count(cases.length, "cases")} from {hl.complaints} complaints</h1>
           <p className="mt-1 muted" data-testid="inbox-how">Tickets reach the bank on their own from the cybercrime portal (1930 helpline and cybercrime.gov.in). Scalpel groups tickets that paid the same accounts into one case and puts the most money at risk first. {inrShort(total)} of victims' money is still sitting in accounts at this bank.</p>
         </div>
         <div className="flex items-center gap-2">

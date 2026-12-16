@@ -19,7 +19,7 @@ export const USERS: User[] = [
   { id: "victim", name: "Geeta Bose", role: "victim", org: "Fraud victim", title: "Complaint C00012, Kanpur", home: "/victim",
     can: ["See the progress of your complaint"] },
   { id: "asha", name: "Asha Kulkarni", role: "admin", org: "Scalpel", title: "Environment admin", home: "/admin",
-    can: ["Resets the environment", "Moves the clock forward to show deadlines", "Sees whether the shared database is connected"] },
+    can: ["Resets the environment", "Moves the clock", "Sees whether the shared database is connected"] },
 ];
 
 /** Who did the demo's seeded work at reset. Not people, and no one can sign in as them (sign-in reads USERS only).

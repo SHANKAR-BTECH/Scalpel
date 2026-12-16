@@ -879,9 +879,9 @@ test("Lakshmi's \"Not my number\" report: he looks up her ID, cuts what she neve
 test("Vikram works Scalpel's brief on the four demo seeds; Scalpel itself flags the hold whose money path starts at a salary", async ({ browser }) => {
   const admin = await as(browser, "asha");
   await admin.getByTestId("reset").click();
-  await expect(admin.getByTestId("reset-result")).toContainText("four setup holds");
+  await expect(admin.getByTestId("reset-result")).toContainText("four holds waiting");
   await admin.reload();
-  // No answer key in the product: the admin page only shows the order of the setup holds.
+  // No answer key in the product: the admin page says nothing about what each waiting hold holds.
   await expect(admin.getByTestId("answer-key")).toHaveCount(0);
   const vikram = await as(browser, "vikram");
   await vikram.goto("/approvals");
