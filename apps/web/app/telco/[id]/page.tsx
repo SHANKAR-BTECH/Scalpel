@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { W } from "@/lib/server/world";
-import { alertById, alertShown, traceView, byLadder, ACTION_LABEL, actLabel, TREASONS, TELCO_PEERS, LIGHT_STEPS } from "@/lib/server/telco";
+import { alertById, alertShown, traceView, byLadder, ACTION_LABEL, actLabel, TREASONS, TREASONS_FOR, TELCO_PEERS, LIGHT_STEPS } from "@/lib/server/telco";
 import { WatchLink, DraftPanel } from "@/components/Slice3Panels";
 import { dotDraft, REPORTED } from "@/lib/server/drafts";
 import { NumberTrace } from "@/components/NumberTrace";
@@ -27,8 +27,8 @@ import { isLead, USERS } from "@/lib/users";
 import { alertHere } from "@/lib/server/telcotrace";
 import { pieceKeys, PIECE_TITLE } from "@/lib/server/telcoevidence";
 import { ago, inr, when } from "@/lib/format";
-import { blast, sisters, shopDocCount } from "@/lib/server/telcogroup";
-import { GROUP_LABEL } from "@/lib/server/desk";
+import { blast, sisters, shopDocCount, genuineInBar } from "@/lib/server/telcogroup";
+import { GROUP_LABEL, blindSame, blindDiff } from "@/lib/server/desk";
 import { T, norm } from "@/lib/server/telcodata";
 
 export default async function TelcoAlert({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ more?: string }> }) {
@@ -232,7 +232,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
           const pend = [...d.telcoPending].reverse().find((x) => x.alert === a.id);
           const ran = Boolean(tr?.pins.some((x) => x.kind === "police"));
           const opts = byLadder((chk ?? checkTrace(a.id, [])).actions.filter((x) => a.options.includes(x.action)));
-          return <AlertDesk alert={a.id} title={a.title} labels={ACTION_LABEL} reasons={TREASONS}
+          return <AlertDesk alert={a.id} title={a.title} labels={ACTION_LABEL} barLocal={actLabel("BAR_IMEI", false)} reasons={TREASONS} reasonsFor={TREASONS_FOR}
             ai={hideAi ? { suggest: a.options[0]!, confidence: 0, drivers: [] } : { suggest: a.ai.suggest, confidence: a.ai.confidence, drivers: a.ai.drivers }}
             hurt={a.options.map((o) => ({ action: o, genuine: blasts[o]!.genuine, line: LIGHT_STEPS.includes(o) ? (blasts[o]!.lines[0] ?? "").split(". ")[0]!.replace(/\.$/, "") + "." : blasts[o]!.lines[1] ?? blasts[o]!.lines[0] ?? "", second: blasts[o]!.second, high: highImpact(a, o) }))}
             checks={ran ? autoChecks(a.id).checks : null}
@@ -242,7 +242,8 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
               // Before the shift lead records his own call, the analyst's call is not sent to his screen at all.
               const hide = pend.by !== me.id && !pend.blind;
               return { sid: pend.sid, by: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id, gatewayCalls: !hide && pend.action === "BLOCK_ROUTE" && a.ai.suggest === "SUSPEND_TRUNK" ? a.calls.length : null, action: hide ? "" : actLabel(pend.action, pend.ceir), why: hide ? [] : pend.why, at: when(pend.at), overrules: !hide && pend.why.some((w) => w.startsWith("Overrules")),
-                blind: pend.blind ? { action: ACTION_LABEL[pend.blind.action], note: pend.blind.note, same: pend.blind.action === pend.action } : null, needs: lead && pend.blind ? needs : [], needLinks: lead && pend.blind ? (requirements?.links ?? []).map((k) => ({ key: k, who: atMe.links.find((l) => l.key === k)?.who ?? k })) : [], outs };
+                blind: pend.blind ? { action: actLabel(pend.blind.action, pend.blind.ceir ?? pend.ceir), note: pend.blind.note, same: blindSame(pend), differs: blindDiff(pend) } : null, needs: lead && pend.blind ? needs : [], needLinks: lead && pend.blind ? (requirements?.links ?? []).map((k) => ({ key: k, who: atMe.links.find((l) => l.key === k)?.who ?? k })) : [], outs,
+                genuine: lead && pend.blind && pend.action === "BAR_IMEI" && a.kind === "IMEI" ? genuineInBar(a.value).map((g) => g.msisdn) : [] };
             })() : null}
             sentBack={pend && pend.status === "sent-back" ? { by: userById(pend.signedBy ?? "")?.name ?? "", note: pend.signNote ?? "", to: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id } : null}
             decided={t ? actLabel(t.action, t.ceir) : null}
@@ -310,7 +311,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         <summary className="cursor-pointer text-[14px] font-medium">More tools</summary>
       <div className="mt-3">
         {hideAi ? <p className="text-[13px] muted" data-testid="tools-hidden">The workbench shows the AI&apos;s suggestion and the analyst&apos;s pins: it opens {pendNow ? "after you record your own call" : "when the analyst asks you to sign and you have recorded your own call"}.</p> : <NumberTrace lead={lead}
-          a={a} view={traceView(a)} labels={ACTION_LABEL} reasons={TREASONS} now={d.now} trace={trace} needs={checkTrace(a.id, []).actions} packetAt={d.packets.get(a.id) ?? null}
+          a={a} view={traceView(a)} labels={ACTION_LABEL} reasons={TREASONS} reasonsFor={TREASONS_FOR} now={d.now} trace={trace} needs={checkTrace(a.id, []).actions} packetAt={d.packets.get(a.id) ?? null}
           blasts={blasts} peers={TELCO_PEERS} groups={groups} groupLog={groupLog} shops={shops} groupLabels={GROUP_LABEL}
           linked={reportableLinks(d, a).map((l) => ({ ...l, band: BAND[band(l.msisdn)] ?? band(l.msisdn) }))}
           done={t ? { action: actLabel(t.action, t.ceir), agreed: t.agreed, lighter: Boolean(t.lighter), reason: t.reason, note: t.note, by: userById(t.by)?.name ?? t.by, at: t.at, reported: t.reported, second: t.second } : null}

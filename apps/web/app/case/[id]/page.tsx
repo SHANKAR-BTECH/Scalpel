@@ -111,12 +111,13 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
           <p className="label"><span className="mono">{c.id}</span> · {count(c.complaints.length, "complaints")} · first {when(c.firstAt)}</p>
           <h1 className="mt-1">{c.scamType}: {count(c.complaints.length, "victims")}</h1>
         </div>
-        <dl className={`grid grid-cols-2 gap-x-6 gap-y-2 text-right ${ruled + outPays >= 100 ? "sm:grid-cols-5" : "sm:grid-cols-4"}`} data-testid="case-numbers">
+        <dl className={`grid grid-cols-2 gap-x-6 gap-y-2 text-right ${["sm:grid-cols-4", "sm:grid-cols-5", "sm:grid-cols-6"][Number(ruled + outPays >= 100) + Number(money.returned >= 100)]}`} data-testid="case-numbers">
           <div><dt className="text-[12px] muted">Lost by victims</dt><dd className="text-[20px]"><How v={inr(c.reported)} how={`The ${count(c.complaints.length, "complaints")} on this case, at the bank's record of each payment.`} /></dd></div>
           <div><dt className="text-[12px] muted">Still at our bank</dt><dd className="text-[20px] text-[var(--accent)]" data-testid="still-here"><How v={inr(stillHere)} how={`Victims' money still in our accounts, each holder counted at a fair share.${money.scattered >= 100 ? ` ${inr(money.scattered)} of it sits in accounts too small to draw.` : ""} Lost ${inr(money.lost)} = still here ${inr(money.here)} + gone ${inr(money.gone)}${money.takenOut >= 100 ? ` + taken out by ${officer ?? "you"} ${inr(money.takenOut)}` : ""}${money.returned >= 100 ? ` + sent back to victims ${inr(money.returned)}` : ""}.`} />
             {withCalls && <span className="block text-[12px] muted" data-testid="still-with-calls">{inr(withCalls.here)} with {whose} {count(muleCount, "mule calls")}</span>}</dd></div>
           <div><dt className="text-[12px] muted">Already gone</dt><dd className="text-[20px]" data-testid="gone"><How v={inr(money.gone)} how="Victims' money that left the bank: cash at ATMs, crypto, gold, or other banks." />
             {withCalls && <span className="block text-[12px] muted">{inr(withCalls.gone)} with {whose} {count(muleCount, "mule calls")}</span>}</dd></div>
+          {money.returned >= 100 && <div><dt className="text-[12px] muted">Returned to victims</dt><dd className="text-[20px]" data-testid="returned-total">{inr(money.returned)}</dd></div>}
           {ruled + outPays >= 100 && <div><dt className="text-[12px] muted">Taken out by {officer ?? "you"}</dt><dd className="text-[20px]" data-testid="ruled-total"><How v={inr(ruled + outPays)} how={[ruled >= 100 && `${inr(ruled)} went along arrows ${officer ?? "you"} ruled "not scam money".`, outPays >= 100 && `${inr(outPays)} is the complaint ${officer ?? "you"} left out at the check.`].filter(Boolean).join(" ")} /></dd></div>}
           <div><dt className="text-[12px] muted">Holds proposed</dt><dd className="text-[20px]" data-testid="held-total"><How v={trail ? inr(drafted) : "—"} how={trail ? `Holds on the plan, waiting for Vikram, or placed (${inr(heldTotal)} placed).` : "Scalpel drafts holds after the trace."} />
             {trail && <span className="block text-[12px] muted" data-testid="held-placed">{inr(heldTotal)} placed</span>}
@@ -134,7 +135,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
         // The tickets and the finished check are two folds in one outline; an unfinished check is its own step below.
         const evidence = <EvidenceStep caseId={c.id} packet={evidencePacket(c.id)} canDecide={u.role === "officer"} open={false}
           asks={(d.policeAsks.get(c.id) ?? []).map((x) => ({ what: x.what, to: x.to, by: userById(x.by)?.name ?? x.by, ago: ago(x.at, d.now) }))} />;
-        const saved = intake ? { by: userById(intake.by)?.name ?? intake.by, answers: intake.answers, leftOut } : trail ? { by: "nobody (the trail was started before the check)", answers: {}, leftOut: 0 } : null;
+        const saved = intake ? { by: userById(intake.by)?.name ?? intake.by, answers: intake.answers, leftOut } : trail ? { by: "", answers: {}, leftOut: 0 } : null;
         const check = <IntakeStep caseId={c.id} summary={summary} checks={checks} canDecide={u.role === "officer"} payments={c.complaints.length} total={paid} saved={saved} />;
         return saved ? <div className="fold-group mt-5">{evidence}{check}</div>
           : <><div className="fold-group mt-5">{evidence}</div><div className="mt-5">{check}</div></>;
@@ -197,6 +198,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
                     {rig && <p className="mt-1 text-[12.5px] muted">Cell {rig.cell}. {rig.kind === "simbox" ? "Its calls go out over the radio network through its own SIMs, so victims saw those SIMs' real numbers." : ""}</p>}
                     {dec ? <p className="mt-2 chip chip-wrap chip-good" data-testid="phone-decided">Telco-A decided on alert {al!.id}: {actLabel(dec.action, dec.ceir)}, {ago(dec.at, d.now)}</p>
                       : done ? <p className="mt-2 chip chip-good">Blocked by Telco-A {ago(done.at, d.now)}</p>
+                      : ask?.done?.outcome === "LIMITED" ? <p className="mt-2 chip chip-wrap chip-warn">Telco-A limited it: {ask.done.reasons[0]}</p>
                       : ask?.done ? <p className="mt-2 chip chip-wrap chip-bad">Telco-A did not block it: {plainRefusal(ask.done.reasons[0] ?? "")}</p>
                       : ask ? <p className="mt-2 chip chip-warn">Asked Telco-A {ago(ask.at, d.now)}</p>
                       : u.role === "officer" && (
@@ -248,7 +250,7 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "RETURNED": return `Held money returned to ${count((p.split as unknown[] ?? []).length, "victims")}`;
     case "CASE_CLOSED": return `${who} signed the case closed`;
     case "TELCO_ASK": return `${who} asked Telco-A to block ${p.kind === "IMEI" ? "handset" : "number"} ${p.value}`;
-    case "TELCO_ACTION": return `Telco-A ${p.outcome === "BLOCKED" ? "blocked" : "refused to block"} ${p.value}`;
+    case "TELCO_ACTION": return `Telco-A ${p.outcome === "BLOCKED" ? "blocked" : p.outcome === "LIMITED" ? "limited" : "refused to block"} ${p.value}`;
     case "EVIDENCE_EXPORTED": return `${who} downloaded the evidence file`;
     case "TRACE_SAVED": return `${who} saved the SIM trace for ${p.alert}, version ${p.version}`;
     case "TRAIL_SAVED": return p.source === "scalpel" ? `${who} ${p.version === 1 ? "started Scalpel's trace" : `re-ran the trace (version ${p.version})`}${typeof p.note === "string" && p.version !== 1 ? `: ${p.note}` : ""}` : `${who} saved the money trail, version ${p.version} (${count((p.pins as unknown[]).length, "pins")})`;

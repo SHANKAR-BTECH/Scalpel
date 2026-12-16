@@ -176,6 +176,8 @@ describe("person and AI decide together", () => {
 
 import { telcoDecide, telcoSignoff, telcoBlind, reviewLink, keepOpened, handoffReply, highImpact, policePacket, saveTrace, openEvidence, telcoCount, telcoPrecheck, evidenceGaps } from "@/lib/server/desk";
 import { pieceKeys, countAnswer, alertEvidence } from "@/lib/server/telcoevidence";
+import { genuineInBar } from "@/lib/server/telcogroup";
+import { openGenuineLine } from "@/lib/server/desk";
 import { alerts, alertById, traceView, traceLinks } from "@/lib/server/telco";
 import { T } from "@/lib/server/telcodata";
 import { checkTrace, checkCall, pinKey } from "@/lib/server/tracecheck";
@@ -201,6 +203,8 @@ const leadReads = async (alert: string) => {
   const d = await desk();
   const x = d.telcoPending.find((y) => y.alert === alert && y.status === "pending");
   if (x) for (const k of (await signoffNeeds(d, x, "ravi")).links) await reviewLink(ravi, alert, k, "opened", "");
+  // And, before a handset bar, every genuine line inside the handset (court round 3, F8).
+  if (x?.action === "BAR_IMEI" && a.kind === "IMEI") for (const g of genuineInBar(a.value)) await openGenuineLine(ravi, alert, g.msisdn);
   return pieceKeys(a).includes("switch") ? "switch" : "calls";
 };
 /** Decide; when the call needs a second analyst, Ravi signs it on his own login. */
@@ -2094,6 +2098,27 @@ describe("Imran's page after the court: the AI's doubts, spot-checks, accept the
     expect(needs.missing.join(" ")).toMatch(/accepted on the AI's rule/);
     expect(needs.missing.join(" ")).toMatch(/No tie/);
   });
+  it("court round 3 F9: the count of rule-links left to open is live", async () => {
+    const a = rig();
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    await openAll();
+    for (const k of spotSample(a, "imran")) await reviewLink(imran, "RIG-1", k, "kept", "");
+    for (const l of paidHereOf(a).filter((x) => !aiRuleCheck(a, x).pass)) await reviewLink(imran, "RIG-1", l.key, "ruled-out", "Paid too long after the call to tie it here", "NO_TIE");
+    await acceptAiLinks(imran, "RIG-1");
+    await readEvidence(imran, "RIG-1");
+    await telcoDecide(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, commit("RIG-1", rigPins(), "BAR_IMEI"));
+    const x = (await desk()).telcoPending.at(-1)!;
+    for (const k of pieceKeys(a)) await openEvidence(ravi, "RIG-1", k);
+    await telcoBlind(ravi, x.sid, "BAR_IMEI", "The handset register shows 47 SIMs in one device", pieceKeys(a)[0]!);
+    const n1 = await signoffNeeds(await desk(), x, "ravi");
+    expect(n1.missing.join(" ")).toMatch(/Open 2 links accepted on the AI's rule/);
+    const d = await desk();
+    const { alertTrace } = await import("@/lib/server/telcotrace");
+    const onRule = alertTrace(d, a).links.filter((l) => l.review?.basis === "ai-rules" && n1.missing.join(" ").includes(l.who));
+    await reviewLink(ravi, "RIG-1", onRule[0]!.key, "opened", "");
+    const n2 = await signoffNeeds(await desk(), x, "ravi");
+    expect(n2.missing.join(" ")).toMatch(/Open 1 link accepted on the AI's rule/);
+  });
 });
 
 import { crossSample, crossCheck } from "@/lib/server/desk";
@@ -2141,5 +2166,132 @@ describe("Imran's cross-check: blind sample, doubts, rest kept on the AI's rule 
     const y = crossSample(a, "imran", (await desk()).linkReviews.get(a.id));
     expect(y.misses.length).toBe(2);
     expect(y.passed).toBe(false);
+  });
+});
+
+import { blindSame } from "@/lib/server/desk";
+describe("Court round 3 F5: the national block is part of the blind call and the read-back", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  const ask = async (ceir: boolean) => {
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    await keepOne(imran, "RIG-1");
+    const r = await telcoDecide(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, { ...commit("RIG-1", rigPins(), "BAR_IMEI"), ceir });
+    expect(r.message).toMatch(/for sign-off/);
+    return (await desk()).telcoPending.at(-1)!;
+  };
+  const signedSame = async (sid: string) => {
+    await telcoSignoff(ravi, sid, true, "The handset register and records support the call after review", await agreeOuts("RIG-1"), await agreeReasons("RIG-1"));
+    const e = (await desk()).chain.find((x) => x.type === "TELCO_SIGNOFF" && (x.payload as { sid: string }).sid === sid)!;
+    return (e.payload as { blind: { same: boolean } }).blind.same;
+  };
+  it("Imran asks without CEIR, Ravi's blind call has CEIR: not the same call, and the result names it", async () => {
+    const x = await ask(false);
+    const r = await telcoBlind(ravi, x.sid, "BAR_IMEI", "The handset register shows dozens of SIMs in one device", await leadReads("RIG-1"), true);
+    expect(r.message).toContain("Your call differs: national block (CEIR)");
+    const p = (await desk()).telcoPending.find((y) => y.sid === x.sid)!;
+    expect(p.blind!.ceir).toBe(true);
+    expect(blindSame(p)).toBe(false);
+    expect(await signedSame(x.sid)).toBe(false);
+  });
+  it("both without CEIR: the same call", async () => {
+    const x = await ask(false);
+    const r = await telcoBlind(ravi, x.sid, "BAR_IMEI", "The handset register shows dozens of SIMs in one device", await leadReads("RIG-1"), false);
+    expect(r.message).toMatch(/matches/);
+    expect(await signedSame(x.sid)).toBe(true);
+  });
+  it("the read-back names the call as picked: no CEIR when unticked", async () => {
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    await keepOne(imran, "RIG-1");
+    const off = await telcoPrecheck(imran, "RIG-1", "BAR_IMEI", false);
+    expect(off.lines.find((l) => l.label === "Your call")!.text).not.toMatch(/CEIR/);
+    const on = await telcoPrecheck(imran, "RIG-1", "BAR_IMEI", true);
+    expect(on.lines.find((l) => l.label === "Your call")!.text).toMatch(/CEIR/);
+  });
+});
+
+describe("Court round 3 F6: reasons fit the call, and a reason the record contradicts is refused", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("re-verify with 'genuine owner lost the SIM' is refused on a new connection (SIM-1) and accepted on a long-time owner (SIM-2)", async () => {
+    const { aiDraftTrace } = await import("@/lib/server/tracecheck");
+    const { reasonsFor } = await import("@/lib/server/telco");
+    expect(reasonsFor("REVERIFY", "DISCONNECT")).toEqual(["Genuine owner lost the SIM (swap)", "Other"]);
+    expect(reasonsFor("KEEP_LIVE", "DISCONNECT")).toEqual(["Police asked to keep it live", "Other"]);
+    expect(reasonsFor("DISCONNECT", "DISCONNECT")).not.toContain("Genuine owner lost the SIM (swap)");
+    for (const id of ["SIM-1", "SIM-2"]) {
+      const a = alertById(id)!;
+      const pins = [...aiDraftTrace(id)!.pins, pin("police", a.value)];
+      await saveTrace(imran, id, pins, [], "");
+      await readEvidence(imran, id);
+      const go = () => telcoDecide(imran, id, "REVERIFY", "Genuine owner lost the SIM (swap)", "", false, commit(id, pins, "REVERIFY"));
+      if (id === "SIM-1") { await expect(go()).rejects.toThrow("The SIM papers show a new connection, not a long-time owner. Pick another reason."); continue; }
+      await go();
+      expect((await desk()).telcoByAlert.get(id)!.lighter).toBe(true);
+    }
+    // A reason that belongs to another call is refused on the server too.
+    await expect(telcoDecide(imran, "SIM-1", "REVERIFY", "Registered business traffic", "", false, {})).rejects.toThrow(/doesn't fit this call/);
+  });
+  it("RET-7: cutting the others with 'The ID matches the record' is refused", async () => {
+    const it7 = returnItems().find((x) => x.id === "RET-7")!;
+    await returnCheckRun(imran, "RET-7");
+    const onDoc = (await import("@/lib/server/returns")).returnCheck(it7).sims!.map((x) => x.msisdn);
+    const others = onDoc.filter((n) => n !== it7.number);
+    await expect(returnDecide(imran, "RET-7", "CUT_OTHERS", others, "The ID matches the record", "cut the SIMs she never bought")).rejects.toThrow(/doesn't fit/);
+    await returnDecide(imran, "RET-7", "CUT_OTHERS", others, "Only the reporter's own line is hers", "cut the SIMs she never bought");
+  });
+});
+
+import { askTelco } from "@/lib/server/desk";
+describe("Court round 3 F7: a re-verify answers the bank truthfully and hands over the money links", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  const decideOn = async (id: string, act: TAction, reason: string) => {
+    const { aiDraftTrace } = await import("@/lib/server/tracecheck");
+    const a = alertById(id)!;
+    await askTelco(priya, a.cases[0]!, "MSISDN", a.value, "Victims were called from this number");
+    const pins = [...aiDraftTrace(id)!.pins, pin("police", a.value)];
+    await saveTrace(imran, id, pins, [], "");
+    await keepOne(imran, id);
+    await telcoDecide(imran, id, act, reason, "The owner must come to the store with ID", false, commit(id, pins, act));
+    const d = await desk();
+    const action = d.chain.find((e) => e.type === "TELCO_ACTION")!.payload as { outcome: string; reasons: string[] };
+    return { d, action, handoffs: d.chain.filter((e) => e.type === "TELCO_HANDOFF") };
+  };
+  it("REVERIFY: the bank's ask reads LIMITED and the kept paid links go to the bank on the 2-hour clock", async () => {
+    const { d, action, handoffs } = await decideOn("SIM-1", "REVERIFY", "Other");
+    expect(action.outcome).toBe("LIMITED");
+    expect(action.reasons[0]).toBe("Outgoing calls stopped until the owner re-verifies (SIM-1)");
+    const { alertTrace } = await import("@/lib/server/telcotrace");
+    const kept = alertTrace(d, alertById("SIM-1")!).links.filter((l) => l.paid && l.caseId && !l.alsoOn && l.review?.verdict === "kept");
+    expect(kept.length).toBeGreaterThan(0);
+    expect(handoffs).toHaveLength(1);
+    expect(d.asks.find((x) => x.value === alertById("SIM-1")!.value)!.done!.outcome).toBe("LIMITED");
+  });
+  it("KEEP_LIVE: still REFUSED, and no hand-off", async () => {
+    // FWD-1 carries the police letter asking to keep the line live.
+    const { action, handoffs } = await decideOn("FWD-1", "KEEP_LIVE", "Police asked to keep it live");
+    expect(action.outcome).toBe("REFUSED");
+    expect(handoffs).toHaveLength(0);
+  });
+});
+
+describe("Court round 3 F8: the genuine line inside a bar is named to both signers", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("RIG-1's bar line names the protected number; Ravi's checklist names it until he opens it", async () => {
+    const a = alertById("RIG-1")!;
+    const g = genuineInBar(a.value);
+    expect(g.length).toBeGreaterThan(0);
+    const line = blast(a, "BAR_IMEI").lines[1]!;
+    for (const x of g.slice(0, 3)) expect(line).toContain(x.msisdn);
+    expect(line).toMatch(/genuine customer.*\((owner since \d{4}|registered business)\)/);
+    expect(line).toMatch(/Check (it|them) before you bar\./);
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    await keepOne(imran, "RIG-1");
+    await telcoDecide(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, commit("RIG-1", rigPins(), "BAR_IMEI"));
+    const x = (await desk()).telcoPending.at(-1)!;
+    const needs = async () => (await signoffNeeds(await desk(), (await desk()).telcoPending.at(-1)!, "ravi")).missing.join(" ");
+    expect(await needs()).toContain(`Open the genuine line${g.length === 1 ? "" : "s"}: ${g[0]!.msisdn}`);
+    await expect(openGenuineLine(ravi, "RIG-1", "+91 00000 00000")).rejects.toThrow(/not one of the genuine lines/);
+    for (const y of g) expect((await openGenuineLine(ravi, "RIG-1", y.msisdn)).record).toContain(y.msisdn);
+    expect(await needs()).not.toContain("Open the genuine line");
+    expect(x.action).toBe("BAR_IMEI");
   });
 });

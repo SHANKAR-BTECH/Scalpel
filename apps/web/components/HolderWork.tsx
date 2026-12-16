@@ -9,7 +9,7 @@ import type { DraftRow, Evidence, Read } from "@/lib/server/coworker";
 import type { CutView } from "./CaseWork";
 import { ActForm } from "./ActForm";
 import { holderCallAction, cutArrowAction, sendPlanAction, openAccountAction, batchCallAction } from "@/app/actions";
-import { inr, when, count, shownDiff } from "@/lib/format";
+import { inr, when, count, shownDiff, rowTopUp } from "@/lib/format";
 import { ArrowDown, ArrowUp, Bot, Check, Shuffle, X } from "lucide-react";
 
 type Role = "mule" | "innocent" | "takeover" | "unsure";
@@ -172,7 +172,7 @@ function Group({ title, rows, kind, open, setOpen, caseId, opened }: { title: st
           const signedNow = r.call && !r.stale;
           // A hold row shows Scalpel's fair share and any top-up from mule calls (on an unsigned mule row, what a Sign
           // would record), so the per-row "+" figures add up to the plan's "+ from mule calls".
-          const topUp = r.choice === "HOLD" ? shownDiff(kind === "mule" && !signedNow ? r.ifMule : r.amount, r.draft) : 0;
+          const topUp = rowTopUp(r, kind === "mule" && !signedNow);
           return (
             <li key={r.account} className={`flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[13.5px] ${open === r.account ? "bg-[var(--surface-2,#f7f8fa)]" : ""}`} data-testid="plan-row" data-account={r.account} data-group={kind} data-spot={r.spot ? "yes" : "no"} data-signed={signedNow ? "yes" : "no"} data-draft={r.choice}>
               <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen(r.account)} data-testid="open-row">
@@ -201,6 +201,8 @@ function Batch({ rows, caseId, open, setOpen }: { rows: DraftRow[]; caseId: stri
   const left = rows.filter((r) => (!r.call || r.stale) && !r.emptied);
   const held = left.filter((r) => r.choice === "HOLD"), back = left.filter((r) => r.choice === "SEND_BACK");
   const [reason, setReason] = useState("");
+  // Mule calls upstream can move victims' money into a small holder too: shown the same way as the other groups.
+  const topped = rows.some((r) => !r.emptied && rowTopUp(r) >= 100);
   return (
     <div className="mt-3 rounded-2xl border border-[var(--line-strong)] p-3" data-testid="group-batch">
       <p className="text-[14.5px] font-bold">Small, ordinary holders <span className="muted">({rows.length})</span></p>
@@ -209,7 +211,7 @@ function Batch({ rows, caseId, open, setOpen }: { rows: DraftRow[]; caseId: stri
         {rows.map((r) => (
           <li key={r.account} className={`flex items-center gap-2 border-b border-[var(--line)] py-1.5 text-[13px] ${open === r.account ? "bg-[var(--surface-2,#f7f8fa)]" : ""}`} data-testid="plan-row" data-account={r.account} data-group="batch" data-spot="no" data-signed={r.call && !r.stale ? "yes" : "no"} data-draft={r.choice}>
             <button type="button" className="min-w-0 flex-1 truncate text-left" onClick={() => setOpen(r.account)} data-testid="open-row"><span className="font-semibold">{r.name}</span> <span className="mono text-[11.5px] muted">{score(r)}</span></button>
-            <span className="money">{r.emptied ? <span className="muted">Nothing left</span> : r.choice === "HOLD" ? inr(r.amount) : r.choice === "SEND_BACK" ? "Send back" : "No hold"}</span>
+            <span className="money" data-testid="draft-chip">{r.emptied ? <span className="muted">Nothing left</span> : r.choice === "HOLD" ? (rowTopUp(r) >= 100 ? <>{inr(r.draft)}<span className="text-[var(--bad)]"> + {inr(rowTopUp(r)).replace("₹", "")}</span></> : inr(r.amount)) : r.choice === "SEND_BACK" ? "Send back" : "No hold"}</span>
             {r.call && !r.stale && <span className="chip chip-good"><Check size={11} aria-hidden />{r.call.role === "innocent" ? "Innocent" : r.call.role === "mule" ? "Mule" : r.call.role === "takeover" ? "Taken over" : "Can't tell"}</span>}
           </li>
         ))}
@@ -218,7 +220,7 @@ function Batch({ rows, caseId, open, setOpen }: { rows: DraftRow[]; caseId: stri
         <ActForm action={batchCallAction} hidden={{ case: caseId, accounts: left.map((r) => r.account).join(",") }} className="mt-3 flex flex-wrap items-start gap-2"
           label={`Sign ${left.length} as innocent receivers`} testid="batch-sign" pendingLabel="Signing…"
           blocked={reason.trim().length < 5 ? "Say in a few words why these holders look ordinary." : null}>
-          <input name="reason" className="input min-w-[260px] flex-1" placeholder={`Why${held.length ? `: ${count(held.length, "fair-share holds")}` : ""}${back.length ? `${held.length ? ", " : ": "}${back.length} back to the police` : ""}`} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="batch-reason" />
+          <input name="reason" className="input min-w-[260px] flex-1" placeholder={`Why${held.length ? `: ${count(held.length, topped ? "holds" : "fair-share holds")}` : ""}${back.length ? `${held.length ? ", " : ": "}${back.length} back to the police` : ""}`} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="batch-reason" />
         </ActForm>
       )}
     </div>

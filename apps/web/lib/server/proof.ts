@@ -17,6 +17,7 @@ import { spotOf } from "./review";
 import { alerts, ACTION_LABEL } from "./telco";
 import { blast, sisters, protectedReason } from "./telcogroup";
 import { norm } from "./telcodata";
+import { caseMoney } from "./money";
 
 export const PICKS = 3;
 const MATCH = 100_00; // Rs 100
@@ -138,7 +139,7 @@ export function caseProof(d: Desk, caseId: string): Proof | null {
   const totals = {
     decided: decidedRows.length, undecided: rows.length - decidedRows.length, undecidedTraced: sum(rows.filter((r) => !r.decided), "traced"),
     asked: sum(decidedRows, "asked"), fast: sum(decidedRows, "fast"), team: sum(decidedRows, "team"), traced: sum(decidedRows, "traced"),
-    overFast: sum(decidedRows, "overFast"), overTeam: sum(decidedRows, "overTeam"), accepted: sum(decidedRows, "accepted"), gone: lv?.view.movedOut ?? c.movedOut, ruledOut: lv ? ruledOutMoney(lv) : 0,
+    overFast: sum(decidedRows, "overFast"), overTeam: sum(decidedRows, "overTeam"), accepted: sum(decidedRows, "accepted"), gone: goneOf(d, caseId, lv?.view.movedOut ?? c.movedOut), ruledOut: lv ? ruledOutMoney(lv) : 0,
     phonesDecided: decidedPhones.length, phones: phones.length,
     sweepGenuine: decidedPhones.length ? decidedPhones.reduce((s, p) => s + p.sweep.genuine, 0) + idOwners.size : 0, teamGenuine: decidedPhones.reduce((s, p) => s + (p.team?.genuine ?? 0), 0),
     sweepIdOwners: decidedPhones.length ? idOwners.size : 0, red,
@@ -156,6 +157,12 @@ export function caseProof(d: Desk, caseId: string): Proof | null {
     },
     signed: sg ? { by: sg.by, at: sg.at, hash: sg.hash, issues: sg.issues } : null,
   };
+}
+
+/** "Already gone" as the case page shows it (with her mule calls when she made any), so the two agree to the rupee. */
+function goneOf(d: Desk, caseId: string, fallback: number): number {
+  const cm = caseMoney(d, caseId);
+  return cm ? cm.withCalls?.gone ?? cm.gone : fallback;
 }
 
 /** The balance just before a payment left the account (from the bank statement). */

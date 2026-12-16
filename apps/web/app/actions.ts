@@ -133,17 +133,21 @@ export async function openLinkAction(alert: string, link: string) {
   try { await D.reviewLink(await me(), String(alert), String(link), "opened", ""); } catch { /* logging only */ }
 }
 /** Logs that he opened one piece of an alert's evidence. No page refresh: it only adds a line to the record. */
+/** Logs that he opened a genuine line inside a handset, and returns its record line. */
+export async function openGenuineAction(alert: string, msisdn: string) {
+  try { return (await D.openGenuineLine(await me(), String(alert), String(msisdn))).record; } catch { return null; }
+}
 export async function openEvidenceAction(alert: string, piece: string) {
   try { await D.openEvidence(await me(), String(alert), String(piece)); } catch { /* logging only */ }
 }
 export async function telcoCountAction(_: Result | null, f: FormData) {
   return run(async () => D.telcoCount(await me(), str(f, "alert"), str(f, "count")));
 }
-export async function telcoPrecheckAction(alert: string, action: string) {
-  return D.telcoPrecheck(await me(), String(alert), String(action));
+export async function telcoPrecheckAction(alert: string, action: string, ceir = true) {
+  return D.telcoPrecheck(await me(), String(alert), String(action), ceir !== false);
 }
 export async function telcoBlindAction(_: Result | null, f: FormData) {
-  return run(async () => D.telcoBlind(await me(), str(f, "sid"), str(f, "action"), str(f, "note"), str(f, "piece")));
+  return run(async () => D.telcoBlind(await me(), str(f, "sid"), str(f, "action"), str(f, "note"), str(f, "piece"), str(f, "action") === "BAR_IMEI" ? str(f, "ceir") === "on" : undefined));
 }
 export async function handoffReplyAction(_: Result | null, f: FormData) {
   return run(async () => D.handoffReply(await me(), str(f, "hid"), str(f, "case"), str(f, "reply")));

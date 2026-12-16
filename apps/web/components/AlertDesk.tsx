@@ -6,16 +6,21 @@
  * login; so does any high-impact step. The workbench stays behind "Investigate more".
  */
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Bot, Check, Users, X } from "lucide-react";
 import type { TAction } from "@/lib/server/telco";
 import { VERDICT_LABEL, type AutoCheck, type CallCheck, type PinMeaning } from "@/lib/server/tracecheck";
 import { ActForm } from "./ActForm";
-import { callCheckAction, runChecksAction, telcoBlindAction, telcoDecideAction, telcoPrecheckAction, telcoSignoffAction } from "@/app/actions";
+import { callCheckAction, openGenuineAction, runChecksAction, telcoBlindAction, telcoDecideAction, telcoPrecheckAction, telcoSignoffAction } from "@/app/actions";
 
 type Precheck = Awaited<ReturnType<typeof telcoPrecheckAction>>;
 
 export interface AlertDeskProps {
   alert: string; title: string; labels: Record<TAction, string>; reasons: readonly string[];
+  /** The handset block's label when DoT is not asked for the national block (CEIR). */
+  barLocal?: string;
+  /** The reasons that fit each call (the server refuses any other). */
+  reasonsFor?: Record<TAction, readonly string[]>;
   ai: { suggest: TAction; confidence: number; drivers: string[] };
   hurt: { action: TAction; genuine: number; line: string; second: boolean; high: boolean }[];
   checks: AutoCheck[] | null;
@@ -24,11 +29,13 @@ export interface AlertDeskProps {
   reportable: boolean; linked: { msisdn: string; name: string; caseId: string | null }[];
   pending: { gatewayCalls: number | null; sid: string; by: string; mine: boolean; action: string; why: string[]; at: string; overrules: boolean;
     /** The shift lead's own call, made before he sees the analyst's (null until he makes it). */
-    blind: { action: string; note: string; same: boolean } | null;
+    blind: { action: string; note: string; same: boolean; differs?: string | null } | null;
     /** What the shift lead must still open before the server lets him sign (shown up front). */
     needs?: string[];
     /** The people named in that list, each opening its row in the trace. */
     needLinks?: { key: string; who: string }[];
+    /** Genuine lines inside a handset the bar would cut off: each opens its record, and the list clears. */
+    genuine?: string[];
     /** Paid links the analyst ruled out: the shift lead gives each his own verdict when he signs. */
     outs?: { explain: boolean; conflict?: boolean; key: string; who: string; paid: string; reason: string; code: string; facts: string[]; refused: string[] }[];
     /** Why the ask came to him, in one line (shown on his panel). */
@@ -47,14 +54,18 @@ export interface AlertDeskProps {
 
 const CUTS: string[] = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"];
 
-/** A checklist line with each named person as a link that opens their row in the trace. */
-function withLinks(text: string, people: { key: string; who: string }[]): React.ReactNode {
+/** A checklist line with each named person as a link that opens their row in the trace, and each genuine line as a
+ *  link that opens its record. */
+function withLinks(text: string, people: { key: string; who: string }[], sims: string[] = [], openSim?: (n: string) => void): React.ReactNode {
   const named = people.filter((x) => x.who && text.includes(x.who)).sort((a, b) => b.who.length - a.who.length);
-  if (!named.length) return text;
-  const re = new RegExp(`(${named.map((x) => x.who.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
+  const lines = sims.filter((n) => text.includes(n));
+  if (!named.length && !lines.length) return text;
+  const re = new RegExp(`(${[...named.map((x) => x.who), ...lines].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
   return text.split(re).map((part, i) => {
     const x = named.find((y) => y.who === part);
-    return x ? <a key={i} href={`#link-${x.key}`} className="link" data-testid="need-link" onClick={(e) => { e.preventDefault(); window.dispatchEvent(new CustomEvent("scalpel-open-link", { detail: x.key })); }}>{part}</a> : part;
+    if (x) return <a key={i} href={`#link-${x.key}`} className="link" data-testid="need-link" onClick={(e) => { e.preventDefault(); window.dispatchEvent(new CustomEvent("scalpel-open-link", { detail: x.key })); }}>{part}</a>;
+    if (lines.includes(part) && openSim) return <a key={i} href="#signoff" className="link mono" data-testid="need-genuine" onClick={(e) => { e.preventDefault(); openSim(part); }}>{part}</a>;
+    return part;
   });
 }
 const LIGHT: string[] = ["KEEP_LIVE", "REVERIFY"];
@@ -65,7 +76,9 @@ export function AlertDesk(p: AlertDeskProps) {
   const [act, setAct] = useState<TAction | null>(null);
   const [storedReason, setReason] = useState("");
   // Agreeing with the AI: its reason is filled in. Disagreeing: he picks his own.
-  const reason = act !== p.ai.suggest && storedReason === "Signals match the suggestion" ? "" : storedReason || (act && act === p.ai.suggest && !p.hideAi ? "Signals match the suggestion" : "");
+  // Only the reasons that fit the picked call are listed; one that no longer fits is cleared.
+  const fitting = (act && p.reasonsFor ? p.reasonsFor[act] : p.reasons).filter((r) => act === p.ai.suggest || r !== "Signals match the suggestion");
+  const reason = act !== p.ai.suggest && storedReason === "Signals match the suggestion" ? "" : storedReason && !fitting.includes(storedReason) ? "" : storedReason || (act && act === p.ai.suggest && !p.hideAi ? "Signals match the suggestion" : "");
   const [note, setNote] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [check, setCheck] = useState<CallCheck | null>(null);
@@ -73,6 +86,14 @@ export function AlertDesk(p: AlertDeskProps) {
   const [reply, setReply] = useState("");
   // Blocking the handset asks DoT for the national block (CEIR) unless he unticks it; the record then says so.
   const [ceir, setCeir] = useState(true);
+  // The shift lead's blind call carries the same switch, ticked by default.
+  const [blindAct, setBlindAct] = useState<string | null>(null);
+  // Genuine lines he opened: their record line, shown under the checklist.
+  const router = useRouter();
+  const [simRec, setSimRec] = useState<Record<string, string>>({});
+  const openSim = (n: string) => { void openGenuineAction(p.alert, n).then((r) => { if (r) setSimRec((x) => ({ ...x, [n]: r })); router.refresh(); }); };
+  const [blindCeir, setBlindCeir] = useState(true);
+  const label = (a: TAction, withCeir: boolean) => (a === "BAR_IMEI" && !withCeir && p.barLocal ? p.barLocal : p.labels[a]);
   // The pre-send check is read again whenever something on the page is saved or a piece of evidence is opened.
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -92,13 +113,13 @@ export function AlertDesk(p: AlertDeskProps) {
   const citable = useMemo(() => (act && !LIGHT.includes(act) ? p.meanings.filter((m) => !m.against.includes(act) && m.positive) : []), [act, p.meanings]);
   const pickedNow = picked.filter((k) => citable.some((m) => m.key === k));
   const citing = pickedNow.map((k) => citable.find((m) => m.key === k)!.label);
-  const key = JSON.stringify([act, cite, answers]);
+  const key = JSON.stringify([act, cite, answers, ceir]);
   useEffect(() => {
     if (!act || p.lead) { setCheck(null); return; }
     let live = true;
     const t = setTimeout(() => {
       callCheckAction(p.alert, act, cite, answers).then((c) => { if (live) setCheck(c); }).catch(() => {});
-      telcoPrecheckAction(p.alert, act).then((c) => { if (live) setPre(c); }).catch(() => {});
+      telcoPrecheckAction(p.alert, act, ceir).then((c) => { if (live) setPre(c); }).catch(() => {});
     }, 150);
     return () => { live = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -172,10 +193,16 @@ export function AlertDesk(p: AlertDeskProps) {
                 <fieldset className="grid gap-1.5 sm:grid-cols-2">
                   {p.options.map((o) => (
                     <label key={o.action} className="flex cursor-pointer items-start gap-2 rounded-xl px-2.5 py-2 text-[13.5px] hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" data-testid={`blind-opt-${o.action}`}>
-                      <input type="radio" name="action" value={o.action} className="mt-1 accent-[var(--phone)]" required /><span>{p.labels[o.action]}</span>
+                      <input type="radio" name="action" value={o.action} className="mt-1 accent-[var(--phone)]" required onChange={() => setBlindAct(o.action)} /><span>{label(o.action, blindCeir)}</span>
                     </label>
                   ))}
                 </fieldset>
+                {blindAct === "BAR_IMEI" && (
+                  <label className="flex items-start gap-2 text-[13px]">
+                    <input type="checkbox" name="ceir" checked={blindCeir} onChange={(e) => setBlindCeir(e.target.checked)} className="switch mt-0.5" data-testid="blind-ceir" />
+                    <span>Also ask DoT for a national block (CEIR)</span>
+                  </label>
+                )}
                 <input name="note" placeholder="Explain your call in your own words (at least six words)" maxLength={300} className="input w-full py-2" data-testid="blind-note" />
                 <label className="flex flex-wrap items-center gap-2 text-[13px]">The evidence your call rests on:
                   <select name="piece" className="input max-w-[280px] py-1.5" data-testid="blind-piece" defaultValue="">
@@ -190,13 +217,14 @@ export function AlertDesk(p: AlertDeskProps) {
               <p className="font-semibold">{p.pending.mine ? `Waiting for Ravi Menon (shift lead) to sign: ${p.pending.action}` : `${p.pending.by.split(" ")[0]} asks you to sign: ${p.pending.action}`}</p>
               <p className="mt-0.5 text-[12.5px] muted">Asked by {p.pending.by}, {p.pending.at}. Nothing changes on the network until it is signed. The sign-off covers the trace as it stood when asked.</p>
               {p.pending.blind && <p className={`mt-1.5 rounded-xl px-3 py-2 text-[13px] ${p.pending.blind.same ? "bg-[var(--good-tint)]" : "bg-[var(--warn-tint)] text-[var(--warn)]"}`} data-testid="blind-result">
-                {p.pending.mine ? (p.pending.blind.same ? "The shift lead's own call matched: " : "The shift lead's own call was different: ") : (p.pending.blind.same ? "Your own call matched: " : "Your own call was different: ")}{p.pending.blind.action}. &ldquo;{p.pending.blind.note}&rdquo;</p>}
+                {p.pending.mine ? (p.pending.blind.same ? "The shift lead's own call matched: " : "The shift lead's own call was different: ") : (p.pending.blind.same ? "Your own call matched: " : p.pending.blind.differs === "national block (CEIR)" ? "Your call differs: national block (CEIR). Yours: " : "Your own call was different: ")}{p.pending.blind.action}. &ldquo;{p.pending.blind.note}&rdquo;</p>}
               <ul className="mt-1.5 list-disc pl-5 text-[13px]">{p.pending.why.map((w) => <li key={w}>{w}</li>)}</ul>
               {!p.pending.mine && (p.pending.needs?.length ?? 0) > 0 && (
                 <div className="mt-2 border-l-[3px] border-[var(--warn)] px-3 py-1.5 text-[13px]" data-testid="signoff-needs"><b>Before you sign:</b>
-                  <ul className="list-disc pl-5">{p.pending.needs!.map((n) => <li key={n}>{withLinks(n, p.pending!.needLinks ?? [])}</li>)}</ul>
+                  <ul className="list-disc pl-5">{p.pending.needs!.map((n) => <li key={n}>{withLinks(n, p.pending!.needLinks ?? [], p.pending!.genuine ?? [], openSim)}</li>)}</ul>
                   <p className="text-[12px] muted">What you open counts at once. The server checks this list again when you press Sign.</p></div>
               )}
+              {!p.pending.mine && Object.entries(simRec).map(([n, r]) => <p key={n} className="mt-1.5 border-l-[3px] border-[var(--line-strong)] px-3 py-1 text-[13px]" data-testid="genuine-record">{r}</p>)}
               {!p.pending.mine && (
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "yes" }} label="Sign it off" variant="phone" testid="signoff-sign" className="contents [&>button]:row-start-4 [&>button]:col-start-1 [&>p]:col-span-2"
@@ -244,7 +272,7 @@ export function AlertDesk(p: AlertDeskProps) {
             {order.map((o) => (
               <label key={o.action} className={`flex items-start gap-2 rounded-xl px-2.5 py-2 text-[13.5px] ${o.ready ? "cursor-pointer hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" : ""}`} data-testid={`desk-opt-${o.action}`}>
                 {o.ready ? <input type="radio" name="action" value={o.action} checked={act === o.action} onChange={() => { setAct(o.action); setAnswers({}); setCheck(null); setPre(null); if (o.action !== p.ai.suggest && reason === "Signals match the suggestion") setReason(""); }} className="mt-1 accent-[var(--phone)]" /> : <span className="mt-1 w-[13px] shrink-0" aria-hidden />}
-                <span>{p.labels[o.action]}{o.action === p.ai.suggest && <span className="chip chip-grey ml-1.5">AI</span>}
+                <span>{label(o.action, ceir)}{o.action === p.ai.suggest && <span className="chip chip-grey ml-1.5">AI</span>}
                   {(() => { const h = p.hurt.find((x) => x.action === o.action); const g = h?.genuine ?? 0; return <span className={`block text-[12px] ${g ? "text-[var(--warn)]" : "muted"}`} data-testid="opt-cuts">{h?.line || (g ? `Cuts ${g} genuine line${g === 1 ? "" : "s"}` : "Cuts no genuine line")}{h?.second || h?.high ? " Needs the shift lead's signature." : ""}</span>; })()}
                   {!o.ready && <span className="block text-[12px] muted">Needs: {o.missing.join("; ")}. <a className="link" href={`/telco/work?alert=${p.alert}`} data-testid={`desk-find-${o.action}`}>Find it</a></span>}</span>
               </label>
@@ -282,7 +310,7 @@ export function AlertDesk(p: AlertDeskProps) {
           <div className="flex flex-wrap gap-3">
             <select name="reason" className="input max-w-[360px]" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="desk-reason">
               <option value="">Why (pick one)…</option>
-              {p.reasons.filter(r => act === p.ai.suggest || r !== "Signals match the suggestion").map((r) => <option key={r} value={r}>{r}</option>)}
+              {fitting.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
             <input value={note} onChange={e => setNote(e.target.value)} placeholder={reason === "Other" ? "Your reason, in your words" : "Anything Ravi should know? (optional)"} className="input min-w-[200px] flex-1" data-testid="desk-note" />
             <input type="hidden" name="note" value={[citing.length ? `Citing: ${citing.join("; ")}.` : "", note.trim()].filter(Boolean).join(" ")} />

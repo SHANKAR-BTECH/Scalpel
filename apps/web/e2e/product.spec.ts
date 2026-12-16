@@ -206,6 +206,11 @@ async function raviSigns(browser: Browser, alert: string, action: string) {
   const outs = ravi.getByTestId("out-verdict");
   for (let i = 0; i < await outs.count(); i++) await outs.nth(i).selectOption("agree");
   for (const why of await ravi.getByTestId("out-why").all()) await why.fill("The timing agrees with the separate parcel enquiry on this line");
+  // A handset bar: he opens each genuine line the checklist names, and the line clears (court round 3, F8).
+  for (let n = await ravi.getByTestId("need-genuine").count(); n > 0; n--) {
+    await ravi.getByTestId("need-genuine").first().click();
+    await expect(ravi.getByTestId("need-genuine")).toHaveCount(n - 1, { timeout: 10_000 });
+  }
   // He signs in his own words, every time.
   await ravi.getByTestId("signoff-why").fill("I checked the record myself and agree with this call");
   await ravi.getByTestId("signoff-sign").click();

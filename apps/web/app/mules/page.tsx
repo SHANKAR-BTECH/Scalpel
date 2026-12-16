@@ -9,7 +9,7 @@ import { CountUp } from "@/components/CountUp";
 import { How } from "@/components/How";
 import { allHere, fairAccount, holdBasis } from "@/lib/server/money";
 import { ROLE_LABEL } from "@/lib/server/desk";
-import { inr } from "@/lib/format";
+import { inr, shownDiff } from "@/lib/format";
 
 const SIGN: Record<string, string> = {
   ACCOUNT_AGE_LT_30D: "new account", DWELL_LT_15M: "money leaves within 15 min", CALL_FORWARDING_ACTIVE: "call forwarding on", FRI_VERY_HIGH: "DoT fraud-risk very high",
@@ -80,7 +80,7 @@ export default async function Mules() {
           <ul className="mt-2 space-y-1.5 text-[13.5px]">
             {unsure.map((r) => {
               const clash = clueClashes(m.accounts.get(r.id)!)[0];
-              return <li key={r.id} data-testid="mule-unsure"><b>{r.name}</b> <span className="muted">· {r.caseId} · {Math.round(r.score * 100)}/100 · {inr(r.traced)} still here</span>{clash && <span className="block text-[12.5px]"><s className="muted">Model read: {clash.clue.charAt(0).toLowerCase()}{clash.clue.slice(1)}</s> <span className="text-[var(--warn)]">{clash.fact}</span></span>}</li>;
+              return <li key={r.id} data-testid="mule-unsure"><b>{r.name}</b> <span className="muted">· {r.caseId} · {Math.round(r.score * 100)}/100 · {inr(r.traced)}{r.withCall != null && r.withCall !== r.traced ? <span data-testid="mule-call"> {r.withCall > r.traced ? "+" : "−"} {inr(Math.abs(shownDiff(r.withCall, r.traced)))} {r.upstream ? "from mule calls upstream" : "from the mule call"}</span> : " still here"}</span>{r.status === "held" ? <span className="chip chip-blue ml-1">Held</span> : r.status === "pending" ? <span className="chip chip-warn ml-1">Waiting</span> : null}{clash && <span className="block text-[12.5px]"><s className="muted">Model read: {clash.clue.charAt(0).toLowerCase()}{clash.clue.slice(1)}</s> <span className="text-[var(--warn)]">{clash.fact}</span></span>}</li>;
             })}
           </ul>
         </section>

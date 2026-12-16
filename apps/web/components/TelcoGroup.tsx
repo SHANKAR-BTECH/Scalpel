@@ -20,7 +20,7 @@ export function TelcoGroup({ alert, groups, log, shops, labels }: { alert: strin
   return (
     <section className="card p-5" data-testid="group-panel">
       <h2 className="flex items-center gap-2"><Users size={17} className="text-[var(--phone)]" aria-hidden />Beyond this alert: linked SIMs and shops</h2>
-      <p className="mt-0.5 text-[13.5px] muted">From the linked SIMs and shops you pinned. Tick the SIMs an action covers. Telco-A refuses to block or re-verify a long-time customer or a registered business. It says how many you ticked, not which: you find them.</p>
+      <p className="mt-0.5 text-[13.5px] muted">From the linked SIMs and shops you pinned. Tick the SIMs an action covers. Telco-A refuses to block or re-verify a long-time customer or a registered business.</p>
       {groups.map((g) => <Group key={g.anchor} alert={alert} g={g} labels={labels} />)}
       {log.length > 0 && (
         <div className="mt-4 border-t border-[var(--line)] pt-3">

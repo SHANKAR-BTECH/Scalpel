@@ -3,7 +3,7 @@ import { TickAllButHers } from "@/components/TickAllButHers";
 import { notFound } from "next/navigation";
 import { ChevronLeft, Inbox, History } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
-import { desk, RETURN_REASONS } from "@/lib/server/desk";
+import { desk, returnReasonsOf } from "@/lib/server/desk";
 import { returnById, returnShown, returnCheck, outcomeLabel, CHECK_LABEL } from "@/lib/server/returns";
 import { ACTION_LABEL } from "@/lib/server/telco";
 import { checkTrace } from "@/lib/server/tracecheck";
@@ -25,6 +25,9 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
   const tr = r.after ? d.traces.get(r.after.alert) : undefined;
   const meanings = tr ? new Map(checkTrace(r.after!.alert, tr.pins).pins.map((m) => [m.key, m])) : new Map();
   const sims = checked && r.check === "doc" ? returnCheck(r).sims ?? [] : [];
+  const pinsShown = (prev?.cited ?? []).filter((k) => meanings.get(k)?.positive !== false);
+  // The shop that sold most of the SIMs on her ID, when it sold more than half of them.
+  const shop = (() => { const n = new Map<string, number>(); for (const x of sims) n.set(x.pos, (n.get(x.pos) ?? 0) + 1); const top = [...n.entries()].sort((a, b) => b[1] - a[1])[0]; return top && top[1] * 2 > sims.length ? `${top[1]} of ${sims.length} sold by ${top[0]}` : null; })();
   return (
     <div>
       <Link href="/telco" className="link inline-flex items-center gap-1 text-[13.5px]"><ChevronLeft size={15} aria-hidden />All alerts</Link>
@@ -45,8 +48,9 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
               <p className="mt-1 text-[14px]">{when(prev.at)}: {ACTION_LABEL[prev.action].charAt(0).toLowerCase() + ACTION_LABEL[prev.action].slice(1)} ({prev.reason.charAt(0).toLowerCase() + prev.reason.slice(1)}). {prev.note && <span className="muted">Note: {prev.note}</span>}</p>
               <p className="mt-3 label">The pins it rested on</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[13.5px]">
-                {prev.cited.map((k) => { const m = meanings.get(k); return <li key={k}>{m ? <>{m.label}: <span className="muted">{m.says}</span></> : k}</li>; })}
-                {prev.cited.length === 0 && <li className="muted">None cited.</li>}
+                {/* Only the pins that showed something; the meaning is printed only when it adds to the label. */}
+                {pinsShown.map((k) => { const m = meanings.get(k); return <li key={k}>{m ? <>{m.label}{!m.label.toLowerCase().includes(m.says.toLowerCase()) && <>: <span className="muted">{m.says}</span></>}</> : k}</li>; })}
+                {pinsShown.length === 0 && <li className="muted">None cited.</li>}
               </ul>
             </section>
           )}
@@ -56,17 +60,7 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
             <p className="mt-0.5 text-[13.5px] muted">{r.check === "kyc" ? "The record Telco-A holds, next to what was shown at the shop. You make the comparison." : r.check === "doc" ? "Every SIM Telco-A holds on her ID document, with the shop that sold it." : "Telco-A's records on this line as they stand now, not as the letter says."}</p>
             {checked ? (
               <div data-testid="return-check-done">
-                <ul className="mt-3 space-y-1 text-[14px]">{checked.lines.map((l) => <li key={l}>{l}</li>)}</ul>
-                {sims.length > 0 && (
-                  <div className="mt-3 overflow-x-auto">
-                    <table className="table w-full min-w-[520px] text-[13px]" data-testid="return-sims">
-                      <thead><tr><th>Number</th><th>Name on the KYC</th><th>Shop</th><th>Since</th></tr></thead>
-                      <tbody>{sims.map((x) => (
-                        <tr key={x.msisdn}><td className="mono">{x.msisdn}{x.msisdn === r.number && <span className="ml-1.5 chip chip-phone">the number she gave</span>}</td><td>{x.kycName}</td><td className="mono">{x.pos}</td><td>{istYear(x.at)}</td></tr>
-                      ))}</tbody>
-                    </table>
-                  </div>
-                )}
+                <ul className="mt-3 space-y-1 text-[14px]">{checked.lines.map((l) => <li key={l}>{l}</li>)}{shop && <li data-testid="return-shop">{shop}</li>}</ul>
               </div>
             ) : !lead && !done && <ActForm action={returnCheckAction} hidden={{ rid: r.id }} label={CHECK_LABEL[r.check]} variant="ghost" size="sm" testid="return-run" className="mt-3" />}
           </section>
@@ -100,13 +94,13 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
                   <ul className="space-y-1 text-[13px]">
                     {sims.map((x) => (
                       <li key={x.msisdn}><label className="flex items-start gap-2"><input type="checkbox" name="number" value={x.msisdn} className="mt-1" data-testid="ret-sim" data-n={x.msisdn} />
-                        <span><span className="mono">{x.msisdn}</span> <span className="muted">· {x.kycName} · {x.pos} · since {istYear(x.at)}</span></span></label></li>
+                        <span><span className="mono">{x.msisdn}</span>{x.msisdn === r.number && <span className="ml-1.5 chip chip-phone">the number she gave</span>} <span className="muted">· {x.kycName} · {x.pos} · since {istYear(x.at)}</span></span></label></li>
                     ))}
                   </ul>
                 </fieldset>
               )}
               <label className="block"><span className="label">Reason</span>
-                <select name="reason" className="input mt-1" defaultValue="" data-testid="ret-reason"><option value="">Pick a reason…</option>{RETURN_REASONS.map((x) => <option key={x}>{x}</option>)}</select>
+                <select name="reason" className="input mt-1" defaultValue="" data-testid="ret-reason"><option value="">Pick a reason…</option>{returnReasonsOf(r.options).map((x) => <option key={x}>{x}</option>)}</select>
               </label>
               <textarea name="note" className="input min-h-[72px]" placeholder="What you checked, and what the customer will be told" data-testid="ret-note" />
             </ActForm>

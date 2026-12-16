@@ -43,8 +43,11 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
         {(() => {
           // Held means approved; a hold still waiting for the supervisor is shown apart, never counted as held.
           const waiting = p.rows.filter((r) => r.status === "waiting").reduce((x, r) => x + Math.min(r.team, r.traced), 0);
-          return <div className="stat"><p className="label">Victims&apos; money held</p><p className="money text-[24px]" data-testid="kpi-team">{inr(t.team - t.overTeam - waiting)}</p>
-            <p className="text-[12.5px] muted">of {inr(t.traced)} traced to these accounts{waiting > 0 && <>; <span data-testid="kpi-waiting">{inr(waiting)} more waits for the supervisor</span></>}</p></div>;
+          // Money already sent back to the victims left the bank: it is no longer held.
+          const back = p.rows.filter((r) => r.status === "returned").reduce((x, r) => x + Math.min(r.team, r.traced), 0);
+          return <div className="stat"><p className="label">Victims&apos; money held</p><p className="money text-[24px]" data-testid="kpi-team">{inr(t.team - t.overTeam - waiting - back)}</p>
+            <p className="text-[12.5px] muted">of {inr(t.traced)} traced to these accounts{waiting > 0 && <>; <span data-testid="kpi-waiting">{inr(waiting)} more waits for the supervisor</span></>}</p>
+            {back >= 100 && <p className="text-[12.5px] muted" data-testid="kpi-returned">{inr(back)} returned to victims</p>}</div>;
         })()}
         <div className="stat"><p className="label">Held with no traced victim link</p><p className={`money text-[24px] ${t.overTeam ? "text-[var(--bad)]" : ""}`} data-testid="kpi-over">{inr(t.overTeam)}</p><p className="text-[12.5px] muted">Freezing as asked: <b className="text-[var(--bad)]" data-testid="kpi-over-fast">{inr(t.overFast)}</b></p></div>
         <div className="stat"><p className="label">Victims&apos; money left free</p><p className={`money text-[24px] ${t.accepted ? "text-[var(--warn)]" : ""}`} data-testid="kpi-accepted">{inr(t.accepted)}</p><p className="text-[12.5px] muted">The risk the team accepted (freezing as asked: {inr(Math.max(0, t.traced - (t.fast - t.overFast)))})</p></div>
@@ -53,7 +56,14 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
       <div className="mt-3 grid gap-2 text-[13px] sm:grid-cols-2">
         <p className="rounded-xl bg-white/60 px-3 py-2"><b>{inr(t.gone)}</b> of victims&apos; money had already left as cash, crypto or gold before anyone could act. No freeze reaches it, fast or right.</p>
         {t.ruledOut >= 100 && <p className="rounded-xl bg-white/60 px-3 py-2" data-testid="proof-ruled-out"><b>{inr(t.ruledOut)}</b> was ruled &ldquo;not scam money&rdquo; by the officer (paid on to someone innocent, with her reason on the record), so it is left out of both columns.</p>}
-        <p className="rounded-xl bg-white/60 px-3 py-2" data-testid="proof-undecided"><b>{t.undecided} account{t.undecided === 1 ? "" : "s"}</b> not decided yet ({inr(t.undecidedTraced)} traced there). They are left out of both columns, not guessed.</p>
+        {(() => {
+          // Every undecided account under ₹1,000 traced: too small to hold, so say so instead of "not decided yet".
+          const und = p.rows.filter((r) => !r.decided);
+          const small = und.length > 0 && und.every((r) => r.traced < 1000_00);
+          return small
+            ? <p className="rounded-xl bg-white/60 px-3 py-2" data-testid="proof-undecided"><b>{t.undecided} small account{t.undecided === 1 ? "" : "s"}</b> under ₹1,000 not decided yet ({inr(t.undecidedTraced)} traced there)</p>
+            : <p className="rounded-xl bg-white/60 px-3 py-2" data-testid="proof-undecided"><b>{t.undecided} account{t.undecided === 1 ? "" : "s"}</b> not decided yet ({inr(t.undecidedTraced)} traced there). They are left out of both columns, not guessed.</p>;
+        })()}
       </div>
 
       <section className="card mt-5 p-4" data-testid="proof-accounts">

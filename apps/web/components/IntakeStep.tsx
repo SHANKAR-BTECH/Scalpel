@@ -48,7 +48,7 @@ export function IntakeStep({ caseId, summary, checks, saved, canDecide, payments
   if (saved) {
     return (
       <details className="fold" id="step-check" data-testid="intake-done">
-        <summary><ListChecks size={16} aria-hidden />Checks done: {checks.length} checked, {ex.length} settled by {saved.by}{saved.leftOut ? `, ${saved.leftOut} payment${saved.leftOut === 1 ? "" : "s"} left out` : ""}</summary>
+        <summary><ListChecks size={16} aria-hidden />Checks done: {checks.length} checked{saved.by ? `, ${ex.length} settled by ${saved.by}` : ""}{saved.leftOut ? `, ${saved.leftOut} payment${saved.leftOut === 1 ? "" : "s"} left out` : ""}</summary>
         <ul className="space-y-1 text-[13.5px]">
           {ex.map((k) => <li key={k.id}><b>{k.title}:</b> {LABEL[(saved.answers[k.id]?.choice ?? "bank") as keyof typeof LABEL]}. <span className="muted">{saved.answers[k.id]?.note}</span></li>)}
         </ul>

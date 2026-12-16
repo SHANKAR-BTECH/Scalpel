@@ -78,7 +78,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
             <h2 className="mt-1 flex items-center gap-2">{playing && (info ? <span className="live-dot" /> : <span className="spinner" />)} The trace from the payments {whose ?? "you"} confirmed</h2>
           </div>
           <div className="flex items-center gap-3">
-            <p className="text-[13px] muted">{scalpel ? "Scalpel's trace" : "Your hand-built trail"} · version {trail.version}</p>
+            <p className="text-[13px] muted">{scalpel ? "Scalpel's trace" : whose ? `${whose}'s trail` : "Your hand-built trail"} · version {trail.version}</p>
             {!playing && <button type="button" className="btn btn-sm" onClick={play} data-testid="replay-trace">Replay</button>}
           </div>
         </div>

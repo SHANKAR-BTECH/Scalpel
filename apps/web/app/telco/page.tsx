@@ -107,7 +107,7 @@ export default async function Telco() {
                 <ul className="mt-2 space-y-2 text-[13.5px]">
                   {spots.map(({ t, why, done }) => (
                     <li key={t.tid} className="border-b border-[var(--line)] pb-2" data-testid="spot-row">
-                      <Link className="link" href={`/telco/${t.alert}`}>{alertById(t.alert)?.title ?? t.alert}</Link>: {actLabel(t.action, t.ceir)} by {who(t.by)} {ago(t.at, d.now)} <span className="chip chip-grey ml-1">{why}</span>
+                      <Link className="link" href={`/telco/${t.alert}`}>{t.alert} · {alertById(t.alert)?.title ?? t.alert}</Link>: {actLabel(t.action, t.ceir)} by {who(t.by)} {ago(t.at, d.now)} <span className="chip chip-grey ml-1">{why}</span>
                       {done ? <span className={`chip ml-1 ${done.verdict === "agree" ? "chip-good" : "chip-bad"}`}>{done.verdict === "agree" ? "You agreed" : `You flagged it: "${done.note}"`}</span> : (
                         <div className="mt-1.5 flex flex-wrap items-start gap-2">
                           <ActForm action={telcoSpotAction} hidden={{ tid: t.tid, verdict: "agree" }} label="Agree" variant="phone" size="sm" testid="spot-agree" className="flex min-w-[260px] flex-1 items-center gap-2"

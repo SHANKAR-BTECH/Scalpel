@@ -9,7 +9,8 @@ export default async function Portal() {
   if ((await currentUser())?.role === "victim") redirect("/victim");
   const d = await desk();
   const m = model();
-  const demo = d.holds.filter((h) => h.hold.state === "ACTIVE").slice(-4);
+  // Active holds first (up to 4), then one returned hold, so a returned hold's page can be looked up too.
+  const demo = [...d.holds.filter((h) => h.hold.state === "ACTIVE").slice(-4), ...d.holds.filter((h) => h.returned).slice(-1)];
   return (
     <div className="mx-auto max-w-[560px]">
       <h1 className="mt-1">Is money in your account on hold?</h1>
@@ -21,7 +22,7 @@ export default async function Portal() {
         </ActForm>
       </div>
       <div className="panel mt-4 p-4 text-[13px]" data-testid="demo-helper">
-        <p className="font-semibold">Reference to try</p>
+        <p className="font-semibold">Sample holds (simulation)</p>
         {demo.length === 0 ? <p className="mt-1 muted">No holds yet.</p> : (
           <ul className="mt-1 space-y-0.5">{demo.map((h) => { const v = m.accounts.get(h.hold.account)!; return <li key={h.ref}><span className="mono">{h.ref}</span> · phone ending <span className="mono">{v.a.phone.slice(-4)}</span> <span className="muted">({holderName(v.a)})</span></li>; })}</ul>
         )}
