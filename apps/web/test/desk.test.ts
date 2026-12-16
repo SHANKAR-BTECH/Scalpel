@@ -2114,7 +2114,8 @@ describe("Imran's page after the court: the AI's doubts, spot-checks, accept the
     expect(n1.missing.join(" ")).toMatch(/Open 2 links accepted on the AI's rule/);
     const d = await desk();
     const { alertTrace } = await import("@/lib/server/telcotrace");
-    const onRule = alertTrace(d, a).links.filter((l) => l.review?.basis === "ai-rules" && n1.missing.join(" ").includes(l.who));
+    // The two the server picked (by key: two links can carry the same victim's name).
+    const onRule = alertTrace(d, a).links.filter((l) => l.review?.basis === "ai-rules" && n1.links.includes(l.key));
     await reviewLink(ravi, "RIG-1", onRule[0]!.key, "opened", "");
     const n2 = await signoffNeeds(await desk(), x, "ravi");
     expect(n2.missing.join(" ")).toMatch(/Open 1 link accepted on the AI's rule/);
