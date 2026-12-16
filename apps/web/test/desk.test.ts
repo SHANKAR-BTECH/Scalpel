@@ -2295,3 +2295,22 @@ describe("Court round 3 F8: the genuine line inside a bar is named to both signe
     expect(x.action).toBe("BAR_IMEI");
   });
 });
+
+describe("Court round 4 F3: a Telco-A-only bar reads as one everywhere", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  for (const ceir of [false, true]) it(`RIG-1 barred with ceir:${ceir}: the bank hand-off and the proof ${ceir ? "name" : "never name"} CEIR`, async () => {
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    const c = commit("RIG-1", rigPins(), "BAR_IMEI");
+    await td(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, { ...c, ceir, rests: [c.cite[0]!] });
+    const d = await desk();
+    const h = d.handoffs.find((x) => x.alert === "RIG-1")!;
+    expect(h).toBeTruthy();
+    expect(h.ceir).toBe(ceir);
+    const ho = d.chain.find((e) => e.type === "TELCO_HANDOFF")!.payload as { ceir: boolean };
+    expect(ho.ceir).toBe(ceir);
+    const row = caseProof(d, alertById("RIG-1")!.cases[0]!)!.phones.find((p) => p.alert === "RIG-1")!;
+    expect(row.team!.action.includes("CEIR")).toBe(ceir);
+    const { actLabel } = await import("@/lib/server/telco");
+    expect(actLabel(h.action, h.ceir).includes("CEIR")).toBe(ceir);
+  });
+});

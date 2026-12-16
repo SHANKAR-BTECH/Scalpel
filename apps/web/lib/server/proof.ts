@@ -14,7 +14,7 @@ import { liveOfTrails, ruledOutMoney } from "./live";
 import { statement } from "./bank";
 import type { Desk } from "./desk";
 import { spotOf } from "./review";
-import { alerts, ACTION_LABEL } from "./telco";
+import { alerts, ACTION_LABEL, actLabel } from "./telco";
 import { blast, sisters, protectedReason } from "./telcogroup";
 import { norm } from "./telcodata";
 import { caseMoney } from "./money";
@@ -107,7 +107,7 @@ export function caseProof(d: Desk, caseId: string): Proof | null {
     phones.push({
       alert: a.id, title: a.title,
       sweep: { action: ACTION_LABEL[a.ai.suggest], genuine: blast(a, a.ai.suggest).genuine },
-      team: t ? { action: ACTION_LABEL[t.action], genuine: blast(a, t.action).genuine } : null,
+      team: t ? { action: actLabel(t.action, t.ceir), genuine: blast(a, t.action).genuine } : null,
     });
     for (const sim of a.sims) for (const r of sisters(sim.msisdn).rows) if (r.why.includes("same ID") && protectedReason(r.msisdn)) idOwners.add(norm(r.msisdn));
   }

@@ -19,7 +19,7 @@ import { draftPlan, liveOf } from "@/lib/server/coworker";
 import { askTelcoAction, runTraceAction } from "@/app/actions";
 import { ago, inr, when, count, plainRefusal } from "@/lib/format";
 import { userById } from "@/lib/users";
-import { alerts, alertForTarget, ACTION_LABEL, actLabel } from "@/lib/server/telco";
+import { alerts, alertForTarget, ACTION_LABEL, actLabel, type TAction } from "@/lib/server/telco";
 
 export default async function CasePage({ params }: { params: Promise<{ id: string }> }) {
   const u = await requireUser("officer", "supervisor");
@@ -129,7 +129,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
       {(() => {
         const hs = d.handoffs.filter((h) => h.links.some((l) => l.caseId === c.id));
         if (!hs.length) return null;
-        return <div className="mt-5"><BankHandoff now={d.now} canAnswer={u.role === "officer"} items={hs.map((h) => ({ hid: h.hid, caseId: c.id, alert: h.alert, action: ACTION_LABEL[h.action], at: h.at, due: h.due,
+        return <div className="mt-5"><BankHandoff now={d.now} canAnswer={u.role === "officer"} items={hs.map((h) => ({ hid: h.hid, caseId: c.id, alert: h.alert, action: actLabel(h.action, h.ceir), at: h.at, due: h.due,
           links: h.links.filter((l) => l.caseId === c.id), reply: h.replies[c.id] ? { reply: h.replies[c.id]!.reply, by: userById(h.replies[c.id]!.by)?.name ?? h.replies[c.id]!.by, at: h.replies[c.id]!.at } : null }))} /></div>;
       })()}
       {(() => {
@@ -256,12 +256,12 @@ function describe(e: { type: string; actor: string; payload: unknown }): string 
     case "TRACE_SAVED": return `${who} saved the SIM trace for ${p.alert}, version ${p.version}`;
     case "TRAIL_SAVED": return p.source === "scalpel" ? `${who} ${p.version === 1 ? "started Scalpel's trace" : `re-ran the trace (version ${p.version})`}${typeof p.note === "string" && p.version !== 1 ? `: ${p.note}` : ""}` : `${who} saved the money trail, version ${p.version} (${count((p.pins as unknown[]).length, "pins")})`;
     case "DECISION": return `${who} decided ${acct}: ${p.choice === "HOLD" ? `hold${p.amount ? ` ${inr(p.amount)}` : ""}` : p.choice === "NO_HOLD" ? "no hold, watch" : "send back to police"}${p.trail ? ` (trail v${p.trail.version})` : ""}`;
-    case "TELCO_DECISION": return `Telco-A (${who}) decided ${p.alert}: ${(ACTION_LABEL as Record<string, string>)[p.action]?.toLowerCase() ?? p.action}`;
+    case "TELCO_DECISION": return `Telco-A (${who}) decided ${p.alert}: ${p.action in ACTION_LABEL ? actLabel(p.action as TAction, Boolean(p.ceir)).toLowerCase() : p.action}`;
     case "TELCO_GROUP": return `Telco-A (${who}) acted on ${(p.sims as unknown[]).length} linked SIMs from ${p.alert}`;
     case "TELCO_SHOP": return `Telco-A (${who}) ${p.outcome === "SUSPENDED" ? "suspended" : "could not suspend"} shop ${p.pos}`;
     case "POLICE_PACKET": return `Telco-A packed call records for ${p.alert} for the police (not shared with the bank)`;
     case "DRAFT_SIGNED": return `Telco-A (${who}) signed its report to DoT on ${p.alert}`;
-    case "TELCO_PENDING": return `Telco-A (${who}) asked Ravi Menon, the shift lead, to sign off: ${(ACTION_LABEL as Record<string, string>)[p.action] ?? "an action"} on ${p.alert}`;
+    case "TELCO_PENDING": return `Telco-A (${who}) asked Ravi Menon, the shift lead, to sign off: ${p.action in ACTION_LABEL ? actLabel(p.action as TAction, Boolean(p.ceir)) : "an action"} on ${p.alert}`;
     case "TELCO_SIGNOFF": return `${who} ${p.approved ? "signed off" : "sent back"} Telco-A's call${p.note ? `: "${p.note}"` : ""}`;
     case "TELCO_LINK": return `Telco-A (${who}) ${p.ok ? "linked" : "could not link"} ${p.alert} to ${p.to}`;
     case "CEIR_REQUEST": return `Telco-A asked DoT's stolen-handset register to bar handset ${p.imei} (${p.alert})`;

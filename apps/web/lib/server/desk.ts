@@ -144,7 +144,7 @@ export interface RuleoutReview { rid: string; tid: string; alert: string; links:
   done: { verdict: "agree" | "putback"; note: string; by: string; at: number; per?: Record<string, string> } | null }
 export interface TelcoRecheck { tid: string; alert: string; outcome: "stopped" | "linked" | "extended"; note: string; by: string; at: number }
 /** After a line is cut, the bank hears which of its cases' payments followed calls on that line, with a clock to reply. */
-export interface Handoff { hid: string; alert: string; action: TAction; by: string; at: number; due: number;
+export interface Handoff { hid: string; alert: string; action: TAction; ceir: boolean; by: string; at: number; due: number;
   links: { caseId: string; who: string; paid: number; paidAt: number; stillHere: number }[];
   replies: Record<string, { reply: HandoffReply; by: string; at: number }> }
 export const HANDOFF_REPLIES = ["HELD", "TOO_LATE", "NOT_OURS"] as const;
@@ -451,7 +451,8 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         break;
       }
       case "TELCO_HANDOFF":
-        handoffs.set(p.hid, { hid: p.hid, alert: p.alert, action: p.action, by: e.actor, at: e.at, due: p.due, links: p.links ?? [], replies: {} });
+        // Older hand-offs carry no CEIR flag: the decision on the same alert says whether DoT was asked.
+        handoffs.set(p.hid, { hid: p.hid, alert: p.alert, action: p.action, ceir: typeof p.ceir === "boolean" ? p.ceir : Boolean([...telco].reverse().find((t) => t.alert === p.alert)?.ceir), by: e.actor, at: e.at, due: p.due, links: p.links ?? [], replies: {} });
         break;
       case "HANDOFF_REPLY": {
         const h = handoffs.get(p.hid);
@@ -1224,7 +1225,7 @@ export async function telcoAct(u: User, kind: TelcoAction["kind"], value: string
   // Already decided on its alert: the bank gets that decision, not a second, possibly different one.
   const done = al ? d.telcoByAlert.get(al.id) : undefined;
   const cut = done && ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"].includes(done.action);
-  const t = done ? { ...t0, refusal: cut ? [] : [`Telco-A decided this on alert ${al!.id}: ${lc(ACTION_LABEL[done.action])}.`] } : t0;
+  const t = done ? { ...t0, refusal: cut ? [] : [`Telco-A decided this on alert ${al!.id}: ${lc(actLabel(done.action, done.ceir))}.`] } : t0;
   const outcome = t.refusal.length ? "REFUSED" : "BLOCKED";
   const ask = d.asks.find((a) => !a.done && a.kind === kind && a.value === value);
   const caseId = ask?.caseId ?? (model().casesOfRig.get(model().rigByImei.get(value)?.id ?? value)?.[0] ?? "TELCO");
@@ -1680,7 +1681,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   const handLinks = cutsLine || act === "REVERIFY" ? alertTrace(dk, a).links.filter((l) => l.paid && l.paidAt && l.caseId && !l.alsoOn && (l.review?.verdict === "kept" || opts.verdicts?.[l.key] === "putback"))
     .map((l) => ({ caseId: l.caseId!, who: l.who, paid: l.paid!, paidAt: l.paidAt!, stillHere: l.stillHere ?? 0 })) : [];
   const hid = id("HO");
-  if (handLinks.length) drafts.push({ at: now, actor: u.id, type: "TELCO_HANDOFF", caseId, payload: { hid, alert: a.id, action: act, due: now + HANDOFF_CLOCK, links: handLinks } });
+  if (handLinks.length) drafts.push({ at: now, actor: u.id, type: "TELCO_HANDOFF", caseId, payload: { hid, alert: a.id, action: act, ceir: asked, due: now + HANDOFF_CLOCK, links: handLinks } });
   if (reviewAfter.length) drafts.push({ at: now, actor: u.id, type: "RULEOUT_REVIEW", caseId, payload: { rid: id("RR"), tid, alert: a.id, links: reviewAfter } });
   if (opts.signedBy) {
     must(waiting?.blind && waiting.blind.by === opts.signedBy, "No matching blind call.");
@@ -2074,7 +2075,7 @@ export async function ruleoutVerdict(u: User, rid: string, verdict: string, note
   const t = d.telco.find((x) => x.tid === r.tid);
   const back = backKeys.length ? tl.filter((l) => backKeys.includes(l.key) && l.paid && l.paidAt && l.caseId)
     .map((l) => ({ caseId: l.caseId!, who: l.who, paid: l.paid!, paidAt: l.paidAt!, stillHere: l.stillHere ?? 0 })) : [];
-  if (back.length) drafts.push({ at: now, actor: u.id, type: "TELCO_HANDOFF", caseId, payload: { hid: id("HO"), alert: a.id, action: t?.action ?? "SUSPEND_TRUNK", due: now + HANDOFF_CLOCK, links: back } });
+  if (back.length) drafts.push({ at: now, actor: u.id, type: "TELCO_HANDOFF", caseId, payload: { hid: id("HO"), alert: a.id, action: t?.action ?? "SUSPEND_TRUNK", ceir: Boolean(t?.ceir), due: now + HANDOFF_CLOCK, links: back } });
   await s.append(drafts, (c) => must(!fold(c, now).ruleoutReviews.find((x) => x.rid === rid)?.done, "Already reviewed."));
   const notes: Omit<Note, "id" | "read">[] = [];
   if (backKeys.length) notes.push({ at: now, to: r.by, text: `${u.name} put back ${backKeys.length} link${backKeys.length === 1 ? "" : "s"} you ruled out on ${a.title}: "${note.trim()}"`, link: `/telco/${a.id}` });

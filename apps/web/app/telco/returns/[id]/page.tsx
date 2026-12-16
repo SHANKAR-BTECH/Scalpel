@@ -5,7 +5,7 @@ import { ChevronLeft, Inbox, History } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk, returnReasonsOf } from "@/lib/server/desk";
 import { returnById, returnShown, returnCheck, outcomeLabel, CHECK_LABEL } from "@/lib/server/returns";
-import { ACTION_LABEL } from "@/lib/server/telco";
+import { actLabel } from "@/lib/server/telco";
 import { checkTrace } from "@/lib/server/tracecheck";
 import { ActForm } from "@/components/ActForm";
 import { returnCheckAction, returnDecideAction } from "@/app/actions";
@@ -45,7 +45,7 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
           {prev && (
             <section className="card p-5" data-testid="return-prev">
               <h2 className="flex items-center gap-2"><History size={17} className="text-[var(--phone)]" aria-hidden />Your decision on {r.after!.alert}</h2>
-              <p className="mt-1 text-[14px]">{when(prev.at)}: {ACTION_LABEL[prev.action].charAt(0).toLowerCase() + ACTION_LABEL[prev.action].slice(1)} ({prev.reason.charAt(0).toLowerCase() + prev.reason.slice(1)}). {prev.note && <span className="muted">Note: {prev.note}</span>}</p>
+              <p className="mt-1 text-[14px]">{when(prev.at)}: {actLabel(prev.action, prev.ceir).charAt(0).toLowerCase() + actLabel(prev.action, prev.ceir).slice(1)} ({prev.reason.charAt(0).toLowerCase() + prev.reason.slice(1)}). {prev.note && <span className="muted">Note: {prev.note}</span>}</p>
               <p className="mt-3 label">The pins it rested on</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[13.5px]">
                 {/* Only the pins that showed something; the meaning is printed only when it adds to the label. */}
