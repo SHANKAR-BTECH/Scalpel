@@ -104,7 +104,7 @@ export interface TelcoPending { sid: string; alert: string; by: string; at: numb
   /** The trace and his link reviews as they were when he asked: the sign-off is refused if either changed since. */
   trace: { version: number; hash: string } | null; reviews: string | null;
   /** The shift lead's own call, recorded before he sees the analyst's. */
-  blind?: { by: string; action: TAction; note: string; at: number; piece?: string; opened: string[] };
+  blind?: { by: string; action: TAction; note: string; at: number; piece?: string; opened: string[]; ceir?: boolean };
   /** His one-line answer to the shift lead's last send-back on this alert, when there was one. */
   reply?: string }
 /** Imran's word on one link of the trace (a person the line called): kept, or ruled out in his own words. */
@@ -409,7 +409,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         break;
       case "TELCO_BLIND": {
         const x = telcoPending.get(p.sid);
-        if (x) x.blind = { by: e.actor, action: p.action, note: p.note ?? "", at: e.at, piece: p.piece ?? undefined, opened: [...(evidenceBy.get(x.alert)?.get(e.actor)?.keys() ?? [])] };
+        if (x) x.blind = { by: e.actor, action: p.action, note: p.note ?? "", at: e.at, piece: p.piece ?? undefined, opened: [...(evidenceBy.get(x.alert)?.get(e.actor)?.keys() ?? [])], ...(typeof p.ceir === "boolean" ? { ceir: p.ceir } : {}) };
         break;
       }
       case "EVIDENCE_OPENED": {
@@ -1256,6 +1256,17 @@ async function decisionRecord(d: Desk, a: NonNullable<ReturnType<typeof alertByI
     otherAlert: at.links.filter((l) => l.paid && l.alsoOn).length,
     lead: leadBlock(d, a.id, act, verdicts) };
 }
+/** The shift lead's blind call matches the ask only when the action and, on a handset block, the national block
+ *  (CEIR) both match. A blind call recorded without the switch is read as matching the ask's CEIR. */
+export function blindSame(x: Pick<TelcoPending, "action" | "ceir" | "blind">, act: TAction = x.action, ceir: boolean = x.ceir): boolean {
+  if (!x.blind || x.blind.action !== act) return false;
+  return act !== "BAR_IMEI" || (x.blind.ceir ?? ceir) === ceir;
+}
+/** What differs between the shift lead's blind call and the ask, in a few words, or null when they match. */
+export function blindDiff(x: Pick<TelcoPending, "action" | "ceir" | "blind">): string | null {
+  if (!x.blind || blindSame(x)) return null;
+  return x.blind.action === x.action ? "national block (CEIR)" : lc(actLabel(x.blind.action, x.blind.ceir));
+}
 /** The shift lead's part of a signed call, from the ask he is signing. */
 function leadBlock(d: Desk, alert: string, act?: string, verdicts?: Record<string, "agree" | "putback">): DecisionRecord["lead"] {
   const x = d.telcoPending.find((y) => y.alert === alert && y.status === "pending");
@@ -1263,7 +1274,7 @@ function leadBlock(d: Desk, alert: string, act?: string, verdicts?: Record<strin
   const by = x.blind.by;
   return { by, action: x.blind.action, piece: x.blind.piece ?? null, note: x.blind.note, pieces: [...myPieces(d, alert, by).keys()],
     opened: [...myPieces(d, alert, by)].map(([piece, at]) => ({ piece, at, before: x.blind!.opened.includes(piece) })),
-    linksOpened: myLinks(d, alert, by).size, same: x.blind.action === (act ?? x.action),
+    linksOpened: myLinks(d, alert, by).size, same: blindSame(x, (act as TAction | undefined) ?? x.action),
     verdicts: verdicts ?? {}, counted: Boolean(d.telcoCounts.get(alert)?.some((c) => c.by === by && c.ok)), countLocked: countLocked(d, alert, by) };
 }
 /** What the shift lead must still open before he can sign this ask: every paid link the analyst ruled out, two pieces
@@ -1646,7 +1657,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
     must(waiting?.blind && waiting.blind.by === opts.signedBy, "No matching blind call.");
     drafts.push({ at: now, actor: opts.signedBy, type: "TELCO_SIGNOFF", caseId, payload: {
       sid: waiting.sid, approved: true, note: opts.leadNote ?? "",
-      blind: { action: waiting.blind.action, same: waiting.blind.action === act, piece: waiting.blind.piece ?? null },
+      blind: { action: waiting.blind.action, same: blindSame(waiting, act, asked), piece: waiting.blind.piece ?? null, ...(waiting.blind.ceir === undefined ? {} : { ceir: waiting.blind.ceir }) },
     } });
   }
   await s.append(drafts, (c) => {
@@ -1722,10 +1733,10 @@ export async function telcoSignoff(u: User, sid: string, approved: boolean, note
     const linkReasons = Object.fromEntries(Object.entries(v).map(([k]) => [k, (whys[k] ?? "").trim().slice(0, 300)]));
     done = (await telcoDecide(by, x.alert, x.action, x.reason, x.note, x.report, { ceir: x.ceir, cite: x.cite, rests: x.rests, answers: x.answers, signedBy: u.id, verdicts: v, linkReasons, leadNote: note.trim().slice(0, 500) })).message;
   }
-  if (!approved) await s.append([{ at: now, actor: u.id, type: "TELCO_SIGNOFF", caseId: a.cases[0] ?? "TELCO", payload: { sid, approved, note: note.trim().slice(0, 500), blind: x.blind ? { action: x.blind.action, same: x.blind.action === x.action, piece: x.blind.piece ?? null } : null } }],
+  if (!approved) await s.append([{ at: now, actor: u.id, type: "TELCO_SIGNOFF", caseId: a.cases[0] ?? "TELCO", payload: { sid, approved, note: note.trim().slice(0, 500), blind: x.blind ? { action: x.blind.action, same: blindSame(x), piece: x.blind.piece ?? null } : null } }],
     c => must(fold(c, now).telcoPending.some(y => y.sid === sid && y.status === "pending"), "Already reviewed."));
   if (approved && countLocked(fold(await s.chain(), now), a.id, u.id)) await s.notify([{ at: now, to: "meera", text: `${u.name} signed ${a.title} after his own count missed ${COUNT_TRIES} times, as the analyst's did.`, link: "/assure" }]);
-  if (approved && x.blind && x.blind.action !== x.action) await s.notify([{ at: now, to: "meera", text: `${u.name} (Telco-A shift lead) signed ${lc(ACTION_LABEL[x.action])} on ${a.title} although his own call was to ${lc(ACTION_LABEL[x.blind.action])}: "${note.trim()}"`, link: "/assure" }]);
+  if (approved && x.blind && !blindSame(x)) await s.notify([{ at: now, to: "meera", text: `${u.name} (Telco-A shift lead) signed ${lc(actLabel(x.action, x.ceir))} on ${a.title} although his own call was to ${lc(actLabel(x.blind.action, x.blind.ceir ?? x.ceir))}: "${note.trim()}"`, link: "/assure" }]);
   const backKeys = approved ? Object.entries(verdicts).filter(([k, w]) => okKeys.has(k) && w === "putback").map(([k]) => k) : [];
   const back = backKeys.length;
   const backWho = traceLinks(a).filter((l) => backKeys.includes(l.key)).map((l) => l.who);
@@ -1843,7 +1854,7 @@ export async function telcoCount(u: User, alertId: string, typed: string): Promi
 export interface PrecheckLine { label: string; text: string; tone: "bad" | "warn" | "good" | "plain" }
 /** The pre-send check: everything his call will do, read back from the record before it goes out. */
 const willKeepN = (d: Desk, a: NonNullable<ReturnType<typeof alertById>>, uid: string) => acceptRestDrafts(d, a, uid, 0).length;
-export async function telcoPrecheck(u: User, alertId: string, action: string): Promise<{ lines: PrecheckLine[]; missing: string[]; ravi: string[] }> {
+export async function telcoPrecheck(u: User, alertId: string, action: string, ceir = true): Promise<{ lines: PrecheckLine[]; missing: string[]; ravi: string[] }> {
   must(u.role === "telco" && !isLead(u), "Only the Telco-A analyst decides alerts.");
   const a = alertById(alertId);
   must(a && (a.options as string[]).includes(action), "Pick one of the actions.");
@@ -1878,7 +1889,7 @@ export async function telcoPrecheck(u: User, alertId: string, action: string): P
   // The records confirmed every other rule-out: with nothing else to sign, the line is cut now and Ravi reviews after.
   if (!ravi.length && checked.length && cutsLine) ravi.push("");
   const lines: PrecheckLine[] = [
-    { label: "Your call", text: `${ACTION_LABEL[act]}${act === a.ai.suggest ? " (the AI suggests the same)" : ` (the AI suggested ${lc(ACTION_LABEL[a.ai.suggest])})`}.`, tone: "plain" },
+    { label: "Your call", text: `${actLabel(act, ceir)}${act === a.ai.suggest ? " (the AI suggests the same)" : ` (the AI suggested ${lc(ACTION_LABEL[a.ai.suggest])})`}.`, tone: "plain" },
     // A step that cuts no one off (keep live, re-verify) rests on its own record: no records, cross-check or paid-link lines.
     ...(light ? [] : [{ label: "Records", text: `You opened ${keys.filter((k) => opened?.has(k)).length} of ${keys.length}.`, tone: "plain" as const },
     (() => { const x = crossSample(a, u.id, d.linkReviews.get(a.id)); const done = x.keys.filter((k) => d.linkReviews.get(a.id)?.get(k)).length; const ok = x.keys.filter((k) => d.linkReviews.get(a.id)?.get(k)?.verdict === "kept").length;
@@ -1899,7 +1910,7 @@ export async function telcoPrecheck(u: User, alertId: string, action: string): P
 }
 
 /** The shift lead's own call on a waiting alert, made before the analyst's call is shown to him. */
-export async function telcoBlind(u: User, sid: string, action: string, note: string, piece = ""): Promise<ActionResult> {
+export async function telcoBlind(u: User, sid: string, action: string, note: string, piece = "", ceir?: boolean): Promise<ActionResult> {
   must(u.role === "telco" && isLead(u), "Only the shift lead signs off.");
   const s = await store();
   const now = await demoNow(s);
@@ -1915,9 +1926,14 @@ export async function telcoBlind(u: User, sid: string, action: string, note: str
   const d0 = fold(await s.chain(), now);
   must(piece && myPieces(d0, a.id, u.id).has(piece), "Name the piece of evidence your call rests on: open it first, then pick it.");
   // The dropdown alone names the piece: his note says why, in his own words.
-  await s.append([{ at: now, actor: u.id, type: "TELCO_BLIND", caseId: a.cases[0] ?? "TELCO", payload: { sid, action, note: note.trim().slice(0, 300), piece } }]);
-  const same = action === x.action;
-  return { message: same ? "Your call matches the analyst's. Read the record and sign it, or send it back." : `You disagree: you'd ${lc(ACTION_LABEL[action as TAction])}. The analyst asked to ${lc(ACTION_LABEL[x.action])}. The record keeps both.` };
+  // On a handset block his call says whether DoT is asked for the national block (CEIR), like the analyst's.
+  const blindCeir = action === "BAR_IMEI" && typeof ceir === "boolean" ? ceir : undefined;
+  const withCeir: { [k: string]: Json } = blindCeir === undefined ? {} : { ceir: blindCeir };
+  await s.append([{ at: now, actor: u.id, type: "TELCO_BLIND", caseId: a.cases[0] ?? "TELCO", payload: { sid, action, note: note.trim().slice(0, 300), piece, ...withCeir } }]);
+  const mine = { ...x, blind: { by: u.id, action: action as TAction, note, at: now, opened: [], ceir: blindCeir } };
+  if (blindSame(mine)) return { message: "Your call matches the analyst's. Read the record and sign it, or send it back." };
+  if (action === x.action) return { message: "Your call differs: national block (CEIR). The record keeps both." };
+  return { message: `You disagree: you'd ${lc(actLabel(action as TAction, mine.blind.ceir))}. The analyst asked to ${lc(actLabel(x.action, x.ceir))}. The record keeps both.` };
 }
 
 /** "Keep every link I opened": keeps, in one go, the paid and unpaid links he opened himself and hasn't judged yet. */

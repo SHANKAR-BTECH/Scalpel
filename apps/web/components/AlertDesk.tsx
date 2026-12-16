@@ -16,6 +16,8 @@ type Precheck = Awaited<ReturnType<typeof telcoPrecheckAction>>;
 
 export interface AlertDeskProps {
   alert: string; title: string; labels: Record<TAction, string>; reasons: readonly string[];
+  /** The handset block's label when DoT is not asked for the national block (CEIR). */
+  barLocal?: string;
   ai: { suggest: TAction; confidence: number; drivers: string[] };
   hurt: { action: TAction; genuine: number; line: string; second: boolean; high: boolean }[];
   checks: AutoCheck[] | null;
@@ -24,7 +26,7 @@ export interface AlertDeskProps {
   reportable: boolean; linked: { msisdn: string; name: string; caseId: string | null }[];
   pending: { gatewayCalls: number | null; sid: string; by: string; mine: boolean; action: string; why: string[]; at: string; overrules: boolean;
     /** The shift lead's own call, made before he sees the analyst's (null until he makes it). */
-    blind: { action: string; note: string; same: boolean } | null;
+    blind: { action: string; note: string; same: boolean; differs?: string | null } | null;
     /** What the shift lead must still open before the server lets him sign (shown up front). */
     needs?: string[];
     /** The people named in that list, each opening its row in the trace. */
@@ -73,6 +75,10 @@ export function AlertDesk(p: AlertDeskProps) {
   const [reply, setReply] = useState("");
   // Blocking the handset asks DoT for the national block (CEIR) unless he unticks it; the record then says so.
   const [ceir, setCeir] = useState(true);
+  // The shift lead's blind call carries the same switch, ticked by default.
+  const [blindAct, setBlindAct] = useState<string | null>(null);
+  const [blindCeir, setBlindCeir] = useState(true);
+  const label = (a: TAction, withCeir: boolean) => (a === "BAR_IMEI" && !withCeir && p.barLocal ? p.barLocal : p.labels[a]);
   // The pre-send check is read again whenever something on the page is saved or a piece of evidence is opened.
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -92,13 +98,13 @@ export function AlertDesk(p: AlertDeskProps) {
   const citable = useMemo(() => (act && !LIGHT.includes(act) ? p.meanings.filter((m) => !m.against.includes(act) && m.positive) : []), [act, p.meanings]);
   const pickedNow = picked.filter((k) => citable.some((m) => m.key === k));
   const citing = pickedNow.map((k) => citable.find((m) => m.key === k)!.label);
-  const key = JSON.stringify([act, cite, answers]);
+  const key = JSON.stringify([act, cite, answers, ceir]);
   useEffect(() => {
     if (!act || p.lead) { setCheck(null); return; }
     let live = true;
     const t = setTimeout(() => {
       callCheckAction(p.alert, act, cite, answers).then((c) => { if (live) setCheck(c); }).catch(() => {});
-      telcoPrecheckAction(p.alert, act).then((c) => { if (live) setPre(c); }).catch(() => {});
+      telcoPrecheckAction(p.alert, act, ceir).then((c) => { if (live) setPre(c); }).catch(() => {});
     }, 150);
     return () => { live = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -172,10 +178,16 @@ export function AlertDesk(p: AlertDeskProps) {
                 <fieldset className="grid gap-1.5 sm:grid-cols-2">
                   {p.options.map((o) => (
                     <label key={o.action} className="flex cursor-pointer items-start gap-2 rounded-xl px-2.5 py-2 text-[13.5px] hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" data-testid={`blind-opt-${o.action}`}>
-                      <input type="radio" name="action" value={o.action} className="mt-1 accent-[var(--phone)]" required /><span>{p.labels[o.action]}</span>
+                      <input type="radio" name="action" value={o.action} className="mt-1 accent-[var(--phone)]" required onChange={() => setBlindAct(o.action)} /><span>{label(o.action, blindCeir)}</span>
                     </label>
                   ))}
                 </fieldset>
+                {blindAct === "BAR_IMEI" && (
+                  <label className="flex items-start gap-2 text-[13px]">
+                    <input type="checkbox" name="ceir" checked={blindCeir} onChange={(e) => setBlindCeir(e.target.checked)} className="switch mt-0.5" data-testid="blind-ceir" />
+                    <span>Also ask DoT for a national block (CEIR)</span>
+                  </label>
+                )}
                 <input name="note" placeholder="Explain your call in your own words (at least six words)" maxLength={300} className="input w-full py-2" data-testid="blind-note" />
                 <label className="flex flex-wrap items-center gap-2 text-[13px]">The evidence your call rests on:
                   <select name="piece" className="input max-w-[280px] py-1.5" data-testid="blind-piece" defaultValue="">
@@ -190,7 +202,7 @@ export function AlertDesk(p: AlertDeskProps) {
               <p className="font-semibold">{p.pending.mine ? `Waiting for Ravi Menon (shift lead) to sign: ${p.pending.action}` : `${p.pending.by.split(" ")[0]} asks you to sign: ${p.pending.action}`}</p>
               <p className="mt-0.5 text-[12.5px] muted">Asked by {p.pending.by}, {p.pending.at}. Nothing changes on the network until it is signed. The sign-off covers the trace as it stood when asked.</p>
               {p.pending.blind && <p className={`mt-1.5 rounded-xl px-3 py-2 text-[13px] ${p.pending.blind.same ? "bg-[var(--good-tint)]" : "bg-[var(--warn-tint)] text-[var(--warn)]"}`} data-testid="blind-result">
-                {p.pending.mine ? (p.pending.blind.same ? "The shift lead's own call matched: " : "The shift lead's own call was different: ") : (p.pending.blind.same ? "Your own call matched: " : "Your own call was different: ")}{p.pending.blind.action}. &ldquo;{p.pending.blind.note}&rdquo;</p>}
+                {p.pending.mine ? (p.pending.blind.same ? "The shift lead's own call matched: " : "The shift lead's own call was different: ") : (p.pending.blind.same ? "Your own call matched: " : p.pending.blind.differs === "national block (CEIR)" ? "Your call differs: national block (CEIR). Yours: " : "Your own call was different: ")}{p.pending.blind.action}. &ldquo;{p.pending.blind.note}&rdquo;</p>}
               <ul className="mt-1.5 list-disc pl-5 text-[13px]">{p.pending.why.map((w) => <li key={w}>{w}</li>)}</ul>
               {!p.pending.mine && (p.pending.needs?.length ?? 0) > 0 && (
                 <div className="mt-2 border-l-[3px] border-[var(--warn)] px-3 py-1.5 text-[13px]" data-testid="signoff-needs"><b>Before you sign:</b>
@@ -244,7 +256,7 @@ export function AlertDesk(p: AlertDeskProps) {
             {order.map((o) => (
               <label key={o.action} className={`flex items-start gap-2 rounded-xl px-2.5 py-2 text-[13.5px] ${o.ready ? "cursor-pointer hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" : ""}`} data-testid={`desk-opt-${o.action}`}>
                 {o.ready ? <input type="radio" name="action" value={o.action} checked={act === o.action} onChange={() => { setAct(o.action); setAnswers({}); setCheck(null); setPre(null); if (o.action !== p.ai.suggest && reason === "Signals match the suggestion") setReason(""); }} className="mt-1 accent-[var(--phone)]" /> : <span className="mt-1 w-[13px] shrink-0" aria-hidden />}
-                <span>{p.labels[o.action]}{o.action === p.ai.suggest && <span className="chip chip-grey ml-1.5">AI</span>}
+                <span>{label(o.action, ceir)}{o.action === p.ai.suggest && <span className="chip chip-grey ml-1.5">AI</span>}
                   {(() => { const h = p.hurt.find((x) => x.action === o.action); const g = h?.genuine ?? 0; return <span className={`block text-[12px] ${g ? "text-[var(--warn)]" : "muted"}`} data-testid="opt-cuts">{h?.line || (g ? `Cuts ${g} genuine line${g === 1 ? "" : "s"}` : "Cuts no genuine line")}{h?.second || h?.high ? " Needs the shift lead's signature." : ""}</span>; })()}
                   {!o.ready && <span className="block text-[12px] muted">Needs: {o.missing.join("; ")}. <a className="link" href={`/telco/work?alert=${p.alert}`} data-testid={`desk-find-${o.action}`}>Find it</a></span>}</span>
               </label>

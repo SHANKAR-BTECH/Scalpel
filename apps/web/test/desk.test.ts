@@ -2143,3 +2143,43 @@ describe("Imran's cross-check: blind sample, doubts, rest kept on the AI's rule 
     expect(y.passed).toBe(false);
   });
 });
+
+import { blindSame } from "@/lib/server/desk";
+describe("Court round 3 F5: the national block is part of the blind call and the read-back", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  const ask = async (ceir: boolean) => {
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    await keepOne(imran, "RIG-1");
+    const r = await telcoDecide(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, { ...commit("RIG-1", rigPins(), "BAR_IMEI"), ceir });
+    expect(r.message).toMatch(/for sign-off/);
+    return (await desk()).telcoPending.at(-1)!;
+  };
+  const signedSame = async (sid: string) => {
+    await telcoSignoff(ravi, sid, true, "The handset register and records support the call after review", await agreeOuts("RIG-1"), await agreeReasons("RIG-1"));
+    const e = (await desk()).chain.find((x) => x.type === "TELCO_SIGNOFF" && (x.payload as { sid: string }).sid === sid)!;
+    return (e.payload as { blind: { same: boolean } }).blind.same;
+  };
+  it("Imran asks without CEIR, Ravi's blind call has CEIR: not the same call, and the result names it", async () => {
+    const x = await ask(false);
+    const r = await telcoBlind(ravi, x.sid, "BAR_IMEI", "The handset register shows dozens of SIMs in one device", await leadReads("RIG-1"), true);
+    expect(r.message).toContain("Your call differs: national block (CEIR)");
+    const p = (await desk()).telcoPending.find((y) => y.sid === x.sid)!;
+    expect(p.blind!.ceir).toBe(true);
+    expect(blindSame(p)).toBe(false);
+    expect(await signedSame(x.sid)).toBe(false);
+  });
+  it("both without CEIR: the same call", async () => {
+    const x = await ask(false);
+    const r = await telcoBlind(ravi, x.sid, "BAR_IMEI", "The handset register shows dozens of SIMs in one device", await leadReads("RIG-1"), false);
+    expect(r.message).toMatch(/matches/);
+    expect(await signedSame(x.sid)).toBe(true);
+  });
+  it("the read-back names the call as picked: no CEIR when unticked", async () => {
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    await keepOne(imran, "RIG-1");
+    const off = await telcoPrecheck(imran, "RIG-1", "BAR_IMEI", false);
+    expect(off.lines.find((l) => l.label === "Your call")!.text).not.toMatch(/CEIR/);
+    const on = await telcoPrecheck(imran, "RIG-1", "BAR_IMEI", true);
+    expect(on.lines.find((l) => l.label === "Your call")!.text).toMatch(/CEIR/);
+  });
+});
