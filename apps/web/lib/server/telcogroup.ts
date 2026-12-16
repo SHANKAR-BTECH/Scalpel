@@ -76,6 +76,17 @@ export function shopAbuse(pos: string): { ok: boolean; why: string } {
   return reused ? { ok: true, why: `${reused} ID document${reused === 1 ? "" : "s"} used for 3 or more SIMs here.` } : { ok: false, why: "No ID document is reused for several SIMs at this shop." };
 }
 
+/** The SIMs inside a handset that look like genuine customers (a long-time owner or a registered business), each
+ *  with a short tag from the record. A bar on the handset would cut these off too. */
+export function genuineInBar(imei: string): { msisdn: string; tag: string }[] {
+  const sims = [...new Set(T.attach.filter((x) => x.imei === imei).map((x) => x.msisdn))];
+  return sims.filter((n) => protectedReason(n)).map((n) => {
+    const s = I().sub.get(norm(n));
+    const tag = !s ? "not a Telco-A subscriber" : s.kycDoc.startsWith("Company PAN") || s.dlt || s.endUser ? "registered business" : `owner since ${istYear(s.activatedAt)}`;
+    return { msisdn: s?.msisdn ?? n, tag };
+  });
+}
+
 /** Who else gets cut off by one action on an alert: facts from Telco-A's records, shown before the decision. */
 export interface Blast { lines: string[]; genuine: number; second: boolean }
 export function blast(a: Alert, act: TAction): Blast {
@@ -88,10 +99,12 @@ export function blast(a: Alert, act: TAction): Blast {
   };
   if (act === "BAR_IMEI") {
     const sims = [...new Set(T.attach.filter((x) => x.imei === a.value).map((x) => x.msisdn))];
-    const prot = sims.map((n) => protectedReason(n)).filter((x): x is string => Boolean(x));
+    const prot = genuineInBar(a.value);
     genuine = prot.length;
     lines.push(`${sims.length} SIM${sims.length === 1 ? "" : "s"} inside this handset stop working on Telco-A's network.`);
-    if (prot.length) lines.push(`${prot.length} of them ${prot.length === 1 ? "looks" : "look"} like a genuine customer (a long-time owner or a registered business). Check the SIM list before you bar it.`);
+    // Each one named (at most 3, then "+N more"), so both signers know which line to check.
+    const named = prot.slice(0, 3).map((x) => `${x.msisdn} (${x.tag})`).join(", ") + (prot.length > 3 ? ` +${prot.length - 3} more` : "");
+    if (prot.length) lines.push(`${prot.length} ${prot.length === 1 ? "looks like a genuine customer" : "look like genuine customers"}: ${named}. Check ${prot.length === 1 ? "it" : "them"} before you bar.`);
     else lines.push("None of those SIMs is a registered business or a long-time customer.");
   } else if (act === "BLOCK_ROUTE") {
     const r = T.routes.find((x) => x.devices.includes(a.value) || (x.devices.includes(GATEWAY.device) && norm(a.value) === norm(GATEWAY.pilot)));

@@ -176,6 +176,8 @@ describe("person and AI decide together", () => {
 
 import { telcoDecide, telcoSignoff, telcoBlind, reviewLink, keepOpened, handoffReply, highImpact, policePacket, saveTrace, openEvidence, telcoCount, telcoPrecheck, evidenceGaps } from "@/lib/server/desk";
 import { pieceKeys, countAnswer, alertEvidence } from "@/lib/server/telcoevidence";
+import { genuineInBar } from "@/lib/server/telcogroup";
+import { openGenuineLine } from "@/lib/server/desk";
 import { alerts, alertById, traceView, traceLinks } from "@/lib/server/telco";
 import { T } from "@/lib/server/telcodata";
 import { checkTrace, checkCall, pinKey } from "@/lib/server/tracecheck";
@@ -201,6 +203,8 @@ const leadReads = async (alert: string) => {
   const d = await desk();
   const x = d.telcoPending.find((y) => y.alert === alert && y.status === "pending");
   if (x) for (const k of (await signoffNeeds(d, x, "ravi")).links) await reviewLink(ravi, alert, k, "opened", "");
+  // And, before a handset bar, every genuine line inside the handset (court round 3, F8).
+  if (x?.action === "BAR_IMEI" && a.kind === "IMEI") for (const g of genuineInBar(a.value)) await openGenuineLine(ravi, alert, g.msisdn);
   return pieceKeys(a).includes("switch") ? "switch" : "calls";
 };
 /** Decide; when the call needs a second analyst, Ravi signs it on his own login. */
@@ -2245,5 +2249,28 @@ describe("Court round 3 F7: a re-verify answers the bank truthfully and hands ov
     const { action, handoffs } = await decideOn("FWD-1", "KEEP_LIVE", "Police asked to keep it live");
     expect(action.outcome).toBe("REFUSED");
     expect(handoffs).toHaveLength(0);
+  });
+});
+
+describe("Court round 3 F8: the genuine line inside a bar is named to both signers", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("RIG-1's bar line names the protected number; Ravi's checklist names it until he opens it", async () => {
+    const a = alertById("RIG-1")!;
+    const g = genuineInBar(a.value);
+    expect(g.length).toBeGreaterThan(0);
+    const line = blast(a, "BAR_IMEI").lines[1]!;
+    for (const x of g.slice(0, 3)) expect(line).toContain(x.msisdn);
+    expect(line).toMatch(/genuine customer.*\((owner since \d{4}|registered business)\)/);
+    expect(line).toMatch(/Check (it|them) before you bar\./);
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    await keepOne(imran, "RIG-1");
+    await telcoDecide(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, commit("RIG-1", rigPins(), "BAR_IMEI"));
+    const x = (await desk()).telcoPending.at(-1)!;
+    const needs = async () => (await signoffNeeds(await desk(), (await desk()).telcoPending.at(-1)!, "ravi")).missing.join(" ");
+    expect(await needs()).toContain(`Open the genuine line${g.length === 1 ? "" : "s"}: ${g[0]!.msisdn}`);
+    await expect(openGenuineLine(ravi, "RIG-1", "+91 00000 00000")).rejects.toThrow(/not one of the genuine lines/);
+    for (const y of g) expect((await openGenuineLine(ravi, "RIG-1", y.msisdn)).record).toContain(y.msisdn);
+    expect(await needs()).not.toContain("Open the genuine line");
+    expect(x.action).toBe("BAR_IMEI");
   });
 });

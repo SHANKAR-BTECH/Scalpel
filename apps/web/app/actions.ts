@@ -133,6 +133,10 @@ export async function openLinkAction(alert: string, link: string) {
   try { await D.reviewLink(await me(), String(alert), String(link), "opened", ""); } catch { /* logging only */ }
 }
 /** Logs that he opened one piece of an alert's evidence. No page refresh: it only adds a line to the record. */
+/** Logs that he opened a genuine line inside a handset, and returns its record line. */
+export async function openGenuineAction(alert: string, msisdn: string) {
+  try { return (await D.openGenuineLine(await me(), String(alert), String(msisdn))).record; } catch { return null; }
+}
 export async function openEvidenceAction(alert: string, piece: string) {
   try { await D.openEvidence(await me(), String(alert), String(piece)); } catch { /* logging only */ }
 }

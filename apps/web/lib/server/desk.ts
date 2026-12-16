@@ -26,7 +26,7 @@ import { checkTrail, cleanTrail, reachedOf, trailHash } from "./trailcheck";
 import type { Json } from "@scalpel/engine";
 import { REVIEW_CHECKS, SEND_BACK_CODES, holdReview } from "./review";
 import { cleanFindings, findsProblem, recordView, recordProblem, trapOrder, TRAPS, type Findings, type Trap } from "./findings";
-import { sisters, protectedReason, shopAbuse, shopDocCount, blast } from "./telcogroup";
+import { sisters, protectedReason, shopAbuse, shopDocCount, blast, genuineInBar } from "./telcogroup";
 import { alertEvidence, countAnswer, pieceKeys, PIECE_TITLE, type PieceKey } from "./telcoevidence";
 import { caseProof, pickAnswer, MATCH } from "./proof";
 import { movedPast, draftPlan, AGREE_REASONS, vikramBrief, aiWrong, BRIEF_KEYS, lessonsOf, type BriefKey } from "./coworker";
@@ -259,6 +259,8 @@ export interface Desk {
   handovers: Map<string, { text: string; by: string; at: number; warnings: string[] }>;
   /** Accounts she opened on each case's plan, as the record shows them (the random check is proven from this). */
   opened: Map<string, Set<string>>;
+  /** Alert -> person -> genuine lines inside a handset that person opened before a bar. */
+  simOpened: Map<string, Map<string, Set<string>>>;
 }
 
 
@@ -286,6 +288,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const linkOpenedBy = new Map<string, Map<string, Map<string, number>>>();
   const evidenceOpened = new Map<string, Map<string, { by: string; at: number }>>();
   const evidenceBy = new Map<string, Map<string, Map<string, number>>>();
+  const simOpened = new Map<string, Map<string, Set<string>>>();
   const spots: TelcoSpot[] = [];
   const rechecks: TelcoRecheck[] = [];
   const ruleoutReviews: RuleoutReview[] = [];
@@ -422,6 +425,12 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         if (x) x.blind = { by: e.actor, action: p.action, note: p.note ?? "", at: e.at, piece: p.piece ?? undefined, opened: [...(evidenceBy.get(x.alert)?.get(e.actor)?.keys() ?? [])], ...(typeof p.ceir === "boolean" ? { ceir: p.ceir } : {}) };
         break;
       }
+      case "SIM_OPENED": {
+        const m = simOpened.get(p.alert) ?? new Map<string, Set<string>>();
+        m.set(e.actor, (m.get(e.actor) ?? new Set<string>()).add(tnorm(p.msisdn)));
+        simOpened.set(p.alert, m);
+        break;
+      }
       case "EVIDENCE_OPENED": {
         const m = evidenceOpened.get(p.alert) ?? new Map<string, { by: string; at: number }>();
         if (!m.has(p.piece)) m.set(p.piece, { by: e.actor, at: e.at });
@@ -545,7 +554,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const linkOf = new Map(links.filter((l) => l.ok).map((l) => [l.alert, l] as const));
   const trailOfAccount = new Map<string, SavedTrail>();
   for (const t of trails.values()) for (const a of t.reached) if (!trailOfAccount.has(a)) trailOfAccount.set(a, t);
-  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, linkReviews, linkOpened, linkOpenedBy, evidenceOpened, evidenceBy, spots, rechecks, ruleoutReviews, ruleoutRefused, telcoCounts, reviewLog, handoffs: [...handoffs.values()], groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed, intakes, taken, policeAsks, handovers, opened };
+  return { now, chain, telco, telcoByAlert, telcoPending: [...telcoPending.values()], fri, packets, traces, linkReviews, linkOpened, linkOpenedBy, evidenceOpened, evidenceBy, spots, rechecks, ruleoutReviews, ruleoutRefused, telcoCounts, reviewLog, handoffs: [...handoffs.values()], groups, shops, proofChecks, proofSigned, leaChecks, leaByReq, links, linkOf, returnChecks, returnByItem, drafts, trails, trailOfAccount, decisions: [...decisions.values()], decisionByAccount, returned, proposals: [...proposals.values()], holds: [...holds.values()], asks: [...asks.values()], actions, checks, holdByAccount, pendingByAccount, findings, seedRotation, closed, intakes, taken, policeAsks, handovers, opened, simOpened };
 }
 
 /** Read once per page render: the header and the page share it instead of each asking the database. */
@@ -1314,6 +1323,9 @@ export async function signoffNeeds(d: Desk, x: TelcoPending, uid: string): Promi
   const noTie = links.filter((l) => l.review?.verdict === "ruled-out" && l.review.code === "NO_TIE" && !l.alsoOn && !mine.has(l.key) && !unread.includes(l));
   if (noTie.length) missing.push(`Open the links ruled out as No tie: ${noTie.map((l) => l.who).join(", ")}.`);
   if (bulk.length) missing.push(`The analyst kept paid links within seconds of opening them: open ${bulk.map((l) => l.who).join(" and ")} to check them.`);
+  // A bar cuts off every SIM in the handset: he opens each one that looks genuine before he signs.
+  const genuine = x.action === "BAR_IMEI" && al.kind === "IMEI" ? genuineInBar(al.value).filter((g) => !d.simOpened.get(al.id)?.get(uid)?.has(tnorm(g.msisdn))) : [];
+  if (genuine.length) missing.push(`Open the genuine line${genuine.length === 1 ? "" : "s"}: ${genuine.map((g) => g.msisdn).join(", ")}.`);
   if (countLocked(d, al.id, x.by) && !countLocked(d, al.id, uid) && !d.telcoCounts.get(al.id)?.some((c) => c.by === uid && c.ok)) missing.push(`The analyst's count is locked: count it yourself in the ${PIECE_TITLE[alertEvidence(al).count.piece].toLowerCase().replace(/\bsim\b/, "SIM")}.`);
   // A big step or an overruled red check: he reads every piece himself, not just two.
   const all = x.why.some((w) => w.startsWith("Overrules") || w.startsWith("Cuts off") || w.startsWith("Blocks") || w.startsWith("Bars"));
@@ -1828,6 +1840,20 @@ export function evidenceGaps(d: Pick<Desk, "evidenceBy" | "telcoCounts"> & Parti
 }
 
 /** Logs that he opened one piece of an alert's evidence (once per piece). */
+/** He opens a genuine line inside a handset (its subscriber record) before a bar is signed. Logged once. */
+export async function openGenuineLine(u: User, alertId: string, msisdn: string): Promise<{ message: string; record: string }> {
+  must(u.role === "telco", "Only Telco-A staff read subscriber records.");
+  const a = alertById(alertId);
+  must(a && a.kind === "IMEI", "Unknown alert.");
+  const g = genuineInBar(a.value).find((x) => tnorm(x.msisdn) === tnorm(msisdn));
+  must(g, "That line is not one of the genuine lines in this handset.");
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  if (!d.simOpened.get(a.id)?.get(u.id)?.has(tnorm(g.msisdn))) await s.append([{ at: now, actor: u.id, type: "SIM_OPENED", caseId: a.cases[0] ?? "TELCO", payload: { alert: a.id, msisdn: g.msisdn } }]);
+  return { message: "", record: protectedReason(g.msisdn) ?? g.tag };
+}
+
 export async function openEvidence(u: User, alertId: string, piece: string): Promise<ActionResult> {
   must(u.role === "telco", "Only Telco-A staff read call records.");
   const a = alertById(alertId);

@@ -27,7 +27,7 @@ import { isLead, USERS } from "@/lib/users";
 import { alertHere } from "@/lib/server/telcotrace";
 import { pieceKeys, PIECE_TITLE } from "@/lib/server/telcoevidence";
 import { ago, inr, when } from "@/lib/format";
-import { blast, sisters, shopDocCount } from "@/lib/server/telcogroup";
+import { blast, sisters, shopDocCount, genuineInBar } from "@/lib/server/telcogroup";
 import { GROUP_LABEL, blindSame, blindDiff } from "@/lib/server/desk";
 import { T, norm } from "@/lib/server/telcodata";
 
@@ -242,7 +242,8 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
               // Before the shift lead records his own call, the analyst's call is not sent to his screen at all.
               const hide = pend.by !== me.id && !pend.blind;
               return { sid: pend.sid, by: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id, gatewayCalls: !hide && pend.action === "BLOCK_ROUTE" && a.ai.suggest === "SUSPEND_TRUNK" ? a.calls.length : null, action: hide ? "" : actLabel(pend.action, pend.ceir), why: hide ? [] : pend.why, at: when(pend.at), overrules: !hide && pend.why.some((w) => w.startsWith("Overrules")),
-                blind: pend.blind ? { action: actLabel(pend.blind.action, pend.blind.ceir ?? pend.ceir), note: pend.blind.note, same: blindSame(pend), differs: blindDiff(pend) } : null, needs: lead && pend.blind ? needs : [], needLinks: lead && pend.blind ? (requirements?.links ?? []).map((k) => ({ key: k, who: atMe.links.find((l) => l.key === k)?.who ?? k })) : [], outs };
+                blind: pend.blind ? { action: actLabel(pend.blind.action, pend.blind.ceir ?? pend.ceir), note: pend.blind.note, same: blindSame(pend), differs: blindDiff(pend) } : null, needs: lead && pend.blind ? needs : [], needLinks: lead && pend.blind ? (requirements?.links ?? []).map((k) => ({ key: k, who: atMe.links.find((l) => l.key === k)?.who ?? k })) : [], outs,
+                genuine: lead && pend.blind && pend.action === "BAR_IMEI" && a.kind === "IMEI" ? genuineInBar(a.value).map((g) => g.msisdn) : [] };
             })() : null}
             sentBack={pend && pend.status === "sent-back" ? { by: userById(pend.signedBy ?? "")?.name ?? "", note: pend.signNote ?? "", to: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id } : null}
             decided={t ? actLabel(t.action, t.ceir) : null}

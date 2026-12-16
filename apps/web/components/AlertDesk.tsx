@@ -6,11 +6,12 @@
  * login; so does any high-impact step. The workbench stays behind "Investigate more".
  */
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Bot, Check, Users, X } from "lucide-react";
 import type { TAction } from "@/lib/server/telco";
 import { VERDICT_LABEL, type AutoCheck, type CallCheck, type PinMeaning } from "@/lib/server/tracecheck";
 import { ActForm } from "./ActForm";
-import { callCheckAction, runChecksAction, telcoBlindAction, telcoDecideAction, telcoPrecheckAction, telcoSignoffAction } from "@/app/actions";
+import { callCheckAction, openGenuineAction, runChecksAction, telcoBlindAction, telcoDecideAction, telcoPrecheckAction, telcoSignoffAction } from "@/app/actions";
 
 type Precheck = Awaited<ReturnType<typeof telcoPrecheckAction>>;
 
@@ -33,6 +34,8 @@ export interface AlertDeskProps {
     needs?: string[];
     /** The people named in that list, each opening its row in the trace. */
     needLinks?: { key: string; who: string }[];
+    /** Genuine lines inside a handset the bar would cut off: each opens its record, and the list clears. */
+    genuine?: string[];
     /** Paid links the analyst ruled out: the shift lead gives each his own verdict when he signs. */
     outs?: { explain: boolean; conflict?: boolean; key: string; who: string; paid: string; reason: string; code: string; facts: string[]; refused: string[] }[];
     /** Why the ask came to him, in one line (shown on his panel). */
@@ -51,14 +54,18 @@ export interface AlertDeskProps {
 
 const CUTS: string[] = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"];
 
-/** A checklist line with each named person as a link that opens their row in the trace. */
-function withLinks(text: string, people: { key: string; who: string }[]): React.ReactNode {
+/** A checklist line with each named person as a link that opens their row in the trace, and each genuine line as a
+ *  link that opens its record. */
+function withLinks(text: string, people: { key: string; who: string }[], sims: string[] = [], openSim?: (n: string) => void): React.ReactNode {
   const named = people.filter((x) => x.who && text.includes(x.who)).sort((a, b) => b.who.length - a.who.length);
-  if (!named.length) return text;
-  const re = new RegExp(`(${named.map((x) => x.who.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
+  const lines = sims.filter((n) => text.includes(n));
+  if (!named.length && !lines.length) return text;
+  const re = new RegExp(`(${[...named.map((x) => x.who), ...lines].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
   return text.split(re).map((part, i) => {
     const x = named.find((y) => y.who === part);
-    return x ? <a key={i} href={`#link-${x.key}`} className="link" data-testid="need-link" onClick={(e) => { e.preventDefault(); window.dispatchEvent(new CustomEvent("scalpel-open-link", { detail: x.key })); }}>{part}</a> : part;
+    if (x) return <a key={i} href={`#link-${x.key}`} className="link" data-testid="need-link" onClick={(e) => { e.preventDefault(); window.dispatchEvent(new CustomEvent("scalpel-open-link", { detail: x.key })); }}>{part}</a>;
+    if (lines.includes(part) && openSim) return <a key={i} href="#signoff" className="link mono" data-testid="need-genuine" onClick={(e) => { e.preventDefault(); openSim(part); }}>{part}</a>;
+    return part;
   });
 }
 const LIGHT: string[] = ["KEEP_LIVE", "REVERIFY"];
@@ -81,6 +88,10 @@ export function AlertDesk(p: AlertDeskProps) {
   const [ceir, setCeir] = useState(true);
   // The shift lead's blind call carries the same switch, ticked by default.
   const [blindAct, setBlindAct] = useState<string | null>(null);
+  // Genuine lines he opened: their record line, shown under the checklist.
+  const router = useRouter();
+  const [simRec, setSimRec] = useState<Record<string, string>>({});
+  const openSim = (n: string) => { void openGenuineAction(p.alert, n).then((r) => { if (r) setSimRec((x) => ({ ...x, [n]: r })); router.refresh(); }); };
   const [blindCeir, setBlindCeir] = useState(true);
   const label = (a: TAction, withCeir: boolean) => (a === "BAR_IMEI" && !withCeir && p.barLocal ? p.barLocal : p.labels[a]);
   // The pre-send check is read again whenever something on the page is saved or a piece of evidence is opened.
@@ -210,9 +221,10 @@ export function AlertDesk(p: AlertDeskProps) {
               <ul className="mt-1.5 list-disc pl-5 text-[13px]">{p.pending.why.map((w) => <li key={w}>{w}</li>)}</ul>
               {!p.pending.mine && (p.pending.needs?.length ?? 0) > 0 && (
                 <div className="mt-2 border-l-[3px] border-[var(--warn)] px-3 py-1.5 text-[13px]" data-testid="signoff-needs"><b>Before you sign:</b>
-                  <ul className="list-disc pl-5">{p.pending.needs!.map((n) => <li key={n}>{withLinks(n, p.pending!.needLinks ?? [])}</li>)}</ul>
+                  <ul className="list-disc pl-5">{p.pending.needs!.map((n) => <li key={n}>{withLinks(n, p.pending!.needLinks ?? [], p.pending!.genuine ?? [], openSim)}</li>)}</ul>
                   <p className="text-[12px] muted">What you open counts at once. The server checks this list again when you press Sign.</p></div>
               )}
+              {!p.pending.mine && Object.entries(simRec).map(([n, r]) => <p key={n} className="mt-1.5 border-l-[3px] border-[var(--line-strong)] px-3 py-1 text-[13px]" data-testid="genuine-record">{r}</p>)}
               {!p.pending.mine && (
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "yes" }} label="Sign it off" variant="phone" testid="signoff-sign" className="contents [&>button]:row-start-4 [&>button]:col-start-1 [&>p]:col-span-2"
