@@ -780,7 +780,7 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
   return { message: msg };
 }
 
-export async function decideAccount(u: User, account: string, choice: Choice, reason: string, note: string, amount: number | null = null, first: { choice: Choice; amount: number | null } | null = null, extra: { [k: string]: Json } = {}, quiet = false): Promise<ActionResult> {
+export async function decideAccount(u: User, account: string, choice: Choice, reason: string, note: string, amount: number | null = null, first: { choice: Choice; amount: number | null } | null = null, extra: { [k: string]: Json } = {}, quiet = false, onCase: string | null = null): Promise<ActionResult> {
   must(u.role === "officer", "Only the fraud officer decides on accounts.");
   must(["HOLD", "NO_HOLD", "SEND_BACK"].includes(choice), "Pick what to do.");
   must((REASONS as readonly string[]).includes(reason), "Pick a reason.");
@@ -789,8 +789,10 @@ export async function decideAccount(u: User, account: string, choice: Choice, re
   const s = await store();
   const now = await demoNow(s);
   const d0 = fold(await s.chain(), now);
-  const tr = d0.trailOfAccount.get(account);
+  // A plan names its own case: the account is decided on that case's trail, never on whichever trail reached it first.
+  const tr = onCase ? d0.trails.get(onCase) : d0.trailOfAccount.get(account);
   must(tr, "Follow the money to this account in the trail workbench and save your trail before deciding.");
+  must(!onCase || tr.reached.includes(account), `This account is not on the ${onCase} trail.`);
   const caseId = tr.caseId;
   // The account as her trail sees it: her ruled-out arrows and her holder calls are already in the figures.
   const v = liveAccount(d0.trails, caseId, account);
@@ -1125,7 +1127,7 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
     const note = [c.role === "mule" && r.amount !== r.draft ? `Mule call: own money counted as spent first (fair share ${inr(r.draft)} + top-up ${inr(shownDiff(r.amount, r.draft))})` : "", c.finding, c.reason].filter(Boolean).join(" · ");
     await decideAccount(u, r.account, r.choice, ROLE_REASON[c.role], note, r.choice === "HOLD" ? r.amount : null, topUp || upstream ? { choice: r.choice, amount: r.amount } : draft,
       { draft, topUp: upstream ? "upstream" : topUp ? "own" : null, reviewed: (c.scalpel && c.scalpel !== c.role) || (r.choice === "HOLD" && r.amount !== draft.amount && !topUp && !upstream) ? "change" : "agree", flagged: (r.flag !== null && !(r.model?.disagree && r.flag.startsWith(r.model.disagree))) || c.check?.ok === false, spot: r.spot, draftWrong: false, caught: false,
-        holderCall: c as unknown as Json, method: c.role === "mule" ? "own money first" : "fair share", draftAmount: r.draft }, true);
+        holderCall: c as unknown as Json, method: c.role === "mule" ? "own money first" : "fair share", draftAmount: r.draft }, true, caseId);
     if (r.choice === "HOLD") holds++;
   }
   const text = (extra.handover ?? "").trim().slice(0, 1500);
