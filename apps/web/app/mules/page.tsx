@@ -7,7 +7,7 @@ import { muleClues, clueClashes } from "@/lib/server/judge";
 import { MuleBoard, type MuleRow, type Link as Flow } from "@/components/MuleBoard";
 import { CountUp } from "@/components/CountUp";
 import { How } from "@/components/How";
-import { allHere, fairAccount, holdBasis } from "@/lib/server/money";
+import { allHere, fairAccount, accountHere } from "@/lib/server/money";
 import { ROLE_LABEL } from "@/lib/server/desk";
 import { inr, shownDiff } from "@/lib/format";
 
@@ -21,6 +21,8 @@ export default async function Mules() {
   const m = model();
   const d = await desk();
   const rows: MuleRow[] = [];
+  // A return above an account's fair share (a hold sized with a mule call) leaves the case's "still here" too.
+  const over = new Map<string, number>();
   for (const c of m.cases) {
     const name = (id: string, exit: boolean): { label: string; kind: Flow["kind"] } => {
       if (exit) return { label: exitLabel(id), kind: "exit" };
@@ -38,16 +40,19 @@ export default async function Mules() {
       const v = fairAccount(d, c.id, id);
       if (m.accounts.get(id)!.role !== "mule" || !v.a.score) continue;
       const call = calls[id];
+      // Money returned to victims from this account's hold has left it: never "still here".
+      const net = accountHere(d, c.id, id);
+      if (net.over) over.set(`${c.id}:${id}`, net.over);
       const ins = c.edges.filter((e) => e.to === id).sort((a, b) => b.amount - a.amount).slice(0, 5).map((e) => ({ ...name(e.from, false), amount: e.amount }));
       const outs = c.edges.filter((e) => e.from === id).sort((a, b) => b.amount - a.amount).slice(0, 5).map((e) => ({ ...name(e.to, e.exit), amount: e.amount }));
       rows.push({
         id, name: holderName(v.a), caseId: c.id, scamType: c.scamType, layer: v.hop ?? 1, score: v.a.score.muleScore, reasons: muleClues(v, W.now).slice(0, 3),
-        traced: v.traced, received: v.received, balance: v.balance, type: v.a.type, city: v.a.holder.city,
+        traced: net.traced, received: v.received, balance: v.balance, type: v.a.type, city: v.a.holder.city,
         phone: v.phone?.msisdn ?? null, signs: v.a.signals.map((s) => SIGN[s]).filter(Boolean) as string[], devices,
-        status: d.holdByAccount.has(id) ? "held" : d.pendingByAccount.has(id) ? "pending" : null, ins, outs,
+        status: d.holdByAccount.has(id) ? "held" : d.pendingByAccount.has(id) ? "pending" : net.returned ? "returned" : null, ins, outs,
         call: call ? { label: ROLE_LABEL[call.role], hold: call.amount } : null,
         // Mule calls (hers on this account, or on accounts upstream) move the figure the hold is sized on: shown beside the fair share.
-        ...(() => { const hb = holdBasis(d, c.id, id).traced; return { withCall: hb !== v.traced ? hb : null, upstream: call?.role !== "mule" }; })(),
+        withCall: net.withCall !== net.traced ? net.withCall : null, upstream: call?.role !== "mule",
       });
     }
   }
@@ -57,7 +62,7 @@ export default async function Mules() {
   const unsure = rows.filter((r) => r.score < 0.8 || clueClashes(m.accounts.get(r.id)!).length > 0);
   const sure = rows.filter((r) => !unsure.includes(r));
   rows.length = 0; rows.push(...sure);
-  const still = rows.reduce((s, r) => s + r.traced, 0);
+  const still = Math.max(0, rows.reduce((s, r) => s + r.traced - (over.get(`${r.caseId}:${r.id}`) ?? 0), 0));
   const through = rows.reduce((s, r) => s + r.received, 0);
   const cases = new Set(rows.map((r) => r.caseId)).size;
   const all = allHere(d);
@@ -80,7 +85,7 @@ export default async function Mules() {
           <ul className="mt-2 space-y-1.5 text-[13.5px]">
             {unsure.map((r) => {
               const clash = clueClashes(m.accounts.get(r.id)!)[0];
-              return <li key={r.id} data-testid="mule-unsure"><b>{r.name}</b> <span className="muted">· {r.caseId} · {Math.round(r.score * 100)}/100 · {inr(r.traced)}{r.withCall != null && r.withCall !== r.traced ? <span data-testid="mule-call"> {r.withCall > r.traced ? "+" : "−"} {inr(Math.abs(shownDiff(r.withCall, r.traced)))} {r.upstream ? "from mule calls upstream" : "from the mule call"}</span> : " still here"}</span>{r.status === "held" ? <span className="chip chip-blue ml-1">Held</span> : r.status === "pending" ? <span className="chip chip-warn ml-1">Waiting</span> : null}{clash && <span className="block text-[12.5px]"><s className="muted">Model read: {clash.clue.charAt(0).toLowerCase()}{clash.clue.slice(1)}</s> <span className="text-[var(--warn)]">{clash.fact}</span></span>}</li>;
+              return <li key={r.id} data-testid="mule-unsure"><b>{r.name}</b> <span className="muted">· {r.caseId} · {Math.round(r.score * 100)}/100 · {inr(r.traced)}{r.withCall != null && r.withCall !== r.traced ? <span data-testid="mule-call"> {r.withCall > r.traced ? "+" : "−"} {inr(Math.abs(shownDiff(r.withCall, r.traced)))} {r.upstream ? "from mule calls upstream" : "from the mule call"}</span> : " still here"}</span>{r.status === "held" ? <span className="chip chip-blue ml-1">Held</span> : r.status === "pending" ? <span className="chip chip-warn ml-1">Waiting</span> : r.status === "returned" ? <span className="chip chip-good ml-1">Returned</span> : null}{clash && <span className="block text-[12.5px]"><s className="muted">Model read: {clash.clue.charAt(0).toLowerCase()}{clash.clue.slice(1)}</s> <span className="text-[var(--warn)]">{clash.fact}</span></span>}</li>;
             })}
           </ul>
         </section>

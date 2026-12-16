@@ -1,6 +1,7 @@
 /** Lays out one case as a picture: phones → victims → accounts by layer → where the money left. */
 import { model, exitLabel, holderName, W, GATEWAY, type CaseView, type AccountView } from "./world";
 import type { Desk } from "./desk";
+import { returnedOnAccount } from "./money";
 
 export interface GNode {
   id: string; col: number; kind: "phone" | "victim" | "mule" | "innocent" | "group" | "exit";
@@ -48,10 +49,12 @@ export function caseGraph(c: CaseView, d: Desk, only?: Set<string>, gone?: Set<s
   for (const a of c.accounts) {
     const v = acc(a)!;
     const held = d.holdByAccount.get(a);
+    // Money returned to victims from this account's hold has left it: the node says so, never "victims' money".
+    const ret = held ? 0 : returnedOnAccount(d, c.id, a);
     nodes.set(a, {
       id: a, col: colOfHop(v.hop), kind: v.role === "mule" ? "mule" : "innocent", label: holderName(v.a),
       // A held account shows the amount actually held, so the map and the hold card never differ.
-      sub: held ? `victims' money ${inrShort(held.hold.amount)}` : v.traced > 0 ? `victims' money ${inrShort(Math.floor(v.traced / 100) * 100)}` : "all passed on", amount: v.traced,
+      sub: held ? `victims' money ${inrShort(held.hold.amount)}` : ret ? `returned ${inrShort(ret)}` : v.traced > 0 ? `victims' money ${inrShort(Math.floor(v.traced / 100) * 100)}` : "all passed on", amount: v.traced,
       status: held ? "held" : d.pendingByAccount.has(a) ? "pending" : undefined, href: `#acct-${a}`,
       tip: `${v.a.type === "CURRENT" ? "Current" : v.a.type === "SALARY" ? "Salary" : "Savings"} account ${a}`,
     });

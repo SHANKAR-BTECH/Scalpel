@@ -141,3 +141,23 @@ export function victimOnHoldTrace(d: DeskLike, caseId: string, victim: string): 
   if (!lv) return victimHere(d, caseId, victim);
   return Object.values(lv.tr.accounts).reduce((s, t) => s + (t?.taint?.[victim] ?? 0), 0);
 }
+
+/** Money sent back to victims from this account's holds on this case (it left the account, to them). */
+export function returnedOnAccount(d: Partial<Pick<Desk, "holds">>, caseId: string, account: string): number {
+  return (d.holds ?? []).filter((h) => h.caseId === caseId && h.hold.account === account && h.returned)
+    .reduce((t, h) => t + h.returned!.split.reduce((s, l) => s + l.amount, 0), 0);
+}
+
+/**
+ * An account's victims' money still here on a case, net of what was returned from it: the fair share, and the
+ * figure with her mule calls. `over` is the part of a return above the fair share (a hold sized with a mule call),
+ * which the case's own "still here" also takes off, so per-account figures add up to it.
+ */
+export function accountHere(d: DeskLike, caseId: string, account: string): { traced: number; withCall: number; returned: number; over: number } {
+  const fair = fairAccount(d, caseId, account).traced;
+  const hb = holdBasis(d, caseId, account).traced;
+  const returned = returnedOnAccount(d, caseId, account);
+  // Holds are whole rupees, so paise left under a returned hold are not money still here.
+  const net = (x: number) => (returned && x < 100 ? 0 : Math.max(0, x));
+  return { traced: net(fair - returned), withCall: net(hb - returned), returned, over: Math.max(0, returned - fair) };
+}
