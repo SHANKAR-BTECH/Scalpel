@@ -3,9 +3,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryStore, useStore } from "@/lib/server/store";
 import { desk, sendPlan, callHolder, callBatch, openAccount, cleanGroup } from "@/lib/server/desk";
-import { draftPlan, movedPast, clueAgrees, BATCH_UNDER, topUpOf, learningView } from "@/lib/server/coworker";
+import { draftPlan, movedPast, clueAgrees, BATCH_UNDER, topUpOf, upstreamOf, learningView } from "@/lib/server/coworker";
 import { liveCase, intakeChecks } from "@/lib/server/live";
-import { model, W } from "@/lib/server/world";
+import { model, W, holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 import { traceIt, signAll } from "./intake";
 
@@ -72,6 +72,32 @@ describe("the record tells the truth about a mule call", () => {
     expect(learningView(d).topUps).toBeGreaterThanOrEqual(1);
     const g = cleanGroup(d, "vikram");
     expect(g.pids).not.toContain(sarita.pid);
+    for (const pid of g.pids) { const x = d.decisions.find((y) => y.pid === pid)!; expect(x.amount).toBe(x.draft!.amount); }
+  });
+  it("a top-up from mule calls upstream is recorded as agreement on Scalpel's fair share, shown, and kept out of the clean group", async () => {
+    const id = "CASE-001";
+    await traceIt(priya, id);
+    await sendPlan(priya, id, [], { opened: await signAll(priya, id) });
+    const d = await desk();
+    const nameOf = (a: string) => holderName(model().accounts.get(a)!.a);
+    const dec = (n: string) => d.decisions.find((x) => x.caseId === id && nameOf(x.account) === n)!;
+    const tenzin = dec("Tenzin Pandey");
+    expect(tenzin.draft?.amount).toBe(85314_00);
+    expect(tenzin.topUp).toBe("upstream");
+    expect(tenzin.reviewed).toBe("agree");
+    expect(tenzin.changedAfterAi).toBe(false);
+    expect(upstreamOf(tenzin)).toBe(27108_00);
+    expect(topUpOf(tenzin)).toBeNull();
+    // Vikram's brief names the split the same way.
+    const { briefFor } = await import("@/lib/server/desk");
+    expect(briefFor(d, tenzin.pid!)!.checks.find((c) => c.key === "amount")!.fact).toContain("Scalpel's fair share ₹85,314 + ₹27,108 from mule calls upstream");
+    // People changed 0 of 9 hold drafts; the 3 mule calls stay the only top-ups counted as calls.
+    const hold = learningView(d).kinds.find((k) => k.choice === "HOLD")!;
+    expect([hold.overruled, hold.drafts]).toEqual([0, 9]);
+    expect(learningView(d).topUps).toBe(3);
+    const g = cleanGroup(d, "vikram");
+    expect(g.pids).not.toContain(dec("Harpreet Sharma").pid);
+    expect(g.pids).not.toContain(tenzin.pid);
     for (const pid of g.pids) { const x = d.decisions.find((y) => y.pid === pid)!; expect(x.amount).toBe(x.draft!.amount); }
   });
   it("the random check is proven from the record, not the browser", async () => {

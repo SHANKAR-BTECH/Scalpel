@@ -72,7 +72,9 @@ export interface TelcoAction { kind: "IMEI" | "MSISDN" | "ROUTE"; value: string;
 export interface SimCheck { msisdn: string; swappedHoursAgo: number | null; at: number; by: string }
 
 /** One person-vs-AI decision on an account. Overruling a confident AI needs the supervisor's sign-off. */
-export interface Decision { holderCall: HolderCall | null; changedAfterAi: boolean; draft: { choice: Choice; amount: number | null } | null; reviewed: string | null; draftWrong: boolean; caught: boolean; flagged: boolean;
+export interface Decision { holderCall: HolderCall | null; changedAfterAi: boolean;
+  /** "upstream": the hold is above Scalpel's fair share only because of mule calls on other accounts of the case. */
+  topUp?: "own" | "upstream" | null; draft: { choice: Choice; amount: number | null } | null; reviewed: string | null; draftWrong: boolean; caught: boolean; flagged: boolean;
   did: string; account: string; caseId: string; by: string; at: number;
   ai: { suggest: Choice; confidence: number; clash: string | null };
   choice: Choice; reason: string; note: string; agreed: boolean; needsSignoff: boolean; pid?: string;
@@ -327,7 +329,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         break;
       }
       case "DECISION":
-        decisions.set(p.did, { did: p.did, account: p.account, caseId: e.caseId, by: e.actor, at: e.at, ai: p.ai, choice: p.choice, reason: p.reason, note: p.note ?? "", agreed: p.agreed, needsSignoff: p.needsSignoff, pid: p.pid ?? undefined, open: true, trail: p.trail ?? null, amount: p.amount ?? null, changedAfterAi: Boolean(p.changedAfterAi), draft: p.draft ?? null, reviewed: p.reviewed ?? null, draftWrong: Boolean(p.draftWrong), caught: Boolean(p.caught), flagged: Boolean(p.flagged), holderCall: p.holderCall ?? null });
+        decisions.set(p.did, { did: p.did, account: p.account, caseId: e.caseId, by: e.actor, at: e.at, ai: p.ai, choice: p.choice, reason: p.reason, note: p.note ?? "", agreed: p.agreed, needsSignoff: p.needsSignoff, pid: p.pid ?? undefined, open: true, trail: p.trail ?? null, amount: p.amount ?? null, changedAfterAi: Boolean(p.changedAfterAi), draft: p.draft ?? null, reviewed: p.reviewed ?? null, draftWrong: Boolean(p.draftWrong), caught: Boolean(p.caught), flagged: Boolean(p.flagged), holderCall: p.holderCall ?? null, topUp: p.topUp ?? null });
         break;
       case "SIGNOFF": {
         const dd = decisions.get(p.did);
@@ -1112,13 +1114,15 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
     // Scalpel's draft as the record keeps it is always its fair share. A mule call on Scalpel's own read adds the
     // holder's own money counted as spent first: that top-up is agreement with Scalpel, not a change, but the amount
     // differs from the draft, so the hold never rides in Vikram's group of clean holds and his brief asks for the path
-    // and amount checks. (For any other call the draft is the fair share as the case now stands: a few rupees moved by
-    // her calls on other accounts are not a change she made here.)
-    const draft = { choice: r.choice, amount: r.choice === "HOLD" ? (c.role === "mule" ? r.draft : r.amount) : null };
+    // and amount checks. On any other row, mule calls on accounts upstream can move more victims' money here: that is
+    // recorded as agreement with an "upstream" top-up, shown to Vikram, and never counted as a change she made. (When
+    // they leave less here than the fair share, the row showed that lower figure as Scalpel's draft, and it is kept.)
+    const upstream = c.role !== "mule" && r.choice === "HOLD" && r.amount > r.draft;
+    const draft = { choice: r.choice, amount: r.choice === "HOLD" ? (c.role !== "mule" && r.amount < r.draft ? r.amount : r.draft) : null };
     const topUp = c.role === "mule" && (!c.scalpel || c.scalpel === "mule") && r.choice === "HOLD" && r.amount > r.draft;
     const note = [c.role === "mule" && r.amount !== r.draft ? `Mule call: own money counted as spent first (fair share ${inr(r.draft)} + top-up ${inr(shownDiff(r.amount, r.draft))})` : "", c.finding, c.reason].filter(Boolean).join(" · ");
-    await decideAccount(u, r.account, r.choice, ROLE_REASON[c.role], note, r.choice === "HOLD" ? r.amount : null, topUp ? { choice: r.choice, amount: r.amount } : draft,
-      { draft, reviewed: (c.scalpel && c.scalpel !== c.role) || (r.choice === "HOLD" && r.amount !== draft.amount && !topUp) ? "change" : "agree", flagged: (r.flag !== null && !(r.model?.disagree && r.flag.startsWith(r.model.disagree))) || c.check?.ok === false, spot: r.spot, draftWrong: false, caught: false,
+    await decideAccount(u, r.account, r.choice, ROLE_REASON[c.role], note, r.choice === "HOLD" ? r.amount : null, topUp || upstream ? { choice: r.choice, amount: r.amount } : draft,
+      { draft, topUp: upstream ? "upstream" : topUp ? "own" : null, reviewed: (c.scalpel && c.scalpel !== c.role) || (r.choice === "HOLD" && r.amount !== draft.amount && !topUp && !upstream) ? "change" : "agree", flagged: (r.flag !== null && !(r.model?.disagree && r.flag.startsWith(r.model.disagree))) || c.check?.ok === false, spot: r.spot, draftWrong: false, caught: false,
         holderCall: c as unknown as Json, method: c.role === "mule" ? "own money first" : "fair share", draftAmount: r.draft }, true);
     if (r.choice === "HOLD") holds++;
   }

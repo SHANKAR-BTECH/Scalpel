@@ -1150,8 +1150,9 @@ describe("Vikram approves clean holds together", () => {
     await traceIt(priya, c.id);
     const rows = draftPlan(await desk(), c.id, (x) => x);
     // She signs every account with Scalpel's read; only calls that agree with Scalpel, on unflagged rows, can be clean.
+    // She makes no mule call here: a mule call tops up the rows downstream, and a top-up is never clean.
     void rows;
-    await sendPlan(priya, c.id, [], { opened: await signAll(priya, c.id) });
+    await sendPlan(priya, c.id, [], { opened: await signAll(priya, c.id, (r) => r.read === "mule" ? "innocent" : r.read ?? "innocent") });
     let d = await desk();
     const g = cleanGroup(d, vik.id);
     for (const pid of g.pids) {

@@ -11,8 +11,10 @@ export interface MuleRow {
   status: "held" | "pending" | null; ins: Link[]; outs: Link[];
   /** The officer's signed call on this account, if any, and the hold it puts on the case page. */
   call?: { label: string; hold: number } | null;
-  /** Victims' money here on her mule call (own money counted as spent first), when she made one. */
+  /** Victims' money here on the trace the hold uses, when mule calls moved it off the fair share. */
   withCall?: number | null;
+  /** The move came from mule calls upstream, not one on this account. */
+  upstream?: boolean;
 }
 
 const SORTS = { money: "Most victims' money here", score: "Highest score", passed: "Most money passed through", layer: "Closest to the victims" } as const;
@@ -56,7 +58,7 @@ export function MuleBoard({ rows, auditor = false }: { rows: MuleRow[]; auditor?
                     <div className="text-right">
                       <p className="money text-[16px] text-[var(--accent)]">{inr(r.traced)}</p>
                       <p className="text-[11.5px] muted">victims&apos; money here</p>
-                      {r.withCall != null && r.withCall !== r.traced ? <p className="text-[11.5px]" data-testid="mule-call">{inr(r.withCall)} with the mule call</p>
+                      {r.withCall != null && r.withCall !== r.traced ? <p className="text-[11.5px]" data-testid="mule-call">{r.withCall > r.traced ? "+" : "−"} {inr(Math.abs(shownDiff(r.withCall, r.traced)))} {r.upstream ? "from mule calls upstream" : "from the mule call"}</p>
                         : r.call && <p className="text-[11.5px]" data-testid="mule-call">Priya&apos;s call: hold {inr(r.call.hold)}</p>}
                     </div>
                   </div>

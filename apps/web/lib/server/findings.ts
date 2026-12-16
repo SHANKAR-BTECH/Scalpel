@@ -54,8 +54,10 @@ export interface RecordView { pathOk: boolean; firstFrom: string; within: boolea
   defect?: string | null;
   /** When the police had to tell the magistrate by (24 hours after signing), and whether that has passed with no proof. */
   magistrateDue: number; magistrateLate: boolean;
-  /** The fair-share figure, when the officer's mule call counts the holder's own money as spent first (null otherwise). */
-  fair?: number | null }
+  /** Scalpel's fair-share figure, when a mule call (on this account or upstream) moved the hold's trace (null otherwise). */
+  fair?: number | null;
+  /** The move came from mule calls on other accounts upstream, not one on this account. */
+  upstream?: boolean }
 
 /** What the record holds for this proposal, worked out on the server. */
 export function recordView(d: Desk, pid: string, path: { from: string; kind: string }[]): RecordView | null {
@@ -80,7 +82,8 @@ export function recordView(d: Desk, pid: string, path: { from: string; kind: str
     usable: v.gate.decision !== "ROUTE" && v.gate.decision !== "DENY" && !magistrateLate, failed,
     signed: v.request.signed, magistrate: Boolean(v.request.magistrateIntimatedAt), magistrateDue, magistrateLate,
     defect: v.req.status === "VALID" ? null : v.req.findings.find((f) => !f.ok)?.message ?? "a defect",
-    fair: d.trails.get(p.caseId)?.calls?.[p.account]?.role === "mule" ? fairAccount(d, p.caseId, p.account).traced : null,
+    // The hold's trace differs from Scalpel's fair share whenever a mule call moved it: on this account, or upstream.
+    ...(() => { const f = fairAccount(d, p.caseId, p.account).traced; return { fair: f !== v.traced ? f : null, upstream: d.trails.get(p.caseId)?.calls?.[p.account]?.role !== "mule" }; })(),
   };
 }
 

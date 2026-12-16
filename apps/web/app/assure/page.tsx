@@ -11,7 +11,7 @@ import { CHOICE_LABEL, REASONS, clueClashes } from "@/lib/server/judge";
 import { holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 import { LearningPanel } from "@/components/LearningPanel";
-import { learningView, catchesOf, topUpOf } from "@/lib/server/coworker";
+import { learningView, catchesOf, topUpOf, upstreamOf } from "@/lib/server/coworker";
 import { alertById, ACTION_LABEL } from "@/lib/server/telco";
 import { GROUP_LABEL, ROLE_LABEL, type Decision } from "@/lib/server/desk";
 import { returnById, outcomeLabel, returnRecordOutcome } from "@/lib/server/returns";
@@ -19,7 +19,7 @@ import { returnById, outcomeLabel, returnRecordOutcome } from "@/lib/server/retu
 const GROUP: Record<string, string> = { small_shop: "Small shops", salaried: "Salaried", gig_worker: "Gig workers", student: "Students", pensioner: "Pensioners", homemaker: "Homemakers", other: "Others" };
 
 /** Did the person go with the AI? Against Scalpel's draft when there was one (choice and amount), else its suggestion. */
-const withAi = (x: Decision) => x.draft ? x.draft.choice === x.choice && (x.choice !== "HOLD" || x.draft.amount === x.amount || topUpOf(x) !== null) : x.agreed;
+const withAi = (x: Decision) => x.draft ? x.draft.choice === x.choice && (x.choice !== "HOLD" || x.draft.amount === x.amount || topUpOf(x) !== null || upstreamOf(x) !== null) : x.agreed;
 
 export default async function Assure() {
   await requireUser("auditor");
