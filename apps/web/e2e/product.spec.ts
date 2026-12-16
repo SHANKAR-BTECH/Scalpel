@@ -1270,9 +1270,9 @@ test("hold look-up locks after 5 wrong tries", async ({ browser }) => {
   await holder.locator("#ref").fill("H-99999");
   for (let i = 0; i < 5; i++) {
     await holder.locator("#last4").fill(String(1000 + i));
-    await holder.getByTestId("lookup").click();
+    // Wait for each try's own answer: the text is the same every time, so it can't show that this try landed.
+    await Promise.all([holder.waitForResponse((r) => r.request().method() === "POST"), holder.getByTestId("lookup").click()]);
     await expect(holder.getByTestId("lookup-result")).toHaveText("We couldn't find a hold with those details.");
-    await holder.waitForTimeout(150);
   }
   await holder.getByTestId("lookup").click();
   await expect(holder.getByTestId("lookup-result")).toContainText("Too many wrong tries");
