@@ -4,7 +4,7 @@ import { ChevronRight, Smartphone, Phone } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk, phoneTarget } from "@/lib/server/desk";
 import { model, W, presentedOwner } from "@/lib/server/world";
-import { alerts, alertById, alertShown, ACTION_LABEL } from "@/lib/server/telco";
+import { alerts, alertById, alertShown, ACTION_LABEL, actLabel } from "@/lib/server/telco";
 import { returnItems, returnShown, outcomeLabel } from "@/lib/server/returns";
 import { checkTrace } from "@/lib/server/tracecheck";
 import { alertForTarget, traceLinks } from "@/lib/server/telco";
@@ -56,7 +56,7 @@ export default async function Telco() {
           <h2>Waiting for your sign-off ({toSign.length})</h2>
           {toSign.length === 0 ? <p className="mt-2 text-[14px] muted empty">Nothing waiting. When Imran asks for your signature, it shows here.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
-              {[...toSign].sort((x, y) => x.at - y.at).map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{x.blind ? ACTION_LABEL[x.action] : `A call on ${alertById(x.alert)?.title ?? x.alert}: make your own call first`} ({x.alert})</Link> <span className="muted">· asked by {who(x.by)}</span> <span className={`chip ml-1 ${d.now - x.at > 30 * 60_000 ? "chip-bad" : "chip-grey"}`} data-testid="ask-age">waiting {ago(x.at, d.now).replace(/ ago$/, "")}</span></li>)}
+              {[...toSign].sort((x, y) => x.at - y.at).map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{x.blind ? actLabel(x.action, x.ceir) : `A call on ${alertById(x.alert)?.title ?? x.alert}: make your own call first`} ({x.alert})</Link> <span className="muted">· asked by {who(x.by)}</span> <span className={`chip ml-1 ${d.now - x.at > 30 * 60_000 ? "chip-bad" : "chip-grey"}`} data-testid="ask-age">waiting {ago(x.at, d.now).replace(/ ago$/, "")}</span></li>)}
             </ul>
           )}
         </section>
@@ -107,7 +107,7 @@ export default async function Telco() {
                 <ul className="mt-2 space-y-2 text-[13.5px]">
                   {spots.map(({ t, why, done }) => (
                     <li key={t.tid} className="border-b border-[var(--line)] pb-2" data-testid="spot-row">
-                      <Link className="link" href={`/telco/${t.alert}`}>{alertById(t.alert)?.title ?? t.alert}</Link>: {ACTION_LABEL[t.action]} by {who(t.by)} {ago(t.at, d.now)} <span className="chip chip-grey ml-1">{why}</span>
+                      <Link className="link" href={`/telco/${t.alert}`}>{alertById(t.alert)?.title ?? t.alert}</Link>: {actLabel(t.action, t.ceir)} by {who(t.by)} {ago(t.at, d.now)} <span className="chip chip-grey ml-1">{why}</span>
                       {done ? <span className={`chip ml-1 ${done.verdict === "agree" ? "chip-good" : "chip-bad"}`}>{done.verdict === "agree" ? "You agreed" : `You flagged it: "${done.note}"`}</span> : (
                         <div className="mt-1.5 flex flex-wrap items-start gap-2">
                           <ActForm action={telcoSpotAction} hidden={{ tid: t.tid, verdict: "agree" }} label="Agree" variant="phone" size="sm" testid="spot-agree" className="flex min-w-[260px] flex-1 items-center gap-2"
@@ -131,18 +131,18 @@ export default async function Telco() {
           <h2>Your sign-offs ({mine.length})</h2>
           {mine.length === 0 ? <p className="mt-2 text-[14px] muted">You haven&apos;t signed or sent back anything yet.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
-              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}`}>{ACTION_LABEL[x.action]} ({x.alert})</Link> <span className={`chip ml-1 ${x.status === "signed" ? "chip-good" : "chip-warn"}`}>{x.status === "signed" ? "Signed" : "Sent back"}</span>{x.signedAt && ` · ${when(x.signedAt)}`}{x.signNote ? <span className="muted"> · &ldquo;{x.signNote}&rdquo;</span> : null}</li>)}
+              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}`}>{actLabel(x.action, x.ceir)} ({x.alert})</Link> <span className={`chip ml-1 ${x.status === "signed" ? "chip-good" : "chip-warn"}`}>{x.status === "signed" ? "Signed" : "Sent back"}</span>{x.signedAt && ` · ${when(x.signedAt)}`}{x.signNote ? <span className="muted"> · &ldquo;{x.signNote}&rdquo;</span> : null}</li>)}
             </ul>
           )}
         </section>
         <section className="card mt-5 p-4" data-testid="lead-desk">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2>The desk</h2>
-            <p className="text-[13px] muted">{count(open.length, "alerts")} open · {list.filter((a) => d.telcoByAlert.has(a.id)).length} decided · {toSign.length} waiting for you · {d.telco.filter((t) => !t.agreed).length} overruled the AI</p>
+            <p className="text-[13px] muted">{count(open.length, "alerts")} open · {list.filter((a) => d.telcoByAlert.has(a.id)).length} decided · {toSign.length} waiting for you · {d.telco.filter((t) => !t.agreed && !t.lighter).length} overruled the AI{d.telco.some((t) => t.lighter) ? ` · ${d.telco.filter((t) => t.lighter).length} lighter than the AI` : ""}</p>
           </div>
           {recent.length === 0 ? <p className="mt-2 text-[14px] muted empty">No alert decided yet.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
-              {recent.map((t) => <li key={t.tid}><Link className="link" href={`/telco/${t.alert}`}>{alertById(t.alert)?.title ?? t.alert}</Link>: {ACTION_LABEL[t.action]} by {who(t.by)} {when(t.at)}{t.second ? <span className="muted"> · signed by {t.second === me.name ? "you" : t.second}</span> : null} <span className={`chip ml-1 ${t.agreed ? "chip-good" : "chip-warn"}`}>{t.agreed ? "With the AI" : "AI overruled"}</span></li>)}
+              {recent.map((t) => <li key={t.tid}><Link className="link" href={`/telco/${t.alert}`}>{alertById(t.alert)?.title ?? t.alert}</Link>: {actLabel(t.action, t.ceir)} by {who(t.by)} {when(t.at)}{t.second ? <span className="muted"> · signed by {t.second === me.name ? "you" : t.second}</span> : null} <span className={`chip ml-1 ${t.agreed || t.lighter ? "chip-good" : "chip-warn"}`}>{t.agreed ? "With the AI" : t.lighter ? "Lighter step than the AI" : "AI overruled"}</span></li>)}
             </ul>
           )}
         </section>
@@ -162,7 +162,7 @@ export default async function Telco() {
           <section className="card mt-4 border-[var(--phone)] p-4" data-testid="to-sign">
             <h2>Waiting for your sign-off ({mine.length})</h2>
             <ul className="mt-2 space-y-1.5 text-[14px]">
-              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{x.blind ? ACTION_LABEL[x.action] : `A call on ${alertById(x.alert)?.title ?? x.alert}: make your own call first`} ({x.alert})</Link> <span className="muted">· asked by {userById(x.by)?.name ?? x.by}</span></li>)}
+              {mine.map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{x.blind ? actLabel(x.action, x.ceir) : `A call on ${alertById(x.alert)?.title ?? x.alert}: make your own call first`} ({x.alert})</Link> <span className="muted">· asked by {userById(x.by)?.name ?? x.by}</span></li>)}
             </ul>
           </section>
         );
@@ -201,7 +201,7 @@ export default async function Telco() {
       <section className="card board mt-5" data-testid="alerts">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line-strong)] px-4 py-3">
           <h2>{count(open.length, "alerts")} to decide</h2>
-          <p className="text-[13px] muted">{list.filter((a) => d.telcoByAlert.has(a.id)).length} decided{waitingIds.size ? ` · ${waitingIds.size} waiting for Ravi` : ""} · {d.telco.filter((t) => !t.agreed).length} overruled the AI</p>
+          <p className="text-[13px] muted">{list.filter((a) => d.telcoByAlert.has(a.id)).length} decided{waitingIds.size ? ` · ${waitingIds.size} waiting for Ravi` : ""} · {d.telco.filter((t) => !t.agreed && !t.lighter).length} overruled the AI{d.telco.some((t) => t.lighter) ? ` · ${d.telco.filter((t) => t.lighter).length} lighter than the AI` : ""}</p>
         </div>
         <Stagger as="ul">
           {list.map((a) => {
@@ -221,13 +221,13 @@ export default async function Telco() {
                     </span>
                   </span>
                   <span className="text-[13px]" data-testid="trace-state">
-                    {t ? <><span className="label block">Decided</span><span className="block">{ACTION_LABEL[t.action]}</span></>
-                      : waitingIds.has(a.id) ? (() => { const w = waiting.find((x) => x.alert === a.id)!; return <><span className="label block">Waiting for Ravi</span><span className="block">{w.by === me.id || w.blind ? ACTION_LABEL[w.action] : "Make your own call first"}</span></>; })()
+                    {t ? <><span className="label block">Decided</span><span className="block">{actLabel(t.action, t.ceir)}</span></>
+                      : waitingIds.has(a.id) ? (() => { const w = waiting.find((x) => x.alert === a.id)!; return <><span className="label block">Waiting for Ravi</span><span className="block">{w.by === me.id || w.blind ? actLabel(w.action, w.ceir) : "Make your own call first"}</span></>; })()
                       : tr ? <><span className="label block">{tr.by && tr.by !== me.id ? `${userById(tr.by)?.name.split(" ")[0] ?? "Telco-A"}'s trace` : "Your trace"} · version {tr.version}</span><span className="block">{tr.pins.length} clue{tr.pins.length === 1 ? "" : "s"} pinned · {ready} action{ready === 1 ? "" : "s"} with evidence</span></>
                       : <><span className="label block">What the AI saw</span><span className="block line-clamp-2 muted">{a.facts[0] ?? a.rule}</span></>}
                   </span>
                   <span>
-                    {t ? <span className={`chip ${t.agreed ? "chip-good" : "chip-warn"}`}>{t.agreed ? "Decided with AI" : "AI overruled"}</span>
+                    {t ? <span className={`chip ${t.agreed || t.lighter ? "chip-good" : "chip-warn"}`}>{t.agreed ? "Decided with AI" : t.lighter ? "Lighter step than the AI" : "AI overruled"}</span>
                       : waitingIds.has(a.id) ? <span className="chip chip-warn">Waiting for sign-off</span>
                       : a.after ? <span className="chip chip-warn" data-testid="watch-chip">From the watch on {a.after.alert}</span>
                       : tr ? <span className="chip chip-grey">In progress</span>

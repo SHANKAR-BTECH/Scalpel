@@ -24,7 +24,9 @@ interface TraceInfo { ms: number; txnsRead: number; flows: number; hops: { hop: 
 
 const PACE = 1100;
 const CHOICE: Record<Choice, string> = { HOLD: "Hold", NO_HOLD: "Don't hold, watch", SEND_BACK: "Send back to police" };
-export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, stats, cuts, names, now }: {
+export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, stats, cuts, names, now, whose }: {
+  /** The officer's name when someone else is looking (two-person screens say who did what). */
+  whose?: string;
   now: number; caseId: string; graph: Graph; trail: { version: number; source: string; by: string } | null; rows: DraftRow[]; done: DoneItem[]; canDecide: boolean;
   phone: PhoneHelp | null; stats: LiveStats | null; cuts: CutView[]; names: Record<string, string>;
 }) {
@@ -73,7 +75,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
             <p className="label">Where the money went</p>
-            <h2 className="mt-1 flex items-center gap-2">{playing && (info ? <span className="live-dot" /> : <span className="spinner" />)} The trace from the payments you confirmed</h2>
+            <h2 className="mt-1 flex items-center gap-2">{playing && (info ? <span className="live-dot" /> : <span className="spinner" />)} The trace from the payments {whose ?? "you"} confirmed</h2>
           </div>
           <div className="flex items-center gap-3">
             <p className="text-[13px] muted">{scalpel ? "Scalpel's trace" : "Your hand-built trail"} · version {trail.version}</p>
@@ -107,7 +109,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
                 <li>Read {stats.txnsRead.toLocaleString("en-IN")} bank payments in <b>{stats.ms} ms</b> and followed the money across {count(stats.hops, "layers")}.</li>
                 <li>{count(stats.exits, "times")} money left the bank: <b className="money" data-testid="trace-gone">{inr(stats.movedOut)}</b> gone.</li>
                 <li><b className="money" data-testid="trace-here">{inr(stats.catchable)}</b> still here: <b data-testid="trace-accounts">{count(stats.reached, "accounts")}</b> hold {inr(1000_00)} or more{stats.small ? `, ${count(stats.small, "more")} hold less` : ""}.</li>
-                {stats.withCalls && <li data-testid="trace-with-calls">With your mule calls: <b className="money">{inr(stats.withCalls.here)}</b> still here, <b className="money">{inr(stats.withCalls.gone)}</b> gone.</li>}
+                {stats.withCalls && <li data-testid="trace-with-calls">With {whose ? `${whose}'s` : "your"} mule calls: <b className="money">{inr(stats.withCalls.here)}</b> still here, <b className="money">{inr(stats.withCalls.gone)}</b> gone.</li>}
                 {stats.cleared > 0 && <li>{count(cuts.length, "arrows")} ruled out by you ({count(stats.cleared, "payments")}).</li>}
               </>}
               {playing && !info && <li className="muted">Running the engine…</li>}

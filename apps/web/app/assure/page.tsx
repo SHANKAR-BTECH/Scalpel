@@ -11,7 +11,7 @@ import { CHOICE_LABEL, REASONS, clueClashes } from "@/lib/server/judge";
 import { holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 import { LearningPanel } from "@/components/LearningPanel";
-import { learningView, catchesOf, topUpOf } from "@/lib/server/coworker";
+import { learningView, catchesOf, topUpOf, upstreamOf } from "@/lib/server/coworker";
 import { alertById, ACTION_LABEL } from "@/lib/server/telco";
 import { GROUP_LABEL, ROLE_LABEL, type Decision } from "@/lib/server/desk";
 import { returnById, outcomeLabel, returnRecordOutcome } from "@/lib/server/returns";
@@ -19,7 +19,7 @@ import { returnById, outcomeLabel, returnRecordOutcome } from "@/lib/server/retu
 const GROUP: Record<string, string> = { small_shop: "Small shops", salaried: "Salaried", gig_worker: "Gig workers", student: "Students", pensioner: "Pensioners", homemaker: "Homemakers", other: "Others" };
 
 /** Did the person go with the AI? Against Scalpel's draft when there was one (choice and amount), else its suggestion. */
-const withAi = (x: Decision) => x.draft ? x.draft.choice === x.choice && (x.choice !== "HOLD" || x.draft.amount === x.amount || topUpOf(x) !== null) : x.agreed;
+const withAi = (x: Decision) => x.draft ? x.draft.choice === x.choice && (x.choice !== "HOLD" || x.draft.amount === x.amount || topUpOf(x) !== null || upstreamOf(x) !== null) : x.agreed;
 
 export default async function Assure() {
   await requireUser("auditor");
@@ -31,7 +31,7 @@ export default async function Assure() {
   // Every held account: the amount held against the victims' money the hold was sized on (the officer's live trace,
   // with her holder calls), the same figure as the hold check, Vikram's brief and the proof page.
   const heldRows = active.map((h) => ({ account: h.hold.account, held: h.hold.amount, traced: holdBasis(d, h.caseId, h.hold.account).traced, group: m.accounts.get(h.hold.account)!.a.holder.group }));
-  const hl = headline(new Map(heldRows.map((r) => [r.account, r.held])), allHere(d));
+  const hl = headline(new Map(heldRows.map((r) => [r.account, r.held])), allHere(d), new Map(heldRows.map((r) => [r.account, r.traced])));
   const f = fairnessReport(heldRows);
   const overdue = active.filter((r) => r.clocks.some((c) => c.state === "EXPIRED")).length;
   const verified = policy.sources.filter((s) => s.verified).length;
@@ -58,7 +58,9 @@ export default async function Assure() {
             // her signed calls not yet sent to Vikram are "signed".
             const mine = caseMoney(d, c.id)?.holding ?? [];
             const calls = d.trails.get(c.id)?.calls ?? {};
-            const signedN = mine.filter((x) => calls[x] && on(x) !== c.id).length;
+            // After the plan is sent, a signed call with no decision is a row the plan skipped as emptied: nothing left to decide.
+            const sent = d.decisions.some((x) => x.caseId === c.id);
+            const signedN = sent ? 0 : mine.filter((x) => calls[x] && on(x) !== c.id).length;
             const n = mine.filter((x) => on(x) === c.id).length + signedN;
             const heldN = mine.filter((x) => d.holdByAccount.get(x)?.caseId === c.id).length;
             const waitN = mine.filter((x) => !d.holdByAccount.has(x) && d.pendingByAccount.get(x)?.caseId === c.id).length;
@@ -66,7 +68,7 @@ export default async function Assure() {
             return (
               <li key={c.id}><Link href={`/assure/proof/${c.id}`} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] px-3 py-2 text-[13.5px] hover:bg-white/70" data-testid="proof-link">
                 <span><span className="mono">{c.id}</span> <span className="muted">· {c.title}</span></span>
-                <span className={`chip shrink-0 ${sg ? "chip-good" : n ? "chip-warn" : "chip-grey"}`}>{sg ? "Signed" : n ? [heldN ? `${heldN} held` : "", waitN ? `${waitN} waiting` : "", n - heldN - waitN - signedN ? `${n - heldN - waitN - signedN} decided` : "", signedN ? `${signedN} signed by the officer` : ""].filter(Boolean).join(" · ") + ` of ${mine.length}` : "Not started"}</span>
+                <span className={`chip whitespace-normal text-right ${sg ? "chip-good" : n ? "chip-warn" : "chip-grey"}`} style={{ whiteSpace: "normal" }}>{sg ? "Signed" : n ? [heldN ? `${heldN} held` : "", waitN ? `${waitN} waiting` : "", n - heldN - waitN - signedN ? `${n - heldN - waitN - signedN} decided` : "", signedN ? `${signedN} signed by the officer` : ""].filter(Boolean).join(" · ") + ` of ${mine.length}` : "Not started"}</span>
               </Link></li>
             );
           })}
@@ -136,22 +138,23 @@ export default async function Assure() {
         {setup > 0 && <p className="mt-1 text-[12.5px] muted" data-testid="setup-note">{count(setup, "decisions")} made by the system, not a person, {setup === 1 ? "is" : "are"} left out.</p>}
         {(() => {
           // Her signed calls on who holds the money, written to the record as she signs, before anything goes to Vikram.
-          const signed = m.cases.flatMap((c) => Object.entries(d.trails.get(c.id)?.calls ?? {}).filter(([a]) => !d.decisionByAccount.has(a)).map(([a, k]) => ({ a, k, caseId: c.id })))
+          const signed = m.cases.flatMap((c) => { const sent = d.decisions.some((x) => x.caseId === c.id); return Object.entries(d.trails.get(c.id)?.calls ?? {}).filter(([a]) => !d.decisionByAccount.has(a)).map(([a, k]) => ({ a, k, caseId: c.id, emptied: sent })); })
             .sort((x, y) => y.k.at - x.k.at);
           if (!signed.length) return null;
+          const waiting = signed.filter((x) => !x.emptied).length;
           return (
             <div className="mt-3" data-testid="signed-calls">
-              <p className="text-[13.5px] font-semibold">Signed by the officer, not sent to the supervisor yet ({signed.length})</p>
+              <p className="text-[13.5px] font-semibold">Signed by the officer, not sent to the supervisor yet ({waiting})</p>
               <div className="mt-2 overflow-x-auto">
                 <table className="table">
                   <thead><tr><th>When</th><th>Account</th><th>Scalpel drafted</th><th>Officer&apos;s call</th><th>Reason</th></tr></thead>
-                  <tbody>{signed.slice(0, 30).map(({ a, k, caseId }) => (
+                  <tbody>{signed.slice(0, 30).map(({ a, k, caseId, emptied }) => (
                     <tr key={`${caseId}|${a}`} data-testid="signed-call-row">
                       <td className="whitespace-nowrap muted">{ago(k.at, d.now)}</td>
                       <td>{holderName(m.accounts.get(a)!.a)} <span className="mono muted">{caseId}</span></td>
                       <td>{inr(k.draft)}{k.scalpel ? <span className="muted"> ({ROLE_LABEL[k.scalpel]})</span> : null}</td>
                       <td><span className={`chip ${k.amount === k.draft ? "chip-good" : "chip-warn"}`}>{ROLE_LABEL[k.role]}</span> <span className="money">{inr(k.amount)}</span>{k.amount !== k.draft ? <span className="muted"> ({k.amount > k.draft ? "+" : "−"}{inr(Math.abs(k.amount - k.draft))} on the draft)</span> : null} <span className="muted">by {userById(k.by)?.name ?? k.by}</span></td>
-                      <td>{k.check ? <span className={k.check.ok === false ? "text-[var(--bad)]" : ""}>{k.check.label}{k.check.ok === false ? " (doesn't match the data)" : ""}</span> : null}{k.reason ? <span className="muted">{k.check ? ": " : ""}{k.reason}</span> : null}</td>
+                      <td>{emptied ? <span className="muted" data-testid="signed-call-empty">Nothing left to decide</span> : null}{emptied ? null : k.check ? <span className={k.check.ok === false ? "text-[var(--bad)]" : ""}>{k.check.label}{k.check.ok === false ? " (doesn't match the data)" : ""}</span> : null}{k.reason ? <span className="muted">{k.check ? ": " : ""}{k.reason}</span> : null}</td>
                     </tr>
                   ))}</tbody>
                 </table>
@@ -242,7 +245,7 @@ export default async function Assure() {
           <section className="mt-6 card p-4" data-testid="scorecard">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2>Supervisor as reviewer</h2>
-              <p className="text-[13px] muted">{count(rv.length, "holds")} decided on his review{seeds.length ? ` · ${seeds.filter((p) => p.status !== "pending").length} of ${seeds.length} holds waiting at reset done` : ""}</p>
+              <p className="text-[13px] muted">{count(rv.length, "holds")} decided on his review</p>
             </div>
             <dl className="mt-3 grid gap-3 text-[14px] sm:grid-cols-4">
               <div><dt className="label">Holds with a problem, approved</dt><dd className={`money text-[20px] ${flawedApproved ? "text-[var(--bad)]" : ""}`} data-testid="sc-flawed">{flawedApproved}</dd></div>

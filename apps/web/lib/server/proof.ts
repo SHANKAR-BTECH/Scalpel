@@ -21,7 +21,7 @@ import { norm } from "./telcodata";
 export const PICKS = 3;
 const MATCH = 100_00; // Rs 100
 
-export type RowStatus = "held" | "waiting" | "no-hold" | "sent-back" | "released" | "undecided";
+export type RowStatus = "held" | "waiting" | "no-hold" | "sent-back" | "released" | "returned" | "undecided";
 export interface ProofRow {
   account: string; holder: string; band: string; askedWhole: boolean; asked: number; fast: number; team: number; traced: number;
   status: RowStatus; decided: boolean; overFast: number; overTeam: number; accepted: number; issues: string[]; pid: string | null; owner: string | null;
@@ -82,8 +82,10 @@ export function caseProof(d: Desk, caseId: string): Proof | null {
     const hold = d.holdByAccount.get(acct);
     const pend = d.pendingByAccount.get(acct);
     const released = d.holds.find((h) => h.hold.account === acct && h.hold.state === "RELEASED");
-    const status: RowStatus = hold ? "held" : pend?.kind === "HOLD" ? "waiting" : released ? "released" : dec ? (dec.choice === "SEND_BACK" ? "sent-back" : dec.choice === "HOLD" ? "waiting" : "no-hold") : "undecided";
-    const team = hold?.hold.amount ?? (pend?.kind === "HOLD" ? pend.amount : 0);
+    // A hold sent back to the victims on an order is the team's money secured, not money "left free".
+    const back = d.holds.filter((h) => h.hold.account === acct && h.caseId === caseId && h.returned).reduce((t, h) => t + h.returned!.split.reduce((s, l) => s + l.amount, 0), 0);
+    const status: RowStatus = hold ? "held" : pend?.kind === "HOLD" ? "waiting" : back > 0 ? "returned" : released ? "released" : dec ? (dec.choice === "SEND_BACK" ? "sent-back" : dec.choice === "HOLD" ? "waiting" : "no-hold") : "undecided";
+    const team = hold?.hold.amount ?? (pend?.kind === "HOLD" ? pend.amount : back);
     const decided = status !== "undecided";
     const s = v.a.score?.muleScore ?? null;
     const band = s === null ? "No score" : s >= 0.5 ? "Likely mule (model)" : s < 0.2 ? "Ordinary customer (model)" : "Unclear (model)";

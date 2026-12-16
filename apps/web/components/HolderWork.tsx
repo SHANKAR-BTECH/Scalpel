@@ -45,7 +45,8 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen, last }: { c
   const calls = rows.filter((r) => r.group === "call");
   const batch = rows.filter((r) => r.group === "batch");
   const police = rows.filter((r) => r.police && !r.emptied);
-  const fair = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.draft : 0), 0);
+  // A row left under its fair share by calls elsewhere shows (and records) that lower figure, so it adds no "+".
+  const fair = rows.reduce((t, r) => t + (r.choice === "HOLD" ? Math.min(r.draft, r.amount) : 0), 0);
   const signed = rows.filter((r) => r.call && !r.stale);
   const holds = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.amount : 0), 0);
   const unsigned = rows.filter((r) => !r.call && !r.emptied);
@@ -169,8 +170,9 @@ function Group({ title, rows, kind, open, setOpen, caseId, opened }: { title: st
           const down = r.facts.find((f) => f.dir === "down" && f.id.startsWith("fact:clue"))?.label ?? r.facts.find((f) => f.dir === "down")?.label;
           const up = r.facts.find((f) => f.dir === "up" && f.id.startsWith("fact:clue"))?.label;
           const signedNow = r.call && !r.stale;
-          // An unsigned mule row shows what a Sign records: the fair share and the top-up her mule call adds.
-          const topUp = kind === "mule" && !signedNow && r.choice === "HOLD" ? shownDiff(r.ifMule, r.amount) : 0;
+          // A hold row shows Scalpel's fair share and any top-up from mule calls (on an unsigned mule row, what a Sign
+          // would record), so the per-row "+" figures add up to the plan's "+ from mule calls".
+          const topUp = r.choice === "HOLD" ? shownDiff(kind === "mule" && !signedNow ? r.ifMule : r.amount, r.draft) : 0;
           return (
             <li key={r.account} className={`flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[13.5px] ${open === r.account ? "bg-[var(--surface-2,#f7f8fa)]" : ""}`} data-testid="plan-row" data-account={r.account} data-group={kind} data-spot={r.spot ? "yes" : "no"} data-signed={signedNow ? "yes" : "no"} data-draft={r.choice}>
               <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen(r.account)} data-testid="open-row">
@@ -178,7 +180,7 @@ function Group({ title, rows, kind, open, setOpen, caseId, opened }: { title: st
                 <span className="ml-2 mono text-[12px] muted">{score(r)}</span>
                 <span className="block truncate text-[12.5px] muted">{kind === "call" && clash ? `A model clue doesn't match the statement: ${clash.disproved}` : kind === "call" && r.read === "takeover" ? "SIM swapped just before the money came: account may be taken over" : kind === "call" && hardFlag(r) ? hardFlag(r) : kind === "call" && r.read === null && r.score !== null ? `The mule-score model is unsure (${Math.round(r.score * 100)}/100). Check the payments.` : up && (kind === "mule" || r.read !== "innocent") ? `▲ ${up}` : down ? `▼ ${down}` : r.why1}</span>
               </button>
-              <span className="money" data-testid="draft-chip">{r.emptied ? <span className="muted">Nothing left</span> : r.choice === "HOLD" ? <>{inr(r.amount)}{topUp >= 100 && <span className="text-[var(--bad)]"> + {inr(topUp).replace("₹", "")}</span>}</> : r.choice === "SEND_BACK" ? "Send back" : "No hold"}</span>
+              <span className="money" data-testid="draft-chip">{r.emptied ? <span className="muted">Nothing left</span> : r.choice === "HOLD" ? (topUp >= 100 ? <>{inr(r.draft)}<span className="text-[var(--bad)]"> + {inr(topUp).replace("₹", "")}</span></> : inr(r.amount)) : r.choice === "SEND_BACK" ? "Send back" : "No hold"}</span>
               {signedNow ? <span className="chip chip-good" data-testid="row-status"><Check size={11} aria-hidden />{r.call!.role === "mule" ? "Mule" : r.call!.role === "innocent" ? "Innocent" : r.call!.role === "takeover" ? "Taken over" : "Can't tell"}</span>
                 : r.stale ? <span className="chip chip-warn" data-testid="row-stale">Sign again</span>
                 : r.spot && !r.opened && !opened.includes(r.account) ? <button type="button" className="btn btn-sm inline-flex items-center gap-1" onClick={() => setOpen(r.account)} data-testid="spot-chip"><Shuffle size={11} aria-hidden />Random check: open it</button>

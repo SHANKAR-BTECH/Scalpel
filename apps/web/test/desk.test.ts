@@ -814,6 +814,12 @@ describe("Police requests for call records: Imran vets, then releases, narrows o
     expect(d.hash).toMatch(/^[0-9a-f]{16}$/);
     await expect(leaNumber(imran, "LEA-1", leaById("LEA-1")!.numbers[0]!)).rejects.toThrow(/already been answered/);
   });
+  it("a looked-up number names the alert it is on, and where that alert stands", async () => {
+    const rig = alertById("RIG-1")!;
+    const n = leaById("LEA-1")!.numbers.find((x) => rig.sims.some((s) => s.msisdn === x));
+    expect(n).toBeTruthy();
+    expect((await leaNumber(imran, "LEA-1", n!)).message).toContain("on alert RIG-1 (open)");
+  });
   it("the hacked mailbox: only the call back shows it; releasing anyway is flagged for compliance", async () => {
     await leaOfficer(imran, "LEA-2", "Ajay Kumar Singh");
     expect((await leaCallback(imran, "LEA-2")).message).toMatch(/sent no such request/);
@@ -862,6 +868,23 @@ describe("Slice 3: the rig comes back, past decisions return, the assistant chal
     await td(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, commit("RIG-1", rigPins(), "BAR_IMEI"));
   };
   const subOf = (n: string) => T.subscribers.find((x) => x.msisdn === n)!;
+  it("a handset block without the DoT request records no CEIR request and never names CEIR; with it, one request", async () => {
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    const r = await td(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, { ...commit("RIG-1", rigPins(), "BAR_IMEI"), ceir: false });
+    const d = await desk();
+    expect(d.chain.filter((e) => e.type === "CEIR_REQUEST")).toHaveLength(0);
+    const rec = d.chain.find((e) => e.type === "TELCO_DECISION" && (e.payload as { alert: string }).alert === "RIG-1")!;
+    expect((rec.payload as { label: string }).label).not.toMatch(/CEIR/);
+    expect(r.message).not.toMatch(/CEIR/);
+    useStore(new MemoryStore());
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    const c2 = commit("RIG-1", rigPins(), "BAR_IMEI");
+    const r2 = await td(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, { ...c2, ceir: true, rests: [c2.cite[0]!] });
+    expect((await desk()).chain.filter((e) => e.type === "CEIR_REQUEST")).toHaveLength(1);
+    // The record holds what he picked as the call's footing (F8); the gate checked the full set.
+    expect((await desk()).telcoByAlert.get("RIG-1")!.cited).toEqual([c2.cite[0]]);
+    expect(r2.message).toContain("National block requested from DoT (CEIR)");
+  });
   it("the watch alerts appear only after RIG-1 is barred", async () => {
     const back = alerts().find((x) => x.id === "RIG-1B")!;
     expect(alertShown(back, (await desk()).telcoByAlert)).toBe(false);
@@ -901,12 +924,24 @@ describe("Slice 3: the rig comes back, past decisions return, the assistant chal
     const dec = d.telcoByAlert.get("RIG-1")!;
     const lines = dotDraft("RIG-1", dec, d.traces.get("RIG-1")!.pins);
     expect(lines.some((l) => l.pin === null)).toBe(true);
+    // Court round 2, F8: short, from what he cited, no "Our records show no …", no claim a cited pin already backs.
+    expect(lines.length).toBeLessThanOrEqual(8);
+    expect(lines.some((l) => /Our records show no\b/.test(l.text))).toBe(false);
+    expect(lines.some((l) => l.id === "U2")).toBe(false);
     await expect(draftSign(imran, "RIG-1", {})).rejects.toThrow(/has no pin/);
     const stats = pinKey(pin("stats", `${W.rigs[0]!.imei}||`));
     await expect(draftSign(imran, "RIG-1", { U1: stats, U2: stats, U3: "delete" })).rejects.toThrow(/can't rest on that pin/);
     const r = await draftSign(imran, "RIG-1", { U1: "delete", U2: stats, U3: "delete" });
     expect(r.message).toMatch(/2 deleted/);
     expect((await desk()).drafts.get("RIG-1")!.lines.every((l) => l.pin)).toBe(true);
+  });
+  it("RET-1's check adds where the swap was done, where the line usually connects and where this request came from; no preset reason", async () => {
+    await expect(returnDecide(imran, "RET-1", "RESTORE", [], "", "Checked the ID against the record")).rejects.toThrow(/Pick a reason/);
+    const r1 = returnItems().find((x) => x.id === "RET-1")!;
+    const { returnCheck } = await import("@/lib/server/returns");
+    const where = returnCheck(r1).lines.find((l) => l.startsWith("Swapped at"))!;
+    expect(where).toMatch(/Swapped at .+, \w+ · usual towers Pune · this request: Telco-A own store, Patna/);
+    expect(returnCheck(r1).lines[0]).toContain("since 2018");
   });
   it("Lakshmi's report: check first, never her own line, and lines left live are flagged", async () => {
     const it7 = returnItems().find((x) => x.id === "RET-7")!;
@@ -1136,8 +1171,9 @@ describe("Vikram approves clean holds together", () => {
     await traceIt(priya, c.id);
     const rows = draftPlan(await desk(), c.id, (x) => x);
     // She signs every account with Scalpel's read; only calls that agree with Scalpel, on unflagged rows, can be clean.
+    // She makes no mule call here: a mule call tops up the rows downstream, and a top-up is never clean.
     void rows;
-    await sendPlan(priya, c.id, [], { opened: await signAll(priya, c.id) });
+    await sendPlan(priya, c.id, [], { opened: await signAll(priya, c.id, (r) => r.read === "mule" ? "innocent" : r.read ?? "innocent") });
     let d = await desk();
     const g = cleanGroup(d, vik.id);
     for (const pid of g.pids) {
@@ -1537,7 +1573,7 @@ describe("Imran cycle 1: personal evidence, Ravi as the real lead, every paid li
     const x = (await desk()).telcoPending.at(-1)!;
     await expect(telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The switch log shows the trunk is the narrowest cut and enough here", "switch")).rejects.toThrow(/Name the piece/);
     await openEvidence(ravi, "GW-1", "switch");
-    await expect(telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The call records show the trunk is the narrowest cut", "switch")).rejects.toThrow(/Mention Switch log/);
+    // The dropdown alone names the piece (court round 2, F8): the note is his reason in his own words.
     await telcoBlind(ravi, x.sid, "SUSPEND_TRUNK", "The switch log shows the trunk is the narrowest cut and enough here", "switch");
     expect((await desk()).telcoPending.at(-1)!.blind?.piece).toBe("switch");
     expect(x.why.join(" ")).toContain("Records disagree");
@@ -1609,6 +1645,35 @@ describe("Imran cycle 1: personal evidence, Ravi as the real lead, every paid li
     }
     expect(queue).toBe(tiles);
     expect(alerts().some((a) => alertTrace(d, a).links.some((l) => l.alsoOn))).toBe(true);
+  });
+  it("a lighter step than the AI (re-verify where it suggests disconnect) is no overrule: no compliance ping, only the 1-in-5 spot-check", async () => {
+    const { aiDraftTrace } = await import("@/lib/server/tracecheck");
+    const { store } = await import("@/lib/server/store");
+    const { createHash } = await import("node:crypto");
+    // A fresh gateway suspend: no phone the bank signed as a mule, so no DoT report line.
+    expect((await telcoPrecheck(imran, "GW-1", "SUSPEND_TRUNK")).lines.some((x) => x.label === "DoT report")).toBe(false);
+    const a = alertById("SIM-2")!;
+    expect(a.ai.suggest).toBe("DISCONNECT");
+    const pins = [...aiDraftTrace("SIM-2")!.pins, pin("police", a.value)];
+    await saveTrace(imran, "SIM-2", pins, [], "");
+    await readEvidence(imran, "SIM-2");
+    // Its read-back: no records, cross-check or paid-link lines, no red line, no DoT report line.
+    const pre = await telcoPrecheck(imran, "SIM-2", "REVERIFY");
+    expect(pre.lines.some((x) => ["Records", "Cross-check", "Paid links", "DoT report"].includes(x.label))).toBe(false);
+    expect(pre.lines.some((x) => x.tone === "bad")).toBe(false);
+    await telcoDecide(imran, "SIM-2", "REVERIFY", "Genuine owner lost the SIM (swap)", "", false, commit("SIM-2", pins, "REVERIFY"));
+    const d = await desk();
+    const t = d.telcoByAlert.get("SIM-2")!;
+    expect(t.agreed).toBe(false);
+    expect(t.lighter).toBe(true);
+    expect((await (await store()).notes("meera")).some((n) => n.text.includes(a.title))).toBe(false);
+    const c = spotCandidates(d).find((x) => x.t.tid === t.tid);
+    const fiveRule = parseInt(createHash("sha256").update(t.tid).digest("hex").slice(0, 6), 16) % 5 === 0;
+    expect(c?.why ?? "").not.toBe("overruled the AI");
+    expect((c?.why ?? "") === "random 1 in 5").toBe(fiveRule && Boolean(c));
+    // Listed only by the 1-in-5 rule (or the count/bulk checks every call gets), never as an overrule.
+    expect(spotCandidates({ telco: [{ ...t, tid: "L1" }, { ...t, tid: "L2", lighter: false }], spots: [] }).map((x) => [x.t.tid, x.why]))
+      .toContainEqual(["L2", "overruled the AI"]);
   });
   it("spot-checks: every call that overruled the AI and 1 in 5 of the rest; only the lead judges them", async () => {
     const t = (tid: string, agreed: boolean, second: string | null = null) => ({ tid, alert: "GW-1", by: "imran", at: 0, agreed, second }) as never;

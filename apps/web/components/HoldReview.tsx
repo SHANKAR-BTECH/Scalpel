@@ -9,7 +9,7 @@ import { AskScalpel, type AskAnswer } from "./AskScalpel";
 import { useEffect, useRef, useState } from "react";
 import { Bot, Check, ChevronDown, Shuffle, TriangleAlert } from "lucide-react";
 import { ActForm } from "./ActForm";
-import { decideAction, reviewBriefAction } from "@/app/actions";
+import { approveCleanAction, decideAction, reviewBriefAction } from "@/app/actions";
 import type { HoldReview as Review } from "@/lib/server/review";
 import type { BriefCheck, BriefKey } from "@/lib/server/coworker";
 import type { Findings } from "@/lib/server/findings";
@@ -22,13 +22,17 @@ const VIEW: Record<BriefKey, "path" | "amount" | "police" | "impact"> = { path: 
 export interface SavedReview { answers: Record<string, { verdict: string; note: string }>; problem: boolean; findings: Findings; revised: number; passAt?: Record<string, boolean> | null }
 export interface PriyaWork { by: string; draft: string | null; final: string; changed: boolean;
   /** A mule call's top-up on Scalpel's own read (paise): agreement with Scalpel, shown plainly, never as a change. */
-  topUp?: number | null; reviewed: string | null; reason: string; note: string | null;
+  topUp?: number | null;
+  /** The top-up comes from mule calls on other accounts upstream, not a call on this one. */
+  upstream?: boolean; reviewed: string | null; reason: string; note: string | null;
   /** Her call on who holds the money: what she cited, Scalpel's own read, and a review date for "can't tell yet". */
   call?: { role: string; scalpel: string | null; cited: string[]; why: string | null; review: string | null; overdue: boolean; fair: number;
     /** Her standard reason didn't match the account's record: the fact that disagrees. */
     mismatch?: string | null } | null }
 
-export function HoldReview({ pid, r, brief, saved, priya, ask }: { pid: string; r: Review; brief: BriefCheck[]; saved: SavedReview | null; priya: PriyaWork | null; ask?: AskAnswer[] | null }) {
+export function HoldReview({ pid, r, brief, saved, priya, ask, group = null }: { pid: string; r: Review; brief: BriefCheck[]; saved: SavedReview | null; priya: PriyaWork | null; ask?: AskAnswer[] | null;
+  /** This hold is the clean group's picked one: once his saved review finds nothing wrong, approving here approves the group. */
+  group?: { pids: string[] } | null }) {
   // Flagged checks show their evidence from the start, so he reads before he answers. Nothing is locked.
   const [open, setOpen] = useState<Set<string>>(() => new Set(brief.filter((c) => !c.pass).map((c) => c.key)));
   const [seen, setSeen] = useState<Set<string>>(() => new Set(brief.filter((c) => !c.pass).map((c) => c.key)));
@@ -54,7 +58,7 @@ export function HoldReview({ pid, r, brief, saved, priya, ask }: { pid: string; 
         <div className={`rounded-xl px-3 py-2.5 text-[13.5px] ${priya.changed ? "bg-[var(--warn-tint)]" : "bg-[var(--surface-2,#f7f8fa)]"}`} data-testid="priya-strip">
           <p className="label">{priya.by}&apos;s work</p>
           {priya.draft ? (
-            <p className="mt-0.5">{priya.topUp ? <span data-testid="top-up">Scalpel&apos;s fair share <b>{priya.draft.replace(/^hold /, "")}</b> + <b>{inr(priya.topUp)}</b> from the mule call {priya.by} signed.</span>
+            <p className="mt-0.5">{priya.topUp ? <span data-testid="top-up">Scalpel&apos;s fair share <b>{priya.draft.replace(/^hold /, "")}</b> + <b>{inr(priya.topUp)}</b> {priya.upstream ? "from mule calls upstream" : `from the mule call ${priya.by} signed`}.</span>
               : priya.changed ? <>Scalpel drafted <b>{priya.draft}</b>; {priya.by} changed it to <b>{priya.final}</b>. Why: {priya.reason}{priya.note ? ` (“${priya.note}”)` : ""}.</>
               : <>Scalpel drafted <b>{priya.draft}</b>; {priya.by} {priya.reviewed === "agree" ? "reviewed it and agreed" : priya.reviewed === "unopened" ? "sent it as drafted without opening it" : "kept it"}.{priya.note ? ` “${priya.note}”` : ""}</>}</p>
           ) : <p className="mt-0.5">{priya.by} proposed <b>{priya.final}</b>. {priya.reason}{priya.note ? ` (“${priya.note}”)` : ""}</p>}
@@ -118,9 +122,15 @@ export function HoldReview({ pid, r, brief, saved, priya, ask }: { pid: string; 
           </p>
         )}
         <div className="flex flex-wrap items-start gap-3">
+          {group && saved && !dirty && !problems.length ? (
+            <ActForm action={approveCleanAction} hidden={{ pids: group.pids.join(",") }} label={`Approve all ${group.pids.length}`} testid="spot-clean-approve" pendingLabel="Approving…" className="flex flex-wrap items-center gap-2">
+              <input name="note" className="input w-72 py-2" data-testid="spot-clean-note" placeholder="One note for all of them (Meera sees it)" />
+            </ActForm>
+          ) : (
           <ActForm action={decideAction} hidden={{ pid, approve: "yes", seconds: secs }} label="Approve" testid="approve" disabled={!saved || dirty} className="flex flex-wrap items-center gap-2">
             <input key={`a-${saved?.revised}-${problems.length}`} name="note" defaultValue={saved && !problems.length ? draftNote : ""} placeholder={problems.length ? "Why approve anyway? (needed)" : "Note"} className="input w-72 py-2" data-testid="approve-note" />
           </ActForm>
+          )}
           <ActForm action={decideAction} hidden={{ pid, approve: "no", seconds: secs, code }} label="Send back" variant="danger" testid="reject" disabled={!saved || dirty} className="grid min-w-[300px] flex-1 gap-2">
             <select className="input py-2" value={code} onChange={(e) => setCode(e.target.value)} data-testid="back-code" aria-label="Why send it back">
               <option value="">Why send it back?</option>

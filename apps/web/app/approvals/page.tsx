@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/server/auth";
 import { desk, briefFor, cleanGroup, ROLE_LABEL } from "@/lib/server/desk";
 import { answersFor } from "@/lib/server/ask";
-import { learningView, lessonsOf, LEARN_AFTER, topUpOf } from "@/lib/server/coworker";
+import { learningView, lessonsOf, LEARN_AFTER, topUpOf, upstreamOf } from "@/lib/server/coworker";
 import { LearningPanel } from "@/components/LearningPanel";
 import { OfficerWork } from "@/components/OfficerWork";
 import { model, holderName } from "@/lib/server/world";
@@ -34,9 +34,11 @@ export default async function Approvals() {
     const x = decOf(pid);
     if (!x) return null;
     const say = (c: string, a: number | null) => c === "HOLD" ? `hold ${a === null ? "" : inr(a)}`.trim() : CHOICE_LABEL[c as "HOLD"].toLowerCase();
-    const topUp = topUpOf(x);
-    return { by: userById(x.by)?.name ?? x.by, draft: x.draft ? say(x.draft.choice, x.draft.amount) : null, final: say(x.choice, x.amount), topUp,
-      changed: topUp === null && (x.changedAfterAi || Boolean(x.draft && (x.draft.choice !== x.choice || x.draft.amount !== x.amount))),
+    const own = topUpOf(x);
+    const up = upstreamOf(x);
+    const topUp = own ?? (up !== null && up > 0 ? up : null);
+    return { by: userById(x.by)?.name ?? x.by, draft: x.draft ? say(x.draft.choice, x.draft.amount) : null, final: say(x.choice, x.amount), topUp, upstream: own === null && topUp !== null,
+      changed: own === null && up === null && (x.changedAfterAi || Boolean(x.draft && (x.draft.choice !== x.choice || x.draft.amount !== x.amount))),
       reviewed: x.reviewed, reason: x.reason, note: x.note || null,
       call: x.holderCall ? { role: ROLE_LABEL[x.holderCall.role], scalpel: x.holderCall.scalpel ? ROLE_LABEL[x.holderCall.scalpel as "mule"] : null, cited: x.holderCall.cited.map((c) => c.startsWith("fact:clue:") ? c.slice(10) : c.startsWith("fact:") ? c.slice(5) : c),
         why: x.holderCall.reason || null, review: x.holderCall.review ? when(x.holderCall.review) : null, overdue: Boolean(x.holderCall.review && x.holderCall.review < d.now), fair: x.holderCall.draft,
@@ -47,7 +49,7 @@ export default async function Approvals() {
     a: !w ? "The officer's review isn't on record for this hold."
       : w.call ? `${w.by} called the holder "${w.call.role.toLowerCase()}"${w.call.scalpel && w.call.scalpel !== w.call.role ? `, against Scalpel's read (${w.call.scalpel.toLowerCase()})` : ""}, citing ${w.call.cited.join(", ")}. Scalpel's fair share was ${inr(w.call.fair)}; the plan is ${w.final}.${w.call.why ? ` Why: ${w.call.why}.` : ""}${w.call.mismatch ? ` Her reason doesn't match the data: ${w.call.mismatch}.` : ""} Check the cited rows.`
       : !w.draft ? `${w.by} proposed ${w.final} without a Scalpel draft.`
-      : w.topUp ? `Scalpel's fair share ${w.draft.replace(/^hold /, "")} + ${inr(w.topUp)} from the mule call ${w.by} signed.`
+      : w.topUp ? `Scalpel's fair share ${w.draft.replace(/^hold /, "")} + ${inr(w.topUp)} ${w.upstream ? "from mule calls upstream" : `from the mule call ${w.by} signed`}.`
       : w.changed ? `Scalpel drafted ${w.draft}; ${w.by} changed it to ${w.final}. Their reason: ${w.reason || "none given"}${w.note ? ` (${w.note})` : ""}. Check that the payments back the change.`
       : w.reviewed === "unopened" ? `${w.by} sent Scalpel's draft (${w.draft}) as it was, without opening the row. Nothing on record says the payments were checked: that is yours to do.`
       : `${w.by} opened the row and agreed with Scalpel's draft (${w.draft})${w.note ? `: ${w.note.replace(/^Agreed with Scalpel's draft: /, "")}` : ""}.` });

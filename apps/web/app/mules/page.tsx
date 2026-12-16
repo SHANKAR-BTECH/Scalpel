@@ -46,8 +46,8 @@ export default async function Mules() {
         phone: v.phone?.msisdn ?? null, signs: v.a.signals.map((s) => SIGN[s]).filter(Boolean) as string[], devices,
         status: d.holdByAccount.has(id) ? "held" : d.pendingByAccount.has(id) ? "pending" : null, ins, outs,
         call: call ? { label: ROLE_LABEL[call.role], hold: call.amount } : null,
-        // Her mule call counts the holder's own money as spent first: the hold is sized on that figure, shown beside the fair share.
-        withCall: call?.role === "mule" ? holdBasis(d, c.id, id).traced : null,
+        // Mule calls (hers on this account, or on accounts upstream) move the figure the hold is sized on: shown beside the fair share.
+        ...(() => { const hb = holdBasis(d, c.id, id).traced; return { withCall: hb !== v.traced ? hb : null, upstream: call?.role !== "mule" }; })(),
       });
     }
   }

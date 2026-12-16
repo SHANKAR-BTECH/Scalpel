@@ -10,6 +10,7 @@
 import { alertById, type TAction } from "./telco";
 import { T, norm } from "./telcodata";
 import { W } from "./world";
+import { istYear } from "@/lib/format";
 
 export type ReturnOutcome = "RESTORE" | "KEEP" | "DISCONNECT" | "CUT_OTHERS";
 export const RETURN_LABEL: Record<ReturnOutcome, string> = {
@@ -132,13 +133,27 @@ export function returnRecordOutcome(r: ReturnItem): ReturnOutcome {
 /** Whether an item is on his desk: it follows one of his decisions (or comes in on its own). */
 export const returnShown = (r: ReturnItem, decided: Map<string, { action: TAction }>) => !r.after || r.after.actions.includes(decided.get(r.after.alert)?.action as TAction);
 
+/** One line of facts already on record: where the last swap was done, where the line usually connects, and where this
+ *  request came from. No rule and no outcome: he makes the comparison. */
+function whereLine(rec: NonNullable<ReturnType<typeof sub>>, store: string): string | null {
+  const swap = rec.swaps.at(-1);
+  if (!swap) return null;
+  const shop = T.shops.find((x) => x.pos === swap.pos);
+  const district = new Map(T.towers.map((t) => [t.id, t.district]));
+  const seen = new Map<string, number>();
+  for (const c of T.cdr) if (norm(c.from) === norm(rec.msisdn) && c.at < swap.at) { const k = district.get(c.cell); if (k) seen.set(k, (seen.get(k) ?? 0) + 1); }
+  const usual = [...seen.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return [`Swapped at ${shop ? `${shop.name}, ${shop.district}` : swap.pos}`, usual ? `usual towers ${usual}` : "", store ? `this request: ${store}` : ""].filter(Boolean).join(" · ");
+}
+
 /** The record looked up again for the check he runs. Facts only, side by side; he makes the comparison. */
 export function returnCheck(r: ReturnItem): { lines: string[]; sims?: { msisdn: string; kycName: string; pos: string; at: number }[] } {
   const rec = sub(r.number) ?? sub(T.attach.find((x) => x.imei === r.number)?.msisdn ?? "-");
   if (r.check === "kyc") {
     return { lines: [
-      `On file for ${r.number}: ${rec?.kycName ?? "no record"}, ID ${rec?.kycDoc ?? "none"}, connected since ${rec ? new Date(rec.activatedAt).getFullYear() : "unknown"}.`,
+      `On file for ${r.number}: ${rec?.kycName ?? "no record"}, ID ${rec?.kycDoc ?? "none"}, connected since ${rec ? istYear(rec.activatedAt) : "unknown"}.`,
       `Shown at the shop: ${r.shown?.name}, ID ${r.shown?.doc}.`,
+      ...(rec ? [whereLine(rec, r.shown?.shop ?? "")].filter(Boolean) as string[] : []),
     ] };
   }
   if (r.check === "doc") {

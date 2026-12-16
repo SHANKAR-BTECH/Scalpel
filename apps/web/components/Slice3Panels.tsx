@@ -26,7 +26,7 @@ export function WatchLink({ alert, to, earlier, tries, linked, saved }: {
       {linked ? (
         <p className="mt-3 rounded-xl bg-[var(--good-tint)] px-3.5 py-2.5 text-[13.5px] text-[var(--good)]" data-testid="link-ok">Linked to {to}. {linked.why} The overlap you pinned: {linked.docs} ID document{linked.docs === 1 ? "" : "s"}, {linked.towers} tower{linked.towers === 1 ? "" : "s"}, {linked.shops} shop{linked.shops === 1 ? "" : "s"}.</p>
       ) : (
-        <ActForm action={telcoLinkAction} hidden={{ alert }} label={`Link to ${to}`} variant="phone" size="sm" testid="link" className="mt-3" disabled={!saved} />
+        <ActForm action={telcoLinkAction} hidden={{ alert }} label={`Link to ${to}`} variant="phone" size="sm" testid="link" className="mt-3" blocked={saved ? null : "Save your trace first."} />
       )}
       {tries.filter((t) => !t.ok).length > 0 && (
         <ul className="mt-3 space-y-1 text-[12.5px] text-[var(--warn)]" data-testid="link-refused">

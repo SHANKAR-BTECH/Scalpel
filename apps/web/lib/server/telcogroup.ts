@@ -7,6 +7,7 @@
 import { T, I, norm } from "./telcodata";
 import type { Alert, TAction } from "./telco";
 import { W, GATEWAY } from "./world";
+import { istYear } from "@/lib/format";
 
 const DAY = 86_400_000;
 export const DOT_SIM_LIMIT = 9; // connections one person may hold across all operators (DoT)
@@ -53,11 +54,11 @@ export function protectedReason(msisdn: string): string | null {
   const scam = W.calls.filter((c) => norm(c.realSim) === norm(s.msisdn)).map((c) => c.at);
   if (scam.length) {
     // Its own calls reached scam victims. Innocent only if a long-time owner lost the SIM in a swap.
-    return years >= 1 && s.swaps.length > 0 ? `${s.msisdn} has had one owner (${s.kycName}) since ${new Date(s.activatedAt).getFullYear()}; the scam calls came from a swapped SIM card` : null;
+    return years >= 1 && s.swaps.length > 0 ? `${s.msisdn} has had one owner (${s.kycName}) since ${istYear(s.activatedAt)}; the scam calls came from a swapped SIM card` : null;
   }
   const calls = I().byNumber.get(norm(s.msisdn)) ?? [];
   const inn = calls.filter((c) => norm(c.to) === norm(s.msisdn)).length;
-  if (years >= 1 && inn > 0) return `${s.msisdn} is a long-time customer (${s.kycName}, since ${new Date(s.activatedAt).getFullYear()}) with normal two-way calls`;
+  if (years >= 1 && inn > 0) return `${s.msisdn} is a long-time customer (${s.kycName}, since ${istYear(s.activatedAt)}) with normal two-way calls`;
   return null;
 }
 
@@ -106,7 +107,7 @@ export function blast(a: Alert, act: TAction): Blast {
     const s = I().sub.get(norm(a.value));
     const why = protectedReason(a.value);
     const c = contacts(a.value);
-    if (s) lines.push(`${act === "DISCONNECT" ? "The number is cut off and goes on the revoked list" : "Outgoing calls stop until the owner re-verifies; incoming calls still work"}. On record: ${s.kycName}, since ${new Date(s.activatedAt).getFullYear()}.`);
+    if (s) lines.push(`${act === "DISCONNECT" ? "The number is cut off and goes on the revoked list" : "Outgoing calls stop until the owner re-verifies; incoming calls still work"}. On record: ${s.kycName}, since ${istYear(s.activatedAt)}.`);
     // Re-verifying protects a possible victim and cuts no one off: the sign is shown, but only a disconnection counts it.
     if (why) { if (act === "DISCONNECT") genuine = 1; lines.push("The record has signs of a genuine customer (a long-time owner or a registered business). The subscriber record shows which."); }
     if (c.length) lines.push(`${c.length} number${c.length === 1 ? "" : "s"} called it in the records (family, friends or work).`);

@@ -17,6 +17,7 @@
 import { W, model, GATEWAY, presentedOwner, type WCall } from "./world";
 import { callRecords } from "./lookup";
 import { T, I, norm, same, type TSub } from "./telcodata";
+import { istYear } from "@/lib/format";
 
 export type TAction = "BAR_IMEI" | "BLOCK_ROUTE" | "SUSPEND_TRUNK" | "DISCONNECT" | "REVERIFY" | "KEEP_LIVE" | "LABEL_SPAM" | "CLEAR_REPORT" | "GENUINE" | "CLOSE";
 
@@ -32,6 +33,11 @@ export const ACTION_LABEL: Record<TAction, string> = {
   GENUINE: "Mark as a genuine business, no block",
   CLOSE: "Close the alert: an ordinary customer, no block",
 };
+
+/** The label of a call as it was made: a handset block without the DoT request never names CEIR. */
+export function actLabel(action: TAction, ceir?: boolean): string {
+  return action === "BAR_IMEI" && ceir === false ? "Block the handset on Telco-A and cut off its SIMs" : ACTION_LABEL[action];
+}
 
 export { LADDER, byLadder, LIGHT_STEPS } from "@/lib/ladder";
 
@@ -333,7 +339,7 @@ export function alerts(): Alert[] {
       ai: scorecard(sug, hits), options: ["DISCONNECT", "REVERIFY", "KEEP_LIVE"],
       facts: [
         `${calls.length} calls, showing ${calls.every((c) => c.shownCaller === s.msisdn) ? "its own number" : "other numbers"}`, `Linked to bank cases ${cases.join(", ") || "none"}`,
-        ...(sub ? [`On record since ${new Date(sub.activatedAt).getUTCFullYear()}, bought at ${shopName(sub.pos)}${swap ? `; swapped at ${shopName(swap.pos)} (${swap.reason.toLowerCase()})` : ""}`] : []),
+        ...(sub ? [`On record since ${istYear(sub.activatedAt)}, bought at ${shopName(sub.pos)}${swap ? `; swapped at ${shopName(swap.pos)} (${swap.reason.charAt(0).toLowerCase() + swap.reason.slice(1)})` : ""}`] : []),
       ],
       clash, cases, sims: [{ msisdn: s.msisdn, kycName: "(owner on record)", activatedAt: s.swappedAt, calls: calls.length }], calls: traceCalls(calls), linked: [], reportable: cases.length > 0,
     });

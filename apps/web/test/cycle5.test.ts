@@ -3,9 +3,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryStore, useStore } from "@/lib/server/store";
 import { desk, sendPlan, callHolder, callBatch, openAccount, cleanGroup } from "@/lib/server/desk";
-import { draftPlan, movedPast, clueAgrees, BATCH_UNDER, topUpOf, learningView } from "@/lib/server/coworker";
+import { draftPlan, movedPast, clueAgrees, BATCH_UNDER, topUpOf, upstreamOf, learningView } from "@/lib/server/coworker";
 import { liveCase, intakeChecks } from "@/lib/server/live";
-import { model, W } from "@/lib/server/world";
+import { model, W, holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 import { traceIt, signAll } from "./intake";
 
@@ -74,6 +74,32 @@ describe("the record tells the truth about a mule call", () => {
     expect(g.pids).not.toContain(sarita.pid);
     for (const pid of g.pids) { const x = d.decisions.find((y) => y.pid === pid)!; expect(x.amount).toBe(x.draft!.amount); }
   });
+  it("a top-up from mule calls upstream is recorded as agreement on Scalpel's fair share, shown, and kept out of the clean group", async () => {
+    const id = "CASE-001";
+    await traceIt(priya, id);
+    await sendPlan(priya, id, [], { opened: await signAll(priya, id) });
+    const d = await desk();
+    const nameOf = (a: string) => holderName(model().accounts.get(a)!.a);
+    const dec = (n: string) => d.decisions.find((x) => x.caseId === id && nameOf(x.account) === n)!;
+    const tenzin = dec("Tenzin Pandey");
+    expect(tenzin.draft?.amount).toBe(85314_00);
+    expect(tenzin.topUp).toBe("upstream");
+    expect(tenzin.reviewed).toBe("agree");
+    expect(tenzin.changedAfterAi).toBe(false);
+    expect(upstreamOf(tenzin)).toBe(27108_00);
+    expect(topUpOf(tenzin)).toBeNull();
+    // Vikram's brief names the split the same way.
+    const { briefFor } = await import("@/lib/server/desk");
+    expect(briefFor(d, tenzin.pid!)!.checks.find((c) => c.key === "amount")!.fact).toContain("Scalpel's fair share ₹85,314 + ₹27,108 from mule calls upstream");
+    // People changed 0 of 9 hold drafts; the 3 mule calls stay the only top-ups counted as calls.
+    const hold = learningView(d).kinds.find((k) => k.choice === "HOLD")!;
+    expect([hold.overruled, hold.drafts]).toEqual([0, 9]);
+    expect(learningView(d).topUps).toBe(3);
+    const g = cleanGroup(d, "vikram");
+    expect(g.pids).not.toContain(dec("Harpreet Sharma").pid);
+    expect(g.pids).not.toContain(tenzin.pid);
+    for (const pid of g.pids) { const x = d.decisions.find((y) => y.pid === pid)!; expect(x.amount).toBe(x.draft!.amount); }
+  });
   it("the random check is proven from the record, not the browser", async () => {
     const id = "CASE-001";
     await traceIt(priya, id);
@@ -128,5 +154,41 @@ describe("the police paperwork point doesn't move a holder out of its group", ()
       expect(r.group).toBe(before.find((b) => b.account === r.account)!.group);
     }
     expect(after.filter((r) => r.group === "mule").length).toBe(before.filter((r) => r.group === "mule").length);
+  });
+});
+
+describe("small truths on the bank desk", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("a hold within ₹1 of the balance leaves nothing free: no 'rest of your balance' line", async () => {
+    const { restIsFree, inr } = await import("@/lib/format");
+    expect(restIsFree(100_050, 100_000)).toBe(false);
+    expect(inr(Math.max(0, 100_050 - 100_000))).toBe("₹0");
+    expect(restIsFree(100_100, 100_000)).toBe(true);
+  });
+  it("no doubt line reads 'unsure of High' or ends in '..'", async () => {
+    const { doubtLine } = await import("@/lib/server/coworker");
+    expect(doubtLine("High fraud-risk rating from DoT, but the statement looks ordinary.")).toBe("Unsure: High fraud-risk rating from DoT, but the statement looks ordinary.");
+    expect(doubtLine("whether the magistrate was told within 24 hours")).toBe("I'm unsure of whether the magistrate was told within 24 hours.");
+    for (const c of model().cases.slice(0, 6)) {
+      await traceIt(priya, c.id);
+      for (const r of draftPlan(await desk(), c.id, name)) {
+        expect(r.doubt ?? "").not.toMatch(/unsure of [A-Z]/);
+        expect(r.doubt ?? "").not.toMatch(/\.\./);
+      }
+    }
+  });
+});
+
+describe("Meera's page and the wording leftovers (court round 2, F10)", () => {
+  it("graph cards clip the words, never the money; years and names read the IST way", async () => {
+    const { clipKeepMoney, istYear } = await import("@/lib/format");
+    const { userById } = await import("@/lib/users");
+    const c = clipKeepMoney("still at SDB Bank ₹2,70,000", 20);
+    expect(c).toContain("₹2,70,000");
+    expect(c.length).toBeLessThanOrEqual(20);
+    expect(clipKeepMoney("₹29,900", 5)).toBe("₹29,900");
+    expect(clipKeepMoney("short", 20)).toBe("short");
+    expect(istYear(Date.parse("2017-12-31T18:30:00Z"))).toBe(2018);
+    expect(userById("system:seed")?.name ?? "").not.toMatch(/setup|seed/i);
   });
 });

@@ -103,9 +103,9 @@ async function openBox(p: Page, r: ReturnType<Page["locator"]>) {
 }
 
 /** Sign one account: Scalpel's mule read with a cited statement row, or "innocent receiver" citing a fact. */
-async function signBox(p: Page, r: ReturnType<Page["locator"]>) {
+async function signBox(p: Page, r: ReturnType<Page["locator"]>, allInnocent = false) {
   const d = await openBox(p, r);
-  if ((await r.getAttribute("data-group")) === "mule") {
+  if (!allInnocent && (await r.getAttribute("data-group")) === "mule") {
     await d.getByTestId("role-mule").check();
     await d.getByTestId("ledger-row").first().click();
     await d.locator("[data-testid=reason][data-ok=yes]").first().click();
@@ -131,12 +131,12 @@ async function confirmUnopened(p: Page) {
 }
 
 /** Finish a plan already on screen: sign every account, open the random check, send. */
-async function traceAndSendRest(p: Page) {
+async function traceAndSendRest(p: Page, allInnocent = false) {
   for (let n = 0; n < 40; n++) {
     const left = p.locator("[data-testid=plan-row][data-signed=no]");
     if (!(await left.count())) break;
     const acct = await left.first().getAttribute("data-account");
-    await signBox(p, p.locator(`[data-testid=plan-row][data-account="${acct}"]`));
+    await signBox(p, p.locator(`[data-testid=plan-row][data-account="${acct}"]`), allInnocent);
   }
   const spot = p.locator("[data-testid=plan-row][data-spot=yes]");
   if (await spot.count()) await openBox(p, spot.first());
@@ -389,13 +389,13 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await imran.getByTestId("t-option-BAR_IMEI").check();
   // Commit first: nothing is pre-ticked, so the button waits until he cites the pins his call rests on.
   await expect(imran.getByTestId("call-builder")).toBeVisible();
-  await expect(imran.getByTestId("telco-decide")).toBeDisabled();
+  await expect(imran.getByTestId("telco-decide")).toHaveCount(0);
   await expect(imran.getByTestId("call-problems")).toContainText("Tick the pins");
   await imran.locator("[data-testid=cite][data-key^='stats::']").check();
   // The assistant challenges a high-impact step: checks he hasn't run that could change it, without their answers.
   await expect(imran.getByTestId("challenge-row")).toHaveCount(2);
   await expect(imran.getByTestId("challenge-row").first()).toHaveAttribute("data-done", "no");
-  await expect(imran.getByTestId("telco-decide")).toBeDisabled();
+  await expect(imran.getByTestId("telco-decide")).toHaveCount(0);
   await imran.getByTestId("challenge-row").first().getByText("Find it").click();
   await imran.waitForURL("**/telco/work?alert=RIG-1&tool=sub**");
   await imran.getByTestId("tool-run").click();
@@ -427,12 +427,12 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await imran.getByTestId("police-packet").click();
   await expect(imran.getByTestId("packet-done")).toBeVisible({ timeout: 10_000 });
   // The assistant's DoT report: an unbacked line blocks signing until he ties it to a pin or deletes it.
-  await expect(imran.getByTestId("draft-line").filter({ has: imran.getByTestId("draft-choice") })).toHaveCount(3);
+  await expect(imran.getByTestId("draft-line").filter({ has: imran.getByTestId("draft-choice") })).toHaveCount(2);
   await imran.getByTestId("draft-sign").click();
   await expect(imran.getByTestId("draft-sign-result")).toContainText("has no pin");
   for (const sel of await imran.getByTestId("draft-choice").all()) await sel.selectOption("delete");
   await imran.getByTestId("draft-sign").click();
-  await expect(imran.getByTestId("draft-signed")).toContainText("3 lines deleted", { timeout: 10_000 });
+  await expect(imran.getByTestId("draft-signed")).toContainText("2 lines deleted", { timeout: 10_000 });
   // The bar sets a watch on RIG-1's tower and shop: two new alerts come in.
   await imran.goto("/telco");
   await expect(imran.getByTestId("watch-chip")).toHaveCount(2);
@@ -742,7 +742,7 @@ test("Meera's proof: freeze-as-asked against the team, a sampled line re-checked
   await expect(meera.getByTestId("proof-link").first()).toContainText("Signed");
 });
 
-test("a saved trace that is still short keeps the decision button on screen, with a Find it link for each missing clue", async ({ browser }) => {
+test("a saved trace that is still short says what is missing, with a Find it link for each missing clue", async ({ browser }) => {
   const imran = await as(browser, "imran");
   await imran.goto("/telco/work?alert=RIG-2");
   await imran.getByTestId("tool-run").click();
@@ -751,7 +751,7 @@ test("a saved trace that is still short keeps the decision button on screen, wit
   await expect(imran.getByTestId("save-result")).toBeVisible();
   await imran.goto("/telco/RIG-2?more=1");
   await expect(imran.getByTestId("none-ready")).toBeVisible();
-  await expect(imran.getByTestId("telco-decide")).toBeDisabled();
+  await expect(imran.getByTestId("telco-decide")).toHaveCount(0);
   const find = imran.locator("[data-testid^=find-]").first();
   await expect(find).toHaveAttribute("href", /\/telco\/work\?alert=RIG-2&tool=\w+&q=/);
   await find.click();
@@ -790,7 +790,7 @@ test("ABUSE-1: real papers tempt a clear; Imran cites the reports, answers his o
   // His own sender-registration pin argues against cutting the line: he must answer it.
   const row = imran.getByTestId("against-row").first();
   await expect(row).toContainText("registered business sender");
-  await expect(imran.getByTestId("telco-decide")).toBeDisabled();
+  await expect(imran.getByTestId("telco-decide")).toHaveCount(0);
   // Picking an unrelated pin no longer counts: only his own words do.
   await row.getByTestId("answer").fill("ok");
   await expect(imran.getByTestId("call-ok")).toHaveCount(0);
@@ -1186,8 +1186,10 @@ test("Imran starts from the AI's draft on the gateway: it suggests suspending th
 test("Vikram reviews one clean hold in full, then approves the clean group with one note; the landing page counts it", async ({ browser }) => {
   test.setTimeout(120_000);
   const priya = await as(browser, "priya");
-  // Only calls that agree with Scalpel's read can be clean.
-  await traceAndSend(priya);
+  // Only calls that agree with Scalpel's draft can be clean. A mule call tops up the holds downstream of it (shown as
+  // "from mule calls upstream", never clean), so here she makes no mule call and the innocent rows stay clean.
+  await startTrace(priya, "CASE-001");
+  await traceAndSendRest(priya, true);
   const vikram = await as(browser, "vikram");
   await vikram.goto("/approvals");
   await expect(vikram.getByTestId("clean-group")).toBeVisible({ timeout: 12_000 });

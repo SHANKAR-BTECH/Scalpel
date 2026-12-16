@@ -4,7 +4,7 @@
  * AI's note are worked out again from what he kept. Money figures come from the bank's one money rule (money.ts).
  */
 import { traceLinks, paymentOwner, ACTION_LABEL, type Alert, type TraceLinkBase } from "./telco";
-import { fairTrace } from "./money";
+import { returnedOf, victimOnHoldTrace } from "./money";
 import type { Desk, LinkReview } from "./desk";
 
 export interface TraceLink extends TraceLinkBase {
@@ -23,22 +23,18 @@ export interface AlertTrace {
   aiNote: string;
 }
 
-type DeskLike = Pick<Desk, "trails" | "intakes" | "linkReviews" | "linkOpened" | "linkOpenedBy">;
+type DeskLike = Pick<Desk, "trails" | "intakes" | "linkReviews" | "linkOpened" | "linkOpenedBy"> & Partial<Pick<Desk, "holds">>;
 /** Whole rupees (money is kept in paise): every figure on the trace is rounded once, so the tiles add up exactly. */
-const rupees = (p: number) => Math.round(p / 100) * 100;
+const rupees = (p: number) => Math.floor(Math.round(p) / 100) * 100;
 /** The alert that counts this payment, when it isn't this one. */
 const elsewhere = (a: Alert, l: TraceLinkBase) => { if (!l.paid || l.paidAt === null) return null; const o = paymentOwner(l.phone, l.paidAt); return o && o !== a.id ? o : null; };
 
-/** Victims' money still at the bank, per victim, read once per case. */
-export function hereByVictim(d: Pick<Desk, "trails" | "intakes">, links: TraceLinkBase[]): Map<string, number> {
+/** Victims' money still at the bank, per victim: the same figure as the victim's own page (the trace the holds use,
+ *  less what was already sent back to her). */
+export function hereByVictim(d: Pick<Desk, "trails" | "intakes"> & Partial<Pick<Desk, "holds">>, links: TraceLinkBase[]): Map<string, number> {
   const out = new Map<string, number>();
-  const cases = new Set(links.map((l) => l.caseId).filter(Boolean) as string[]);
-  for (const cid of cases) {
-    const lv = fairTrace(d, cid);
-    if (!lv) continue;
-    for (const l of links) if (l.caseId === cid && l.victim && !out.has(l.victim))
-      out.set(l.victim, Object.values(lv.tr.accounts).reduce((s, t) => s + (t?.taint?.[l.victim!] ?? 0), 0));
-  }
+  for (const l of links) if (l.caseId && l.victim && !out.has(l.victim))
+    out.set(l.victim, Math.max(0, victimOnHoldTrace(d, l.caseId, l.victim) - returnedOf(d, l.caseId, l.victim)));
   return out;
 }
 
@@ -67,7 +63,7 @@ export function alertTrace(d: DeskLike, a: Alert, viewer?: string): AlertTrace {
 }
 
 /** Money the bank can still hold for the people this alert's line called (the queue sorts on it). */
-export function alertHere(d: Pick<Desk, "trails" | "intakes">, a: Alert): number {
+export function alertHere(d: Pick<Desk, "trails" | "intakes"> & Partial<Pick<Desk, "holds">>, a: Alert): number {
   const base = traceLinks(a).filter((l) => l.paid && l.victim && !elsewhere(a, l));
   const here = hereByVictim(d, base);
   return base.reduce((t, l) => t + rupees(Math.min(here.get(l.victim!) ?? 0, l.paid!)), 0);

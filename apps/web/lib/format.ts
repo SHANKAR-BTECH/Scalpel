@@ -58,3 +58,19 @@ export function plainRefusal(r: string): string {
   const m = r.match(/^(\d+) signals \((\d+) telecom\); needs (\d+) incl\. (\d+) telecom/);
   return m ? `Not enough signs yet: ${m[1]} found (${m[2]} from the phone network). Telco-A needs ${m[3]}, including ${m[4]} from the phone network.` : r;
 }
+
+/** Is anything left free after a hold, as the screen shows it? Under ₹1 shows as "Free to use ₹0", so no "rest of
+ *  your balance" line goes with it. */
+export const restIsFree = (balance: number, hold: number) => balance - hold >= 100;
+/** The calendar year of a moment in Indian time (1 Jan 00:00 IST is already the new year). */
+export const istYear = (t: number) => new Date(t + 19_800_000).getUTCFullYear();
+/** Shortens a card line to n characters by cutting the words, never a rupee figure. */
+export function clipKeepMoney(s: string, n: number): string {
+  if (s.length <= n) return s;
+  const m = /[+−-]?₹[\d,]+(?:\.\d+)?/.exec(s);
+  if (!m) return s.slice(0, Math.max(0, n - 1)) + "…";
+  const pre = s.slice(0, m.index), money = s.slice(m.index);
+  if (money.length >= n - 1) return (pre ? "…" : "") + money;
+  const room = n - money.length;
+  return pre.length <= room ? pre + money : pre.slice(0, Math.max(0, room - 2)).trimEnd() + "… " + money;
+}

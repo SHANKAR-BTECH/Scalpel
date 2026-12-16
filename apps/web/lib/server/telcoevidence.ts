@@ -172,13 +172,13 @@ function build(a: Alert) {
     if (l.includes("someone else's number")) return { shows: `${off.length} of ${sw.length} in the switch log`, piece: "switch" };
     if (l.includes("numbers shown")) return { shows: `${new Set(off.map((r) => norm(r.presented))).size} in the switch log`, piece: "switch" };
     if (l.includes("genuine lines")) { const r = T.routes.find((x) => x.devices.some((dv) => sw.some((w) => w.entry.includes(dv))) || x.lines.length); return { shows: r ? `${r.lines.length} registered business line${r.lines.length === 1 ? "" : "s"} share ${r.id}` : "no shared route on record", piece: "switch" }; }
-    if (l.includes("swapped") || l.includes("owned for") || l.includes("rented") || l.includes("activated") || l.includes("registered") || l.includes("forwarding") || l.includes("first seen") || l.includes("watched shop")) {
+    if (l.includes("swapped") || l.includes("owned for") || l.includes("owned before") || l.includes("rented") || l.includes("activated") || l.includes("registered") || l.includes("forwarding") || l.includes("first seen") || l.includes("watched shop")) {
       const me = subs.find((x) => norm(x.msisdn) === norm(a.value)) ?? subs[0];
       if (!me) return { shows: "no SIM papers on file", piece: "papers" };
       const sw0 = me.swaps?.at(-1);
       const firstCall = a.calls.length ? Math.min(...a.calls.map((c) => c.at)) : null;
       const shows = l.includes("swapped") && sw0 ? `swapped ${day(sw0.at)} at ${sw0.shop}${firstCall ? `; first call to a victim ${gapText(firstCall - sw0.at)}` : ""}`
-        : l.includes("owned for") && me.activatedAt ? `on file since ${day(me.activatedAt)}${me.kycName ? ` (${me.kycName})` : ""}`
+        : (l.includes("owned for") || l.includes("owned before")) && me.activatedAt ? `on file since ${day(me.activatedAt)}${me.kycName ? ` (${me.kycName})` : ""}`
         : l.includes("forwarding") ? (me.forwarding ? `forwards calls to ${me.forwarding}` : "no forwarding on file")
         : l.includes("registered") ? (me.dlt ? `registered sender ${me.dlt.header} (${me.dlt.entity})` : me.bulk ? `company papers: ${me.bulk.company}` : "no business registration on file")
         : l.includes("watched shop") && me.shop ? `${me.shop.name}${me.shop.verified ? ", verified" : ", not verified"}`

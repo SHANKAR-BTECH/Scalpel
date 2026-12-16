@@ -4,7 +4,8 @@
  * money is now at the bank. Telco-A's AI draws it from the call records; Imran keeps each link or rules it out in his
  * own words (a struck-through row, signed and kept in the record). The counts and the AI's note follow what he kept.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Bot, Check, ChevronDown, Undo2, X } from "lucide-react";
 import { ActForm } from "./ActForm";
 import { openLinkAction, reviewLinkAction } from "@/app/actions";
@@ -34,6 +35,8 @@ export interface TelcoTraceProps {
   lead?: { analyst: string } | null;
   /** The reasons a paid link can be ruled out for, which the server checks against the link's records. */
   codes?: Record<string, string>;
+  /** Links the shift lead must open before he signs: the table shows every row when one is off the first 8. */
+  must?: string[];
 }
 
 const mmss = (s: number) => (s >= 120 ? `${Math.round(s / 60)} min` : `${s} s`);
@@ -45,13 +48,31 @@ export function TelcoTrace(p: TelcoTraceProps) {
   const [ev, setEv] = useState<Set<string>>(new Set());
   const [seen, setSeen] = useState<Set<string>>(new Set());
   const read = (l: TraceRow) => l.opened || seen.has(l.key);
+  const router = useRouter();
   const openLink = (l: TraceRow, on = true) => {
     setEv((x) => { const y = new Set(x); if (on) y.add(l.key); else y.delete(l.key); return y; });
-    if (on && !read(l)) { setSeen((x) => new Set(x).add(l.key)); void openLinkAction(p.alert, l.key); }
+    // Once the open is on the record, the page reads again, so "Before you sign" shrinks as he opens rows.
+    if (on && !read(l)) { setSeen((x) => new Set(x).add(l.key)); void openLinkAction(p.alert, l.key).then(() => router.refresh()).catch(() => {}); }
   };
   // Links counted on another alert go last: nothing to judge on them here.
   const sorted = [...p.links.filter((l) => !l.alsoOn), ...p.links.filter((l) => l.alsoOn)];
-  const rows = all ? sorted : sorted.slice(0, 8);
+  const offFirst = (p.must ?? []).some((k) => !sorted.slice(0, 8).some((l) => l.key === k));
+  const rows = all || offFirst ? sorted : sorted.slice(0, 8);
+  // A name in "Before you sign" opens its row here.
+  useEffect(() => {
+    const on = (e: Event) => {
+      const key = (e as CustomEvent<string>).detail;
+      const l = p.links.find((x) => x.key === key);
+      if (!l) return;
+      setAll(true);
+      const box = document.querySelector<HTMLDetailsElement>("[data-testid=full-record]");
+      if (box) box.open = true;
+      openLink(l);
+      setTimeout(() => document.querySelector(`[data-testid=trace-link][data-link="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "center" }), 60);
+    };
+    window.addEventListener("scalpel-open-link", on);
+    return () => window.removeEventListener("scalpel-open-link", on);
+  });
   const k = p.kept;
   const edit = !p.locked && !p.lead;
   const [code, setCode] = useState("");
@@ -130,7 +151,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
           );
         })}
       </ul>
-      {p.links.length > 8 && (
+      {p.links.length > 8 && !offFirst && (
         <button type="button" className="btn btn-ghost btn-sm mt-2" onClick={() => setAll((x) => !x)} data-testid="trace-show-all">
           <ChevronDown size={13} aria-hidden className={all ? "rotate-180" : ""} />{all ? "Show fewer" : `Show all ${p.links.length} people`}
         </button>

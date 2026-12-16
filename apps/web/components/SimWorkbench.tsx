@@ -42,7 +42,7 @@ export interface SavedView { version: number; pins: PinRef[]; ticks: string[]; b
 
 function PinBtn({ on, onClick, label = "Pin", testid = "pin" }: { on: boolean; onClick: () => void; label?: string; testid?: string }) {
   return (
-    <button type="button" onClick={onClick} disabled={on} className="btn btn-ghost btn-sm shrink-0" data-testid={testid}>
+    <button type="button" onClick={on ? undefined : onClick} aria-pressed={on} className="btn btn-ghost btn-sm shrink-0" data-testid={testid}>
       <Pin size={13} aria-hidden /> {on ? "Pinned" : label}
     </button>
   );
@@ -106,8 +106,9 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
     return [...m.entries()];
   }, [pins]);
 
-  const doCheck = () => go(async () => { if (alert) setCheck(await checkTraceAction(alert.id, pins)); });
-  const doSave = () => go(async () => {
+  // Never greyed out: with nothing pinned, a press says so.
+  const doCheck = () => { if (pending) return; if (!pins.length) { setMsg({ ok: false, text: "Pin a clue first." }); return; } go(async () => { if (alert) setCheck(await checkTraceAction(alert.id, pins)); }); };
+  const doSave = () => pending ? undefined : !pins.length ? setMsg({ ok: false, text: "Pin a clue first." }) : go(async () => {
     if (!alert) return;
     const seen = (await checkTraceAction(alert.id, pins)).signals.filter((x) => x.seen).map((x) => x.key);
     const r = await saveTraceAction(alert.id, pins, seen, note);
@@ -146,7 +147,7 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
                 </label>
               </>
             )}
-            <button type="submit" className="btn btn-primary" disabled={pending} data-testid="tool-run"><Search size={14} aria-hidden /> {pending ? "Looking up…" : "Look up"}</button>
+            <button type="submit" className="btn btn-primary" aria-busy={pending || undefined} data-testid="tool-run"><Search size={14} aria-hidden /> {pending ? "Looking up…" : "Look up"}</button>
           </form>
           {blank && <p className="mt-2 text-[13px] text-[var(--warn)]" data-testid="tool-blank">Type what to look up first: {cur[2].toLowerCase()}.</p>}
 
@@ -406,7 +407,7 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
           <p className="mt-1 text-[13px] muted">The AI looks up each of your clues again in Telco-A&apos;s records. It shows which signs of fraud your clues prove, with the data behind each, and what each action still needs. You still decide.</p>
           {alert && (
             <div className="mt-4 flex flex-wrap gap-2">
-              <button type="button" className="btn btn-ghost" onClick={doCheck} disabled={pins.length === 0 || pending} data-testid="ai-check"><ShieldCheck size={14} aria-hidden /> Check my trace</button>
+              <button type="button" className="btn btn-ghost" onClick={doCheck} aria-busy={pending || undefined} data-testid="ai-check"><ShieldCheck size={14} aria-hidden /> Check my trace</button>
             </div>
           )}
           {check && (
@@ -445,7 +446,7 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
             {locked ? <p className="mt-1 text-[13px] muted" data-testid="save-locked">{alert.id} is decided, so version {saved?.version} is locked as the evidence on file. You can still look things up.</p> : <>
             <p className="mt-1 text-[13px] muted">Saving writes your pins to the tamper-evident record. Your decision on {alert.id} will point to this version.</p>
             <input className="input mt-3" placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
-            <button type="button" className="btn btn-primary mt-3" onClick={doSave} disabled={pins.length === 0 || pending} data-testid="save-trace"><Save size={14} aria-hidden /> Save trace</button>
+            <button type="button" className="btn btn-primary mt-3" onClick={doSave} aria-busy={pending || undefined} data-testid="save-trace"><Save size={14} aria-hidden /> Save trace</button>
             </>}
             {msg && <p role="status" className={`mt-2 text-[13px] ${msg.ok ? "text-[var(--good)]" : "text-[var(--bad)]"}`} data-testid="save-result">{msg.text}</p>}
             <a href={`/telco/${alert.id}`} className="link mt-3 block text-[13.5px]">Back to {alert.id} to decide</a>

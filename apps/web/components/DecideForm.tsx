@@ -35,7 +35,7 @@ export function DecideForm({ suggest, alert, options, trace, labels, reasons, bl
   const ok = Boolean(act && check?.ready);
 
   return (
-    <ActForm action={telcoDecideAction} hidden={{ alert }} label="Record decision" variant="phone" testid="telco-decide" className="mt-3 space-y-4" disabled={!ok}>
+    <ActForm action={telcoDecideAction} hidden={{ alert }} label="Record decision" variant="phone" testid="telco-decide" className="mt-3 space-y-4" noButton={!ok}>
       {ready.length === 0 ? (
         <p className="rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13px] text-[var(--warn)]" data-testid="none-ready"><Lock size={13} className="mr-1 inline" aria-hidden />Your trace (version {trace.version}) doesn&apos;t hold enough clues for any option yet. Under each option, &quot;Find it&quot; opens the right tool in the workbench. Pin what you find, save again, and the option opens here.</p>
       ) : <p className="text-[12.5px] muted">Based on your trace, version {trace.version}. Pick your call, then show the pins it rests on.</p>}
@@ -43,8 +43,9 @@ export function DecideForm({ suggest, alert, options, trace, labels, reasons, bl
       <fieldset className="space-y-1.5">
         <legend className="label mb-1">1 · Your call</legend>
         {trace.actions.filter((x) => options.includes(x.action)).sort((x, y) => LADDER.indexOf(x.action) - LADDER.indexOf(y.action)).map((x) => (
-          <label key={x.action} data-ready={x.ready ? "yes" : "no"} data-testid={`opt-${x.action}`} className={`flex items-start gap-2.5 rounded-xl px-2.5 py-2 text-[14px] transition-colors ${x.ready ? "cursor-pointer hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" : "opacity-60"}`}>
-            <input type="radio" name="action" value={x.action} disabled={!x.ready} checked={act === x.action} onChange={() => { setAct(x.action); setAnswers({}); }} className="mt-1 accent-[var(--phone)]" data-testid={`t-option-${x.action}`} />
+          <label key={x.action} data-ready={x.ready ? "yes" : "no"} data-testid={`opt-${x.action}`} className={`flex items-start gap-2.5 rounded-xl px-2.5 py-2 text-[14px] transition-colors ${x.ready ? "cursor-pointer hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" : ""}`}>
+            {/* An option that isn't ready yet is text with its missing steps: nothing greyed out to click. */}
+            {x.ready ? <input type="radio" name="action" value={x.action} checked={act === x.action} onChange={() => { setAct(x.action); setAnswers({}); }} className="mt-1 accent-[var(--phone)]" data-testid={`t-option-${x.action}`} /> : <span className="mt-1 w-[13px] shrink-0" aria-hidden />}
             <span>{labels[x.action]}
               {!x.ready && <Steps x={x} alert={alert} prefix="Still missing" />}
               <BlastLine b={blasts[x.action]} action={x.action} />
@@ -115,7 +116,7 @@ export function DecideForm({ suggest, alert, options, trace, labels, reasons, bl
 
       <label className="block"><span className="label">Reason</span>
         <select name="reason" className="input mt-1" defaultValue="" required data-testid="t-reason">
-          <option value="" disabled>Pick a reason</option>
+          <option value="">Pick a reason</option>
           {reasons.filter(r => act === suggest || r !== "Signals match the suggestion").map((r) => <option key={r}>{r}</option>)}
         </select>
       </label>

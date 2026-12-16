@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { model, holderName, W, type AccountView } from "./world";
 import { aiView, clueClash, type Choice } from "./judge";
 import { party } from "./bank";
-import { inr, when } from "@/lib/format";
+import { inr, when, shownDiff } from "@/lib/format";
 import type { Desk, Decision } from "./desk";
 import { liveCase, liveOfTrails, type LiveCase } from "./live";
 import { magistrateState } from "./findings";
@@ -154,6 +154,13 @@ export function topUpOf(x: Pick<Decision, "holderCall" | "draft" | "choice" | "a
   return x.amount - x.draft.amount;
 }
 
+/** A hold above Scalpel's fair share only because of mule calls upstream (other accounts of the case): agreement
+ *  with Scalpel. The difference in paise (positive for a top-up), or null when the row isn't one. */
+export function upstreamOf(x: Pick<Decision, "topUp" | "draft" | "choice" | "amount">): number | null {
+  if (x.topUp !== "upstream" || x.choice !== "HOLD" || x.draft?.choice !== "HOLD" || x.draft.amount === null || x.amount === null) return null;
+  return x.amount - x.draft.amount;
+}
+
 /** After this many people's decisions on one kind of draft, Scalpel starts listening to how often they change it. */
 export const LISTEN_AFTER = 4;
 /** When people change at least this share of one kind of draft, Scalpel stops batching or pre-grouping that kind
@@ -166,8 +173,8 @@ export function learningView(d: Desk) {
   const drafted = d.decisions.filter((x) => x.draft && !x.by.startsWith("system"));
   const kinds = (["HOLD", "NO_HOLD", "SEND_BACK"] as Choice[]).map((c) => {
     const mine = drafted.filter((x) => x.draft!.choice === c);
-    // A mule call's top-up on Scalpel's own read is agreement, not an overrule (topUpOf).
-    const overruled = mine.filter((x) => x.choice !== c || (c === "HOLD" && x.amount !== x.draft!.amount && topUpOf(x) === null)).length;
+    // A mule call's top-up on Scalpel's own read, or one from mule calls upstream, is agreement, not an overrule.
+    const overruled = mine.filter((x) => x.choice !== c || (c === "HOLD" && x.amount !== x.draft!.amount && topUpOf(x) === null && upstreamOf(x) === null)).length;
     return { choice: c, drafts: mine.length, overruled, toPerson: mine.length >= LISTEN_AFTER && overruled / mine.length >= OVERRULE_SHARE };
   }).filter((k) => k.drafts > 0);
   return { kinds, topUps: drafted.filter((x) => topUpOf(x) !== null).length };
@@ -268,6 +275,9 @@ function sumOf(v: AccountView, lv: LiveCase | null, vs: Set<string>) {
 }
 const TYPE: Record<string, string> = { CURRENT: "Current", SALARY: "Salary", SAVINGS: "Savings" };
 
+/** Scalpel's doubt in one line: a fragment reads "I'm unsure of …"; a full sentence (a clash) reads "Unsure: …", one full stop. */
+export const doubtLine = (u: string) => /^[A-Z]/.test(u) ? `Unsure: ${u.trim().replace(/\.+$/, "")}.` : `I'm unsure of ${u.trim().replace(/\.+$/, "")}.`;
+
 /** Scalpel's draft plan for one case: every undecided account her saved trail reaches with ₹1,000 or more. */
 export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => string): DraftRow[] {
   const m = model();
@@ -344,7 +354,7 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
       flag, lean: null, fix: dr.ai.suggest === "HOLD" ? dr.ai.amount : 0, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
       evidence: ev,
       returned: back?.signoff ? { by: returnedBy(back.signoff.by), note: back.signoff.note } : null,
-      lane: "none", why1: oneLine(dr.choice, dr.amount, v, ai.clues ?? [], null), doubt: flag ?? (unsure[0] ? `I'm unsure of ${unsure[0]}.` : null),
+      lane: "none", why1: oneLine(dr.choice, dr.amount, v, ai.clues ?? [], null), doubt: flag ?? (unsure[0] ? doubtLine(unsure[0]) : null),
       sum: sumOf(v, lv, vs), proof: Math.floor(v.traced / 100) * 100, cap: ai.amount, model: mv,
     };
   });
@@ -378,7 +388,7 @@ export const BRIEF_TITLE: Record<BriefKey, string> = { path: "Money path", amoun
 export interface BriefCheck { key: BriefKey; title: string; pass: boolean; says: string; fact: string; must: boolean; spot: boolean }
 
 /** The record's view, as recordView() works it out (passed in to keep this file free of desk imports). */
-export interface BriefRecord { pathOk: boolean; firstFrom: string; within: boolean; traced: number; hold: number; carve: boolean; income: string | null; usable: boolean; failed: string[]; signed: boolean; magistrate: boolean; magistrateDue: number; magistrateLate: boolean; defect?: string | null; fair?: number | null }
+export interface BriefRecord { pathOk: boolean; firstFrom: string; within: boolean; traced: number; hold: number; carve: boolean; income: string | null; usable: boolean; failed: string[]; signed: boolean; magistrate: boolean; magistrateDue: number; magistrateLate: boolean; defect?: string | null; fair?: number | null; upstream?: boolean }
 
 /** What Scalpel passes or flags on a hold: the record's own checks, nothing wrong on purpose. Server only. */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -392,7 +402,7 @@ export const aiWrong = (r: BriefRecord, L: Lessons): BriefKey[] => BRIEF_KEYS.fi
 export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; to: string; amount: number; id: string } | null, police: { issuer: string; asked: string }, left: number, L: Lessons, changed = false): BriefCheck[] {
   const fact: Record<BriefKey, string> = {
     path: step ? `First step: ${step.from} → ${step.to}, ${inr(step.amount)} (${step.id})` : "No pinned payment leads into this account.",
-    amount: `Hold ${inr(r.hold)} · victims' money here ${inr(r.traced)}${r.fair != null && r.fair !== r.traced ? ` (own money spent first; fair share ${inr(r.fair)})` : ""}`,
+    amount: `Hold ${inr(r.hold)} · victims' money here ${inr(r.traced)}${r.fair != null && r.fair !== r.traced ? (r.upstream ? ` (Scalpel's fair share ${inr(r.fair)} ${r.traced >= r.fair ? "+" : "−"} ${inr(Math.abs(shownDiff(r.traced, r.fair)))} from mule calls upstream)` : ` (own money spent first; fair share ${inr(r.fair)})`) : ""}`,
     income: `${r.income ?? "No regular salary or pension comes into this account."} Left to use after the hold: ${inr(left)}.`,
     police: `${police.issuer} · signed: ${r.signed ? "yes" : "no"} · magistrate told: ${r.magistrate && !r.magistrateLate ? "yes" : r.magistrateLate ? (r.magistrate ? "late, after 24 hours" : "no, 24 hours have passed") : `not yet, due by ${when(r.magistrateDue)}`} · asks for ${police.asked}${r.failed.length && !r.usable ? ` · state court rule check: ${[...r.failed].sort((a, b) => Number(/HC|High Court/.test(b)) - Number(/HC|High Court/.test(a))).join(" ")}` : ""}`,
   };

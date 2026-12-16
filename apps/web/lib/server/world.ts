@@ -274,11 +274,14 @@ export function model(): Model {
 }
 
 /** The one source for every headline figure (landing, inbox, Meera's page). `held` maps account to amount held. */
-export function headline(held: Map<string, number> = new Map(), here?: number) {
+export function headline(held: Map<string, number> = new Map(), here?: number, caps?: Map<string, number>) {
   const cs = model().cases;
   // `here`: the desk's own figure from lib/server/money.ts (allHere). Pass it wherever a desk is loaded.
   const catchable = here ?? cs.reduce((s, c) => s + c.catchable, 0);
-  const heldOfIt = cs.reduce((s, c) => s + Object.entries(c.shareOf).reduce((t, [a, v]) => t + Math.min(v, held.get(a) ?? 0), 0), 0);
+  // `caps`: each held account's traced money on the basis its hold was sized on (lib/server/money.ts holdBasis).
+  // Without it, the static trace's share is the cap.
+  const heldOfIt = caps ? [...held.entries()].reduce((t, [a, v]) => t + Math.min(caps.get(a) ?? 0, v), 0)
+    : cs.reduce((s, c) => s + Object.entries(c.shareOf).reduce((t, [a, v]) => t + Math.min(v, held.get(a) ?? 0), 0), 0);
   return { complaints: W.complaints.length, cases: cs.length, reported: cs.reduce((s, c) => s + c.reported, 0), catchable, held: Math.min(heldOfIt, catchable), unheld: Math.max(0, catchable - heldOfIt) };
 }
 

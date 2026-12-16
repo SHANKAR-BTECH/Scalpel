@@ -11,7 +11,7 @@ export function LeaDecideForm({ req, numbers, from, to, reasons, ready }: {
   const [out, setOut] = useState<"RELEASE" | "NARROW" | "REFUSE" | null>(null);
   const missing = [!ready.officer && "look the officer up", out !== "REFUSE" && !ready.callback && "call the station back"].filter(Boolean) as string[];
   return (
-    <ActForm action={leaDecideAction} hidden={{ req }} label="Send the answer" variant="phone" testid="lea-decide" className="mt-3 space-y-3" disabled={!out}>
+    <ActForm action={leaDecideAction} hidden={{ req }} label="Send the answer" variant="phone" testid="lea-decide" className="mt-3 space-y-3" blocked={out ? null : "Pick an answer first."}>
       <fieldset className="space-y-1.5 text-[14px]">
         {([["RELEASE", "Release as asked"], ["NARROW", "Release less than asked"], ["REFUSE", "Refuse"]] as const).map(([k, l]) => (
           <label key={k} className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]">
@@ -34,7 +34,7 @@ export function LeaDecideForm({ req, numbers, from, to, reasons, ready }: {
       )}
       <label className="block"><span className="label">Reason</span>
         <select name="reason" className="input mt-1" defaultValue="" data-testid="lea-reason">
-          <option value="" disabled>Pick a reason…</option>
+          <option value="">Pick a reason…</option>
           {reasons.map((r) => <option key={r}>{r}</option>)}
         </select>
       </label>
