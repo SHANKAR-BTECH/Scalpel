@@ -10,6 +10,11 @@ export function inr(p: number, opts: { paise?: boolean } = {}): string {
  *  on screen to the rupee. */
 export const shownDiff = (a: number, b: number) => Math.floor(Math.round(a) / 100) * 100 - Math.floor(Math.round(b) / 100) * 100;
 
+/** A plan row's "+" top-up as the screen shows it: what mule calls (hers, or upstream) add to Scalpel's fair share.
+ *  On an unsigned mule row it is what a Sign would record. Every row of the plan uses this, batch rows included. */
+export const rowTopUp = (r: { choice: string; amount: number; draft: number; ifMule: number }, unsignedMule = false) =>
+  r.choice === "HOLD" ? shownDiff(unsignedMule ? r.ifMule : r.amount, r.draft) : 0;
+
 export function inrShort(p: number): string {
   const r = p / 100;
   // Rounded down like every other figure, so a short form never reads more than the exact one.

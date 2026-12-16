@@ -3,7 +3,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { MemoryStore, useStore } from "@/lib/server/store";
 import { desk, sendPlan, resetDemo, decide, reviewBrief, proposeReturn } from "@/lib/server/desk";
-import { caseMoney } from "@/lib/server/money";
+import { caseMoney, fairAccount, holdBasis } from "@/lib/server/money";
+import { draftPlan } from "@/lib/server/coworker";
+import { rowTopUp, shownDiff, inr } from "@/lib/format";
 import { REVIEW_CHECKS } from "@/lib/server/review";
 import { caseProof } from "@/lib/server/proof";
 import { model, holderName, caseById } from "@/lib/server/world";
@@ -91,5 +93,28 @@ describe("F3: Meera's figures after a return agree with the rest of the site", (
     const held = p.totals.team - p.totals.overTeam - rowSum("waiting") - rowSum("returned");
     expect(rowSum("returned")).toBe(197375_00);
     expect(held).toBe(d.holds.filter((h) => h.caseId === id && h.hold.state === "ACTIVE").reduce((x, h) => x + h.hold.amount, 0));
+  });
+});
+
+describe("F4: every per-account hold figure shows its top-up", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("the plan's \"+ from your mule calls\" equals the sum of every row's \"+\", batch included; Tenzin's /mules figures show the upstream top-up", async () => {
+    const id = "CASE-001";
+    await traceIt(priya, id);
+    await signAll(priya, id);
+    const rows = draftPlan(await desk(), id, (x) => x);
+    const fair = rows.reduce((t, r) => t + (r.choice === "HOLD" ? Math.min(r.draft, r.amount) : 0), 0);
+    const holds = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.amount : 0), 0);
+    const shown = rows.filter((r) => !r.emptied).map((r) => rowTopUp(r, r.group === "mule" && !(r.call && !r.stale))).filter((x) => x >= 100);
+    expect(shown.length).toBeGreaterThan(3);
+    expect(inr(shown.reduce((t, x) => t + x, 0))).toBe(inr(holds - fair));
+    // Tenzin's top-up from the mule calls upstream, on the figure /mules prints.
+    await sendPlan(priya, id, [], { opened: rows.map((r) => r.account) });
+    const d0 = await desk();
+    const tenzin = [...model().accounts.values()].find((v) => holderName(v.a) === "Tenzin Pandey")!.a.id;
+    await approve(d0.pendingByAccount.get(tenzin)!.pid);
+    const d = await desk();
+    expect(shownDiff(holdBasis(d, id, tenzin).traced, fairAccount(d, id, tenzin).traced)).toBe(27108_00);
+    expect(d.holdByAccount.has(tenzin)).toBe(true);
   });
 });
