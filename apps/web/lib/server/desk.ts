@@ -1678,8 +1678,8 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   // records), with a clock to say whether it held the money. Links he ruled out are left off.
   const { alertTrace } = await import("./telcotrace");
   // A re-verify stops the line's outgoing calls too: the bank hears the same money links, on the same clock.
-  const handLinks = cutsLine || act === "REVERIFY" ? alertTrace(dk, a).links.filter((l) => l.paid && l.paidAt && l.caseId && !l.alsoOn && (l.review?.verdict === "kept" || opts.verdicts?.[l.key] === "putback"))
-    .map((l) => ({ caseId: l.caseId!, who: l.who, paid: l.paid!, paidAt: l.paidAt!, stillHere: l.stillHere ?? 0 })) : [];
+  const handLinks = alertTrace(dk, a).links.filter((l) => handsOver(act, l, opts.verdicts?.[l.key] === "putback"))
+    .map((l) => ({ caseId: l.caseId!, who: l.who, paid: l.paid!, paidAt: l.paidAt!, stillHere: l.stillHere ?? 0 }));
   const hid = id("HO");
   if (handLinks.length) drafts.push({ at: now, actor: u.id, type: "TELCO_HANDOFF", caseId, payload: { hid, alert: a.id, action: act, ceir: asked, due: now + HANDOFF_CLOCK, links: handLinks } });
   if (reviewAfter.length) drafts.push({ at: now, actor: u.id, type: "RULEOUT_REVIEW", caseId, payload: { rid: id("RR"), tid, alert: a.id, links: reviewAfter } });
@@ -1895,6 +1895,13 @@ export async function telcoCount(u: User, alertId: string, typed: string): Promi
   return { message: `Your count matches the records: ${n} ${ev.count.unit}.` };
 }
 
+/** Which paid links the bank hears about. A cut: the links kept (or about to be). A re-verify cuts no one and skips
+ *  the cross-check, so every paid link not ruled out goes over; the bank checks each one itself. Money links only. */
+function handsOver(act: TAction, l: { paid?: number | null; paidAt?: number | null; caseId?: string | null; alsoOn?: unknown; review?: { verdict: string } | null; key: string }, keptNow: boolean): boolean {
+  if (!l.paid || !l.paidAt || !l.caseId || l.alsoOn) return false;
+  if (act === "REVERIFY") return l.review?.verdict !== "ruled-out";
+  return (CUTS_LINE as readonly string[]).includes(act) && (l.review?.verdict === "kept" || keptNow);
+}
 export interface PrecheckLine { label: string; text: string; tone: "bad" | "warn" | "good" | "plain" }
 /** The pre-send check: everything his call will do, read back from the record before it goes out. */
 const willKeepN = (d: Desk, a: NonNullable<ReturnType<typeof alertById>>, uid: string) => acceptRestDrafts(d, a, uid, 0).length;
@@ -1917,7 +1924,9 @@ export async function telcoPrecheck(u: User, alertId: string, action: string, ce
   const cutsLine = (CUTS_LINE as readonly string[]).includes(act);
   const light = LIGHT_STEPS.includes(act);
   const reportN = reportableLinks(d, a).length;
-  const hand = cutsLine || act === "REVERIFY" ? at.links.filter((l) => l.paid && l.caseId && !l.alsoOn && l.review?.verdict === "kept") : [];
+  // The same set the record hands over: on a cut, the links kept now plus those kept on the AI's rule when he records.
+  const willKeep = new Set(acceptRestDrafts(d, a, u.id, 0).map((x) => (x.payload as { link: string }).link));
+  const hand = at.links.filter((l) => handsOver(act, l, willKeep.has(l.key)));
   const cases = [...new Set(hand.map((l) => l.caseId!))];
   const paidOut = at.links.filter((l) => l.paid && !l.alsoOn && l.review?.verdict === "ruled-out");
   const checked = paidOut.filter(l => l.review?.code && l.review.code !== "OTHER");
@@ -1948,7 +1957,6 @@ export async function telcoPrecheck(u: User, alertId: string, action: string, ce
     ...(cutsLine && a.reportable && reportN ? [{ label: "DoT report", text: `${reportN} linked phone${reportN === 1 ? "" : "s"} can be reported (you choose below).`, tone: "plain" as const }] : []),
     { label: "Sign-off", text: ravi.length === 1 && ravi[0] === "" ? `Takes effect now. Ravi Menon reviews the ${checked.length} rule-out${checked.length === 1 ? "" : "s"} the records confirmed afterwards; if he puts ${checked.length === 1 ? "it" : "them"} back, the bank is told.` : ravi.length ? `Ravi Menon signs it on his own login, because ${ravi.join(" and ")}. Nothing changes on the network until he does.` : "Takes effect when you record it.", tone: ravi.length ? "warn" : "plain" },
   ];
-  const willKeep = new Set(acceptRestDrafts(d, a, u.id, 0).map((x) => (x.payload as { link: string }).link));
   const open = cutsLine ? paidAll.filter((l) => !l.review && !willKeep.has(l.key)) : [];
   return { lines, missing: [...(LIGHT_STEPS.includes(act) ? [] : evidenceGaps(d, a.id, u.id)), ...(open.length ? [`Give every paid link a verdict before cutting the line: ${open.length} left.`] : [])], ravi: ravi.filter(Boolean) };
 }
