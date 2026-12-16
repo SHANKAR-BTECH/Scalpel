@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft, Bot, Mail } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
-import { desk, LEA_REASONS } from "@/lib/server/desk";
+import { desk, LEA_REASONS_FOR } from "@/lib/server/desk";
 import { leaById, leaPreRead, leaDay, LEA_MAX_DAYS } from "@/lib/server/lea";
 import { ActForm } from "@/components/ActForm";
 import { LeaDecideForm } from "@/components/LeaDecideForm";
@@ -103,7 +103,7 @@ export default async function PoliceRequest({ params }: { params: Promise<{ id: 
                 {done.numbers.length > 0 && <a href={`/api/lea/${r.id}`} className="btn btn-sm mt-3" download data-testid="lea-download">Download the file for {r.officer} (CSV)</a>}
               </div>
             ) : lead ? <p>Imran checks and answers the request.</p> : (
-              <LeaDecideForm req={r.id} numbers={r.numbers} from={leaDay(r.from)} to={leaDay(r.to)} reasons={LEA_REASONS} ready={{ officer: Boolean(officer), callback: Boolean(callback), looked: r.numbers.filter((n) => numberCheck(n)) }} />
+              <LeaDecideForm req={r.id} numbers={r.numbers} from={leaDay(r.from)} to={leaDay(r.to)} reasons={LEA_REASONS_FOR} ready={{ officer: Boolean(officer), callback: Boolean(callback), looked: r.numbers.filter((n) => numberCheck(n)) }} />
             )}
           </section>
         </div>

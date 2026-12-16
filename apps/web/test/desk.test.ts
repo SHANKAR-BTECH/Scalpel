@@ -2358,3 +2358,17 @@ describe("Court round 4 F4: a re-verify hands over the paid links not ruled out;
     expect(hears!.text.startsWith(`${kept + more} payment`)).toBe(true);
   });
 });
+
+describe("Court round 4 F6: a record request's reason fits its answer", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("release 'because the station did not send it' is refused; a fitting reason goes through", async () => {
+    const { LEA_REASONS_FOR } = await import("@/lib/server/desk");
+    expect(LEA_REASONS_FOR.RELEASE).toEqual(["The request checks out", "Other"]);
+    await leaOfficer(imran, "LEA-1", "ajay kumar");
+    await leaCallback(imran, "LEA-1");
+    for (const n of leaById("LEA-1")!.numbers) await leaNumber(imran, "LEA-1", n);
+    await expect(leaDecide(imran, "LEA-1", "RELEASE", [], "", "", "The station did not send it", "")).rejects.toThrow(/doesn't fit this answer/);
+    await expect(leaDecide(imran, "LEA-1", "REFUSE", [], "", "", "The request checks out", "This one is refused for a test reason.")).rejects.toThrow(/doesn't fit this answer/);
+    expect((await leaDecide(imran, "LEA-1", "RELEASE", [], "", "", "The request checks out", "")).message).toMatch(/Released 2 numbers/);
+  });
+});

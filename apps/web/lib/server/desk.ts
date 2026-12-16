@@ -177,6 +177,12 @@ export interface LeaCheck { req: string; kind: "officer" | "callback" | "number"
 /** His answer to a police request. Flags are mistakes the desk itself can see (never hidden truth). */
 export interface LeaDecision { req: string; outcome: LeaOutcome; numbers: string[]; from: number; to: number; reason: string; note: string; flags: string[]; hash: string | null; by: string; at: number }
 export const LEA_REASONS = ["The request checks out", "Some numbers are not in the case", "Dates wider than the purpose needs", "Rank below Superintendent of Police", "The station did not send it", "No FIR or case behind it", "Other"] as const;
+/** The reasons that fit each answer to a police request: a release never rests on a reason to refuse. */
+export const LEA_REASONS_FOR: Record<"RELEASE" | "NARROW" | "REFUSE", (typeof LEA_REASONS)[number][]> = {
+  RELEASE: ["The request checks out", "Other"],
+  NARROW: ["Some numbers are not in the case", "Dates wider than the purpose needs", "Other"],
+  REFUSE: ["Rank below Superintendent of Police", "The station did not send it", "No FIR or case behind it", "Other"],
+};
 
 /** A group action on the "sister" SIMs of one alert (bought on the same ID or in the same batch). */
 export interface TelcoGroup { gid: string; alert: string; anchor: string; action: GroupAction; sims: string[]; outcome: "DONE" | "REFUSED"; refused: string[]; note: string; by: string; at: number }
@@ -2664,6 +2670,8 @@ export async function leaDecide(u: User, reqId: string, outcome: string, numbers
   const { r, s, now, mine } = await leaState(u, reqId);
   must(outcome === "RELEASE" || outcome === "NARROW" || outcome === "REFUSE", "Pick release, release less, or refuse.");
   must((LEA_REASONS as readonly string[]).includes(reason), "Pick a reason.");
+  const fits = LEA_REASONS_FOR[outcome as keyof typeof LEA_REASONS_FOR];
+  must((fits as string[]).includes(reason), `That reason doesn't fit this answer. Pick one of: ${fits.join("; ")}.`);
   const off = [...mine].reverse().find((x) => x.kind === "officer");
   must(off, "Look the officer up in the directory first.");
   const cb = mine.find((x) => x.kind === "callback");
