@@ -1018,7 +1018,7 @@ test("Priya rules a money move 'not scam money': Scalpel re-runs the trace, hold
   test.setTimeout(90_000);
   const p = await as(browser, "priya");
   await startTrace(p);
-  const before = await p.getByTestId("held-total").innerText();
+  const before = await p.getByTestId("held-total").textContent() ?? "";
   // An arrow into an account Scalpel drafted a hold on.
   await expect(p.getByTestId("replay-trace")).toBeVisible({ timeout: 20_000 });
   const held = await p.locator("[data-testid=plan-row][data-draft=HOLD]").evaluateAll((xs) => xs.map((x) => x.getAttribute("data-account")));
