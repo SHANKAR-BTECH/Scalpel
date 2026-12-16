@@ -18,6 +18,8 @@ export interface AlertDeskProps {
   alert: string; title: string; labels: Record<TAction, string>; reasons: readonly string[];
   /** The handset block's label when DoT is not asked for the national block (CEIR). */
   barLocal?: string;
+  /** The reasons that fit each call (the server refuses any other). */
+  reasonsFor?: Record<TAction, readonly string[]>;
   ai: { suggest: TAction; confidence: number; drivers: string[] };
   hurt: { action: TAction; genuine: number; line: string; second: boolean; high: boolean }[];
   checks: AutoCheck[] | null;
@@ -67,7 +69,9 @@ export function AlertDesk(p: AlertDeskProps) {
   const [act, setAct] = useState<TAction | null>(null);
   const [storedReason, setReason] = useState("");
   // Agreeing with the AI: its reason is filled in. Disagreeing: he picks his own.
-  const reason = act !== p.ai.suggest && storedReason === "Signals match the suggestion" ? "" : storedReason || (act && act === p.ai.suggest && !p.hideAi ? "Signals match the suggestion" : "");
+  // Only the reasons that fit the picked call are listed; one that no longer fits is cleared.
+  const fitting = (act && p.reasonsFor ? p.reasonsFor[act] : p.reasons).filter((r) => act === p.ai.suggest || r !== "Signals match the suggestion");
+  const reason = act !== p.ai.suggest && storedReason === "Signals match the suggestion" ? "" : storedReason && !fitting.includes(storedReason) ? "" : storedReason || (act && act === p.ai.suggest && !p.hideAi ? "Signals match the suggestion" : "");
   const [note, setNote] = useState("");
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [check, setCheck] = useState<CallCheck | null>(null);
@@ -294,7 +298,7 @@ export function AlertDesk(p: AlertDeskProps) {
           <div className="flex flex-wrap gap-3">
             <select name="reason" className="input max-w-[360px]" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="desk-reason">
               <option value="">Why (pick one)…</option>
-              {p.reasons.filter(r => act === p.ai.suggest || r !== "Signals match the suggestion").map((r) => <option key={r} value={r}>{r}</option>)}
+              {fitting.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
             <input value={note} onChange={e => setNote(e.target.value)} placeholder={reason === "Other" ? "Your reason, in your words" : "Anything Ravi should know? (optional)"} className="input min-w-[200px] flex-1" data-testid="desk-note" />
             <input type="hidden" name="note" value={[citing.length ? `Citing: ${citing.join("; ")}.` : "", note.trim()].filter(Boolean).join(" ")} />

@@ -16,7 +16,7 @@ import { model, policyNow, START, W, isProtectedNumber, holderName, GATEWAY, typ
 import type { User } from "@/lib/users";
 import { isLead } from "@/lib/users";
 import { aiView, REASONS, SIGNOFF_AT, CHOICE_LABEL, type Choice } from "./judge";
-import { alertById, alertForTarget, alertShown, traceLinks, paymentOwner, ACTION_LABEL, actLabel, TREASONS, TELCO_PEERS, LIGHT_STEPS, LADDER, type TAction, type Linked } from "./telco";
+import { alertById, alertForTarget, alertShown, traceLinks, paymentOwner, ACTION_LABEL, actLabel, TREASONS, TREASONS_FOR, reasonsFor, TELCO_PEERS, LIGHT_STEPS, LADDER, type TAction, type Linked } from "./telco";
 import { returnById, returnShown, returnCheck, outcomeLabel, type ReturnOutcome, type ReturnCheckKind } from "./returns";
 import { dotDraft, checkDraft, REPORTED } from "./drafts";
 import { leaById, officerLookup, LEA_MAX_DAYS, RANK_OK, type LeaOutcome } from "./lea";
@@ -159,6 +159,16 @@ export interface TelcoLink { alert: string; to: string; ok: boolean; docs: strin
 export interface ReturnCheck { rid: string; kind: ReturnCheckKind; lines: string[]; by: string; at: number }
 export interface ReturnDecision { rid: string; outcome: ReturnOutcome; numbers: string[]; reason: string; note: string; flags: string[]; by: string; at: number }
 export const RETURN_REASONS = ["The ID matches the record", "The ID does not match the record", "The evidence still holds", "The evidence was wrong: a genuine customer", "Only the reporter's own line is hers", "Other"] as const;
+type ReturnReason = (typeof RETURN_REASONS)[number];
+/** The reasons that fit each outcome on a returning customer or a report. */
+export const RETURN_REASONS_FOR: Record<ReturnOutcome, ReturnReason[]> = {
+  CUT_OTHERS: ["Only the reporter's own line is hers", "Other"],
+  RESTORE: ["The ID matches the record", "The evidence was wrong: a genuine customer", "Other"],
+  DISCONNECT: ["The ID does not match the record", "The evidence still holds", "Other"],
+  KEEP: ["The ID does not match the record", "The evidence still holds", "Other"],
+};
+/** The reasons listed for an item: every reason that fits one of its own outcomes, in one order. */
+export const returnReasonsOf = (options: ReturnOutcome[]): ReturnReason[] => RETURN_REASONS.filter((x) => options.some((o) => RETURN_REASONS_FOR[o].includes(x)));
 /** A report draft he signed: the lines he kept, each with the pin it rests on. */
 export interface SignedDraft { alert: string; lines: { text: string; pin: string }[]; removed: number; hash: string; by: string; at: number }
 
@@ -1564,6 +1574,11 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   must(!waiting || opts.signedBy, `This alert is waiting for a second analyst's sign-off on ${lc(ACTION_LABEL[waiting?.action ?? "CLOSE"])}.`);
   const tr = dk.traces.get(a.id);
   must(tr, "Build and save your trace in the workbench before deciding.");
+  // The reasons that fit the call ("Signals match the suggestion" is checked against the AI's suggestion below).
+  must((TREASONS_FOR[act] as string[]).includes(reason), `That reason doesn't fit this call. Pick one of: ${reasonsFor(act, a.ai.suggest).join("; ")}.`);
+  // "The genuine owner lost the SIM" must be what his own trace shows: a long-time owner's SIM, swapped.
+  must(reason !== "Genuine owner lost the SIM (swap)" || checkTrace(a.id, tr.pins).pins.some((m) => m.kind === "swap" && m.positive && m.says === "a long-time owner's SIM was swapped"),
+    "The SIM papers show a new connection, not a long-time owner. Pick another reason.");
   const ready = checkTrace(a.id, tr.pins).actions.find((x) => x.action === act);
   must(ready?.ready, `Your saved trace doesn't yet support this. Still missing: ${ready?.missing.join("; ")}.`);
   // Commit first: the pins his call rests on, and an answer for every pin of his that argues against it.
@@ -2698,6 +2713,7 @@ export async function returnDecide(u: User, rid: string, outcome: string, rawNum
   must(r, "Unknown item.");
   must((r.options as string[]).includes(outcome), "Pick one of the outcomes.");
   must((RETURN_REASONS as readonly string[]).includes(reason), "Pick a reason.");
+  must((RETURN_REASONS_FOR[outcome as ReturnOutcome] as string[]).includes(reason), `That reason doesn't fit "${outcomeLabel(r.id, outcome as ReturnOutcome)}". Pick one of: ${RETURN_REASONS_FOR[outcome as ReturnOutcome].join("; ")}.`);
   must(note.trim().length >= 10, "Write what you checked and what you will tell the customer (at least a sentence).");
   const s = await store();
   const now = await demoNow(s);

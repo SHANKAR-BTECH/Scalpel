@@ -27,8 +27,8 @@ export interface LinkedView { msisdn: string; name: string; account: string; cas
 
 export interface BlastView { lines: string[]; genuine: number; second: boolean }
 
-export function NumberTrace({ lead = false, a, view, labels, reasons, done, packetAt, linked, now, trace, needs, blasts = {}, groups = [], groupLog = [], shops = [], groupLabels = {}, peers = [] }: {
-  lead?: boolean; a: Alert; view: TraceView; labels: Record<TAction, string>; reasons: readonly string[];
+export function NumberTrace({ lead = false, a, view, labels, reasons, reasonsFor, done, packetAt, linked, now, trace, needs, blasts = {}, groups = [], groupLog = [], shops = [], groupLabels = {}, peers = [] }: {
+  lead?: boolean; a: Alert; view: TraceView; labels: Record<TAction, string>; reasons: readonly string[]; reasonsFor?: Record<TAction, readonly string[]>;
   done: DoneView | null; packetAt: number | null; linked: LinkedView[]; now: number; trace: TraceSummary | null; needs?: TraceSummary["actions"];
   blasts?: Partial<Record<TAction, BlastView>>; groups?: GroupView[]; groupLog?: GroupLogView[]; shops?: ShopView[]; groupLabels?: Record<string, string>; peers?: readonly string[];
 }) {
@@ -114,7 +114,7 @@ export function NumberTrace({ lead = false, a, view, labels, reasons, done, pack
               </ul>
             </div>
           ) : (
-            <DecideForm suggest={a.ai.suggest} alert={a.id} options={a.options} trace={trace} labels={labels} reasons={reasons} blasts={blasts} peers={peers}
+            <DecideForm suggest={a.ai.suggest} alert={a.id} options={a.options} trace={trace} labels={labels} reasons={reasons} reasonsFor={reasonsFor} blasts={blasts} peers={peers}
               ceirOffer={a.options.includes("BAR_IMEI")} linked={linked} reportable={a.reportable} Steps={Steps} BlastLine={BlastLine} />
           )}
         </section>

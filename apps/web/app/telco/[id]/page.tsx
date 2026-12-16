@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { W } from "@/lib/server/world";
-import { alertById, alertShown, traceView, byLadder, ACTION_LABEL, actLabel, TREASONS, TELCO_PEERS, LIGHT_STEPS } from "@/lib/server/telco";
+import { alertById, alertShown, traceView, byLadder, ACTION_LABEL, actLabel, TREASONS, TREASONS_FOR, TELCO_PEERS, LIGHT_STEPS } from "@/lib/server/telco";
 import { WatchLink, DraftPanel } from "@/components/Slice3Panels";
 import { dotDraft, REPORTED } from "@/lib/server/drafts";
 import { NumberTrace } from "@/components/NumberTrace";
@@ -232,7 +232,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
           const pend = [...d.telcoPending].reverse().find((x) => x.alert === a.id);
           const ran = Boolean(tr?.pins.some((x) => x.kind === "police"));
           const opts = byLadder((chk ?? checkTrace(a.id, [])).actions.filter((x) => a.options.includes(x.action)));
-          return <AlertDesk alert={a.id} title={a.title} labels={ACTION_LABEL} barLocal={actLabel("BAR_IMEI", false)} reasons={TREASONS}
+          return <AlertDesk alert={a.id} title={a.title} labels={ACTION_LABEL} barLocal={actLabel("BAR_IMEI", false)} reasons={TREASONS} reasonsFor={TREASONS_FOR}
             ai={hideAi ? { suggest: a.options[0]!, confidence: 0, drivers: [] } : { suggest: a.ai.suggest, confidence: a.ai.confidence, drivers: a.ai.drivers }}
             hurt={a.options.map((o) => ({ action: o, genuine: blasts[o]!.genuine, line: LIGHT_STEPS.includes(o) ? (blasts[o]!.lines[0] ?? "").split(". ")[0]!.replace(/\.$/, "") + "." : blasts[o]!.lines[1] ?? blasts[o]!.lines[0] ?? "", second: blasts[o]!.second, high: highImpact(a, o) }))}
             checks={ran ? autoChecks(a.id).checks : null}
@@ -310,7 +310,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         <summary className="cursor-pointer text-[14px] font-medium">More tools</summary>
       <div className="mt-3">
         {hideAi ? <p className="text-[13px] muted" data-testid="tools-hidden">The workbench shows the AI&apos;s suggestion and the analyst&apos;s pins: it opens {pendNow ? "after you record your own call" : "when the analyst asks you to sign and you have recorded your own call"}.</p> : <NumberTrace lead={lead}
-          a={a} view={traceView(a)} labels={ACTION_LABEL} reasons={TREASONS} now={d.now} trace={trace} needs={checkTrace(a.id, []).actions} packetAt={d.packets.get(a.id) ?? null}
+          a={a} view={traceView(a)} labels={ACTION_LABEL} reasons={TREASONS} reasonsFor={TREASONS_FOR} now={d.now} trace={trace} needs={checkTrace(a.id, []).actions} packetAt={d.packets.get(a.id) ?? null}
           blasts={blasts} peers={TELCO_PEERS} groups={groups} groupLog={groupLog} shops={shops} groupLabels={GROUP_LABEL}
           linked={reportableLinks(d, a).map((l) => ({ ...l, band: BAND[band(l.msisdn)] ?? band(l.msisdn) }))}
           done={t ? { action: actLabel(t.action, t.ceir), agreed: t.agreed, lighter: Boolean(t.lighter), reason: t.reason, note: t.note, by: userById(t.by)?.name ?? t.by, at: t.at, reported: t.reported, second: t.second } : null}

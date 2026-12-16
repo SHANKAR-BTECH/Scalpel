@@ -11,8 +11,8 @@ import { ActForm } from "./ActForm";
 import { callCheckAction, telcoDecideAction } from "@/app/actions";
 import type { BlastView, LinkedView, TraceSummary } from "./NumberTrace";
 
-export function DecideForm({ suggest, alert, options, trace, labels, reasons, blasts, peers, ceirOffer, linked, reportable, Steps, BlastLine }: {
-  suggest: TAction; alert: string; options: TAction[]; trace: TraceSummary & { meanings: PinMeaning[] }; labels: Record<TAction, string>; reasons: readonly string[];
+export function DecideForm({ suggest, alert, options, trace, labels, reasons, reasonsFor, blasts, peers, ceirOffer, linked, reportable, Steps, BlastLine }: {
+  suggest: TAction; alert: string; options: TAction[]; trace: TraceSummary & { meanings: PinMeaning[] }; labels: Record<TAction, string>; reasons: readonly string[]; reasonsFor?: Record<TAction, readonly string[]>;
   blasts: Partial<Record<TAction, BlastView>>; peers: readonly string[]; ceirOffer: boolean; linked: LinkedView[]; reportable: boolean;
   Steps: React.ComponentType<{ x: TraceSummary["actions"][number]; alert: string; prefix: string }>;
   BlastLine: React.ComponentType<{ b?: BlastView; action: TAction }>;
@@ -117,7 +117,7 @@ export function DecideForm({ suggest, alert, options, trace, labels, reasons, bl
       <label className="block"><span className="label">Reason</span>
         <select name="reason" className="input mt-1" defaultValue="" required data-testid="t-reason">
           <option value="">Pick a reason</option>
-          {reasons.filter(r => act === suggest || r !== "Signals match the suggestion").map((r) => <option key={r}>{r}</option>)}
+          {(act && reasonsFor ? reasonsFor[act] : reasons).filter(r => act === suggest || r !== "Signals match the suggestion").map((r) => <option key={r}>{r}</option>)}
         </select>
       </label>
       <input name="note" placeholder="Note (what you checked)" className="input" />

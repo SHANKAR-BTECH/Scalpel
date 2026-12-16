@@ -3,7 +3,7 @@ import { TickAllButHers } from "@/components/TickAllButHers";
 import { notFound } from "next/navigation";
 import { ChevronLeft, Inbox, History } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
-import { desk, RETURN_REASONS } from "@/lib/server/desk";
+import { desk, returnReasonsOf } from "@/lib/server/desk";
 import { returnById, returnShown, returnCheck, outcomeLabel, CHECK_LABEL } from "@/lib/server/returns";
 import { ACTION_LABEL } from "@/lib/server/telco";
 import { checkTrace } from "@/lib/server/tracecheck";
@@ -106,7 +106,7 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
                 </fieldset>
               )}
               <label className="block"><span className="label">Reason</span>
-                <select name="reason" className="input mt-1" defaultValue="" data-testid="ret-reason"><option value="">Pick a reason…</option>{RETURN_REASONS.map((x) => <option key={x}>{x}</option>)}</select>
+                <select name="reason" className="input mt-1" defaultValue="" data-testid="ret-reason"><option value="">Pick a reason…</option>{returnReasonsOf(r.options).map((x) => <option key={x}>{x}</option>)}</select>
               </label>
               <textarea name="note" className="input min-h-[72px]" placeholder="What you checked, and what the customer will be told" data-testid="ret-note" />
             </ActForm>

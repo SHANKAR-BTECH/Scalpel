@@ -49,6 +49,19 @@ export const TREASONS = [
   "Would cut off genuine customers",
   "Other",
 ] as const;
+export type TReason = (typeof TREASONS)[number];
+
+/** The reasons that fit each call. A light step names its own footing; a step that cuts or labels never uses a light
+ *  step's reason. "Signals match the suggestion" fits only the AI's own suggestion (checked where the call is known). */
+const LIGHT_REASON: Partial<Record<TAction, TReason[]>> = {
+  REVERIFY: ["Genuine owner lost the SIM (swap)", "Other"],
+  KEEP_LIVE: ["Police asked to keep it live", "Other"],
+};
+const LIGHT_ONLY: readonly string[] = ["Genuine owner lost the SIM (swap)", "Police asked to keep it live"];
+export const TREASONS_FOR: Record<TAction, TReason[]> = Object.fromEntries((Object.keys(ACTION_LABEL) as TAction[]).map((act) =>
+  [act, LIGHT_REASON[act] ? ["Signals match the suggestion", ...LIGHT_REASON[act]!] : TREASONS.filter((r) => !LIGHT_ONLY.includes(r))])) as Record<TAction, TReason[]>;
+/** The reasons listed (and accepted) for one call. */
+export const reasonsFor = (act: TAction, suggest: TAction): TReason[] => TREASONS_FOR[act].filter((r) => act === suggest || r !== "Signals match the suggestion");
 
 export interface Gauge { label: string; text: string; level: number; bad: boolean }
 export interface TraceSim { msisdn: string; kycName: string; activatedAt: number; calls: number }

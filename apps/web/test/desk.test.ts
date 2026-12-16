@@ -2183,3 +2183,34 @@ describe("Court round 3 F5: the national block is part of the blind call and the
     expect(on.lines.find((l) => l.label === "Your call")!.text).toMatch(/CEIR/);
   });
 });
+
+describe("Court round 3 F6: reasons fit the call, and a reason the record contradicts is refused", () => {
+  beforeEach(() => useStore(new MemoryStore()));
+  it("re-verify with 'genuine owner lost the SIM' is refused on a new connection (SIM-1) and accepted on a long-time owner (SIM-2)", async () => {
+    const { aiDraftTrace } = await import("@/lib/server/tracecheck");
+    const { reasonsFor } = await import("@/lib/server/telco");
+    expect(reasonsFor("REVERIFY", "DISCONNECT")).toEqual(["Genuine owner lost the SIM (swap)", "Other"]);
+    expect(reasonsFor("KEEP_LIVE", "DISCONNECT")).toEqual(["Police asked to keep it live", "Other"]);
+    expect(reasonsFor("DISCONNECT", "DISCONNECT")).not.toContain("Genuine owner lost the SIM (swap)");
+    for (const id of ["SIM-1", "SIM-2"]) {
+      const a = alertById(id)!;
+      const pins = [...aiDraftTrace(id)!.pins, pin("police", a.value)];
+      await saveTrace(imran, id, pins, [], "");
+      await readEvidence(imran, id);
+      const go = () => telcoDecide(imran, id, "REVERIFY", "Genuine owner lost the SIM (swap)", "", false, commit(id, pins, "REVERIFY"));
+      if (id === "SIM-1") { await expect(go()).rejects.toThrow("The SIM papers show a new connection, not a long-time owner. Pick another reason."); continue; }
+      await go();
+      expect((await desk()).telcoByAlert.get(id)!.lighter).toBe(true);
+    }
+    // A reason that belongs to another call is refused on the server too.
+    await expect(telcoDecide(imran, "SIM-1", "REVERIFY", "Registered business traffic", "", false, {})).rejects.toThrow(/doesn't fit this call/);
+  });
+  it("RET-7: cutting the others with 'The ID matches the record' is refused", async () => {
+    const it7 = returnItems().find((x) => x.id === "RET-7")!;
+    await returnCheckRun(imran, "RET-7");
+    const onDoc = (await import("@/lib/server/returns")).returnCheck(it7).sims!.map((x) => x.msisdn);
+    const others = onDoc.filter((n) => n !== it7.number);
+    await expect(returnDecide(imran, "RET-7", "CUT_OTHERS", others, "The ID matches the record", "cut the SIMs she never bought")).rejects.toThrow(/doesn't fit/);
+    await returnDecide(imran, "RET-7", "CUT_OTHERS", others, "Only the reporter's own line is hers", "cut the SIMs she never bought");
+  });
+});
