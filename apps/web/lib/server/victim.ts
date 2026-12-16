@@ -28,10 +28,11 @@ export function victimStatus(user: User, d: Desk) {
   const mine = (account: string, amount: number) => returnSplit(d, account, c.id, amount).find((l) => l.victim === cp.victim)?.amount ?? 0;
   // Her own money still at the bank on the same trace the holds were sized on (lib/server/money.ts), so what is on
   // hold for her can never be more than what is traced, nor more than she lost.
-  const traced = victimOnHoldTrace(d, c.id, cp.victim);
   const rows = d.holds.filter((h) => h.caseId === c.id);
   const held = rows.filter((h) => h.hold.state === "ACTIVE").reduce((t, h) => t + mine(h.hold.account, h.hold.amount), 0);
   const returned = rows.filter((h) => h.returned).reduce((t, h) => t + (h.returned!.split.find((l) => l.victim === cp.victim)?.amount ?? 0), 0);
+  // What was sent back to her has left the accounts we traced, so it is no longer "still in" them.
+  const traced = Math.max(0, victimOnHoldTrace(d, c.id, cp.victim) - returned);
   const ordered = d.proposals.some((p) => p.caseId === c.id && p.kind === "RETURN" && p.status === "pending" && (p.split ?? []).some((l) => l.victim === cp.victim));
   const current = returned > 0 ? 4 : ordered ? 3 : held > 0 ? 2 : d.trails.has(c.id) ? 1 : 0;
   const v = m.victimById.get(cp.victim)!;

@@ -12,7 +12,13 @@ import type { Desk } from "./desk";
 /** Under this, victims' money in an account is too small to hold (Scalpel drafts no hold). */
 export const HOLDABLE = 1000_00;
 
-type DeskLike = Pick<Desk, "trails" | "intakes">;
+type DeskLike = Pick<Desk, "trails" | "intakes"> & Partial<Pick<Desk, "holds">>;
+
+/** Money sent back to victims on an order from this case's holds (it left the bank, to them). Per victim when given. */
+export function returnedOf(d: DeskLike, caseId: string, victim?: string): number {
+  return (d.holds ?? []).filter((h) => h.caseId === caseId && h.returned)
+    .reduce((t, h) => t + h.returned!.split.reduce((s, l) => s + (victim === undefined || l.victim === victim ? l.amount : 0), 0), 0);
+}
 
 export interface CaseMoney {
   /** What the victims paid, at the bank's record of each payment. */
@@ -25,6 +31,8 @@ export interface CaseMoney {
   gone: number;
   /** Money she took out of the trace: arrows ruled "not scam money" and complaints left out at the check. */
   takenOut: number;
+  /** Victims' money sent back to them on an order (no longer at the bank, and not gone either). */
+  returned: number;
   /** Accounts holding at least HOLDABLE of this case's money, and how many more hold something smaller. */
   holding: string[]; small: number;
   /** The same figures with her mule calls (own money counted as spent first). Null when she made none. */
@@ -61,7 +69,8 @@ export function caseMoney(d: DeskLike, caseId: string): CaseMoney | null {
   const base = fairTrace(d, caseId);
   if (!c || !base) return null;
   const tr = d.trails.get(caseId);
-  const here = base.view.catchable + base.scattered;
+  const returned = returnedOf(d, caseId);
+  const here = Math.max(0, base.view.catchable + base.scattered - returned);
   const h = holders(base);
   // The holder list's own rule (coworker draftPlan): an account on the trace whose victims' money (this case's and any
   // other case's) is at least HOLDABLE. Everything else still holding some of this case's money counts as "small".
@@ -85,9 +94,9 @@ export function caseMoney(d: DeskLike, caseId: string): CaseMoney | null {
   // other shown figures are taken away (it differs from the raw trace figure by at most a rupee or two of rounding).
   const rup = (x: number) => Math.floor(Math.round(x) / 100) * 100;
   return {
-    lost: c.reported, here, scattered: base.scattered, gone: rup(c.reported) - rup(here) - rup(takenOut), takenOut,
+    lost: c.reported, here, scattered: base.scattered, gone: rup(c.reported) - rup(here) - rup(takenOut) - rup(returned), takenOut, returned,
     holding, small: [...h.keys()].filter((a) => !inList.has(a)).length,
-    withCalls: lv ? { here: lv.view.catchable + lv.scattered, gone: lv.view.movedOut, calls } : null,
+    withCalls: lv ? { here: Math.max(0, lv.view.catchable + lv.scattered - returned), gone: lv.view.movedOut, calls } : null,
     lastMoveAt,
   };
 }

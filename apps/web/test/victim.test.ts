@@ -115,6 +115,55 @@ describe("victim status from the live record", () => {
     expect(s.traced).toBeLessThanOrEqual(s.lost);
   });
 
+  it("a return is a return everywhere: proof, case money, Meera's unheld line and the victim's own figure", async () => {
+    const { sendPlan, approveClean, cleanGroup, reviewBrief } = await import("@/lib/server/desk");
+    const { signAll } = await import("./intake");
+    const { caseProof } = await import("@/lib/server/proof");
+    const { allHere, caseMoney, holdBasis, victimOnHoldTrace } = await import("@/lib/server/money");
+    const { headline } = await import("@/lib/server/world");
+    await traceIt(priya, "CASE-001");
+    await sendPlan(priya, "CASE-001", [], { opened: await signAll(priya, "CASE-001") });
+    expect(Object.values((await desk()).trails.get("CASE-001")!.calls).filter((k) => k.role === "mule").length).toBe(3);
+    const all = Object.fromEntries(["path", "amount", "income", "police"].map((k) => [k, { verdict: "agree" }]));
+    const g = cleanGroup(await desk(), vikram.id);
+    if (g.spot) { await reviewBrief(vikram, g.spot, all); await approveClean(vikram, g.pids, "Checked one in full"); }
+    for (const p of (await desk()).proposals.filter((x) => x.caseId === "CASE-001" && x.kind === "HOLD" && x.status === "pending")) {
+      await lockFindings(vikram, p.pid, OK);
+      await decide(vikram, p.pid, true, "ok", CHECKED);
+    }
+    let d = await desk();
+    const active = () => d.holds.filter((h) => h.hold.state === "ACTIVE");
+    expect(active().filter((h) => h.caseId === "CASE-001").length).toBe(9);
+    const unheld = () => {
+      const rows = active().map((h) => ({ account: h.hold.account, held: h.hold.amount, traced: holdBasis(d, h.caseId, h.hold.account).traced }));
+      return headline(new Map(rows.map((r) => [r.account, r.held])), allHere(d), new Map(rows.map((r) => [r.account, r.traced]))).unheld;
+    };
+    const before = { accepted: caseProof(d, "CASE-001")!.totals.accepted, all: allHere(d), unheld: unheld(), here: caseMoney(d, "CASE-001")! };
+    // H-38728 on the e2e desk; here, the first CASE-001 hold.
+    const h = d.holds.find((x) => x.hold.id === "H-38728") ?? active().find((x) => x.caseId === "CASE-001")!;
+    await proposeReturn(priya, h.hold.id, "COURT", "CMM/123/2026");
+    await decide(vikram, (await desk()).proposals.at(-1)!.pid, true, "");
+    d = await desk();
+    const back = d.holds.find((x) => x.hold.id === h.hold.id)!;
+    const sent = back.returned!.split.reduce((t, l) => t + l.amount, 0);
+    expect(sent).toBe(h.hold.amount);
+    const pf = caseProof(d, "CASE-001")!;
+    expect(pf.rows.find((r) => r.account === h.hold.account)!.status).toBe("returned");
+    expect(pf.totals.accepted).toBe(before.accepted);
+    expect(allHere(d)).toBe(before.all - sent);
+    expect(unheld()).toBeLessThanOrEqual(before.unheld);
+    const after = caseMoney(d, "CASE-001")!;
+    expect(after.returned).toBe(sent);
+    expect(Math.abs(after.lost - after.here - after.gone - after.takenOut - after.returned)).toBeLessThan(300);
+    for (const k of case1().complaints) {
+      const mine = back.returned!.split.filter((l) => l.victim === k.victim).reduce((t, l) => t + l.amount, 0);
+      const traced = Math.max(0, victimOnHoldTrace(d, "CASE-001", k.victim) - mine);
+      expect(traced + mine).toBeLessThanOrEqual(W.txns.find((x) => x.id === k.txnId)!.amount);
+    }
+    const s = victimStatus(victim, d)!;
+    expect(s.traced + s.returned).toBeLessThanOrEqual(s.lost);
+  });
+
   it("only the victim role gets a status", async () => {
     expect(victimStatus({ ...victim, role: "officer" }, await desk())).toBeNull();
   });

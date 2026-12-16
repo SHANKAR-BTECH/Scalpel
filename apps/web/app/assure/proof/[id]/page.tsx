@@ -10,7 +10,7 @@ import { proofCheckAction, proofSignAction } from "@/app/actions";
 import { userById } from "@/lib/users";
 import { OfficerWork } from "@/components/OfficerWork";
 
-const STATUS: Record<RowStatus, string> = { held: "Held", waiting: "Waiting for approval", "no-hold": "No hold", "sent-back": "Request sent back", released: "Released", undecided: "Not decided" };
+const STATUS: Record<RowStatus, string> = { held: "Held", waiting: "Waiting for approval", "no-hold": "No hold", "sent-back": "Request sent back", released: "Released", returned: "Returned to victims", undecided: "Not decided" };
 
 function RuleLine({ r }: { r: Rule }) {
   return (
