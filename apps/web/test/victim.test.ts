@@ -164,6 +164,38 @@ describe("victim status from the live record", () => {
     expect(s.traced + s.returned).toBeLessThanOrEqual(s.lost);
   });
 
+  it("one basis for every per-account and per-victim figure: CSV, Meera's unheld line, Telco-A's victim figure, the mule-call line", async () => {
+    const { sendPlan, approveClean, cleanGroup, reviewBrief } = await import("@/lib/server/desk");
+    const { signAll } = await import("./intake");
+    const { allHere, caseMoney, holdBasis } = await import("@/lib/server/money");
+    const { headline } = await import("@/lib/server/world");
+    const { hereByVictim } = await import("@/lib/server/telcotrace");
+    await traceIt(priya, "CASE-001");
+    await sendPlan(priya, "CASE-001", [], { opened: await signAll(priya, "CASE-001") });
+    const all = Object.fromEntries(["path", "amount", "income", "police"].map((k) => [k, { verdict: "agree" }]));
+    const g = cleanGroup(await desk(), vikram.id);
+    if (g.spot) { await reviewBrief(vikram, g.spot, all); await approveClean(vikram, g.pids, "Checked one in full"); }
+    for (const p of (await desk()).proposals.filter((x) => x.caseId === "CASE-001" && x.kind === "HOLD" && x.status === "pending")) {
+      await lockFindings(vikram, p.pid, OK);
+      await decide(vikram, p.pid, true, "ok", CHECKED);
+    }
+    const d = await desk();
+    const active = d.holds.filter((h) => h.hold.state === "ACTIVE");
+    expect(active.length).toBe(9);
+    // The CSV's traced_inr column: no hold above the money it was sized on.
+    for (const h of active) expect(h.hold.amount).toBeLessThanOrEqual(holdBasis(d, h.caseId, h.hold.account).traced);
+    const rows = active.map((h) => ({ account: h.hold.account, held: h.hold.amount, traced: holdBasis(d, h.caseId, h.hold.account).traced }));
+    const hl = headline(new Map(rows.map((r) => [r.account, r.held])), allHere(d), new Map(rows.map((r) => [r.account, r.traced])));
+    expect(hl.held + hl.unheld).toBe(allHere(d));
+    const s = victimStatus(victim, d)!;
+    const tel = hereByVictim(d, [{ caseId: "CASE-001", victim: geeta() } as never]).get(geeta())!;
+    expect(Math.floor(tel / 100)).toBe(Math.floor(s.traced / 100));
+    const mo = caseMoney(d, "CASE-001")!;
+    const rup = (x: number) => Math.floor(Math.round(x) / 100) * 100;
+    expect(mo.withCalls!.calls).toBe(3);
+    expect(rup(mo.withCalls!.here) + mo.withCalls!.gone + rup(mo.takenOut)).toBe(rup(mo.lost));
+  });
+
   it("only the victim role gets a status", async () => {
     expect(victimStatus({ ...victim, role: "officer" }, await desk())).toBeNull();
   });

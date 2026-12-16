@@ -96,7 +96,8 @@ export function caseMoney(d: DeskLike, caseId: string): CaseMoney | null {
   return {
     lost: c.reported, here, scattered: base.scattered, gone: rup(c.reported) - rup(here) - rup(takenOut) - rup(returned), takenOut, returned,
     holding, small: [...h.keys()].filter((a) => !inList.has(a)).length,
-    withCalls: lv ? { here: Math.max(0, lv.view.catchable + lv.scattered - returned), gone: lv.view.movedOut, calls } : null,
+    // Derived the same way as "gone" above, so the mule-call line's parts add up to the loss to the rupee.
+    withCalls: lv ? (() => { const wh = Math.max(0, lv.view.catchable + lv.scattered - returned); return { here: wh, gone: rup(c.reported) - rup(wh) - rup(takenOut) - rup(returned), calls }; })() : null,
     lastMoveAt,
   };
 }
