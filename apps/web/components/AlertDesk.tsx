@@ -44,6 +44,7 @@ export interface AlertDeskProps {
 }
 
 const CUTS: string[] = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"];
+const LIGHT: string[] = ["KEEP_LIVE", "REVERIFY"];
 
 export function AlertDesk(p: AlertDeskProps) {
   const store = `scalpel-alert:${p.lead ? "lead" : "analyst"}:${p.alert}`;
@@ -74,7 +75,8 @@ export function AlertDesk(p: AlertDeskProps) {
   const cite = useMemo(() => (act ? p.meanings.filter((m) => !m.against.includes(act)).map((m) => m.key) : []), [act, p.meanings]);
   // He points at the one or two things his call rests on, from what his trace holds.
   const [picked, setPicked] = useState<string[]>([]);
-  const citable = useMemo(() => (act ? p.meanings.filter((m) => !m.against.includes(act) && m.positive) : []), [act, p.meanings]);
+  // A step that cuts no one off (keep live, re-verify) needs no "Rests on" pick: it rests on its own record.
+  const citable = useMemo(() => (act && !LIGHT.includes(act) ? p.meanings.filter((m) => !m.against.includes(act) && m.positive) : []), [act, p.meanings]);
   const pickedNow = picked.filter((k) => citable.some((m) => m.key === k));
   const citing = pickedNow.map((k) => citable.find((m) => m.key === k)!.label);
   const key = JSON.stringify([act, cite, answers]);

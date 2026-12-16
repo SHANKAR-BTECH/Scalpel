@@ -138,11 +138,11 @@ export default async function Telco() {
         <section className="card mt-5 p-4" data-testid="lead-desk">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2>The desk</h2>
-            <p className="text-[13px] muted">{count(open.length, "alerts")} open · {list.filter((a) => d.telcoByAlert.has(a.id)).length} decided · {toSign.length} waiting for you · {d.telco.filter((t) => !t.agreed).length} overruled the AI</p>
+            <p className="text-[13px] muted">{count(open.length, "alerts")} open · {list.filter((a) => d.telcoByAlert.has(a.id)).length} decided · {toSign.length} waiting for you · {d.telco.filter((t) => !t.agreed && !t.lighter).length} overruled the AI{d.telco.some((t) => t.lighter) ? ` · ${d.telco.filter((t) => t.lighter).length} lighter than the AI` : ""}</p>
           </div>
           {recent.length === 0 ? <p className="mt-2 text-[14px] muted empty">No alert decided yet.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
-              {recent.map((t) => <li key={t.tid}><Link className="link" href={`/telco/${t.alert}`}>{alertById(t.alert)?.title ?? t.alert}</Link>: {actLabel(t.action, t.ceir)} by {who(t.by)} {when(t.at)}{t.second ? <span className="muted"> · signed by {t.second === me.name ? "you" : t.second}</span> : null} <span className={`chip ml-1 ${t.agreed ? "chip-good" : "chip-warn"}`}>{t.agreed ? "With the AI" : "AI overruled"}</span></li>)}
+              {recent.map((t) => <li key={t.tid}><Link className="link" href={`/telco/${t.alert}`}>{alertById(t.alert)?.title ?? t.alert}</Link>: {actLabel(t.action, t.ceir)} by {who(t.by)} {when(t.at)}{t.second ? <span className="muted"> · signed by {t.second === me.name ? "you" : t.second}</span> : null} <span className={`chip ml-1 ${t.agreed || t.lighter ? "chip-good" : "chip-warn"}`}>{t.agreed ? "With the AI" : t.lighter ? "Lighter step than the AI" : "AI overruled"}</span></li>)}
             </ul>
           )}
         </section>
@@ -201,7 +201,7 @@ export default async function Telco() {
       <section className="card board mt-5" data-testid="alerts">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line-strong)] px-4 py-3">
           <h2>{count(open.length, "alerts")} to decide</h2>
-          <p className="text-[13px] muted">{list.filter((a) => d.telcoByAlert.has(a.id)).length} decided{waitingIds.size ? ` · ${waitingIds.size} waiting for Ravi` : ""} · {d.telco.filter((t) => !t.agreed).length} overruled the AI</p>
+          <p className="text-[13px] muted">{list.filter((a) => d.telcoByAlert.has(a.id)).length} decided{waitingIds.size ? ` · ${waitingIds.size} waiting for Ravi` : ""} · {d.telco.filter((t) => !t.agreed && !t.lighter).length} overruled the AI{d.telco.some((t) => t.lighter) ? ` · ${d.telco.filter((t) => t.lighter).length} lighter than the AI` : ""}</p>
         </div>
         <Stagger as="ul">
           {list.map((a) => {
@@ -227,7 +227,7 @@ export default async function Telco() {
                       : <><span className="label block">What the AI saw</span><span className="block line-clamp-2 muted">{a.facts[0] ?? a.rule}</span></>}
                   </span>
                   <span>
-                    {t ? <span className={`chip ${t.agreed ? "chip-good" : "chip-warn"}`}>{t.agreed ? "Decided with AI" : "AI overruled"}</span>
+                    {t ? <span className={`chip ${t.agreed || t.lighter ? "chip-good" : "chip-warn"}`}>{t.agreed ? "Decided with AI" : t.lighter ? "Lighter step than the AI" : "AI overruled"}</span>
                       : waitingIds.has(a.id) ? <span className="chip chip-warn">Waiting for sign-off</span>
                       : a.after ? <span className="chip chip-warn" data-testid="watch-chip">From the watch on {a.after.alert}</span>
                       : tr ? <span className="chip chip-grey">In progress</span>

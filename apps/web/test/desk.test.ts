@@ -1625,6 +1625,35 @@ describe("Imran cycle 1: personal evidence, Ravi as the real lead, every paid li
     expect(queue).toBe(tiles);
     expect(alerts().some((a) => alertTrace(d, a).links.some((l) => l.alsoOn))).toBe(true);
   });
+  it("a lighter step than the AI (re-verify where it suggests disconnect) is no overrule: no compliance ping, only the 1-in-5 spot-check", async () => {
+    const { aiDraftTrace } = await import("@/lib/server/tracecheck");
+    const { store } = await import("@/lib/server/store");
+    const { createHash } = await import("node:crypto");
+    // A fresh gateway suspend: no phone the bank signed as a mule, so no DoT report line.
+    expect((await telcoPrecheck(imran, "GW-1", "SUSPEND_TRUNK")).lines.some((x) => x.label === "DoT report")).toBe(false);
+    const a = alertById("SIM-2")!;
+    expect(a.ai.suggest).toBe("DISCONNECT");
+    const pins = [...aiDraftTrace("SIM-2")!.pins, pin("police", a.value)];
+    await saveTrace(imran, "SIM-2", pins, [], "");
+    await readEvidence(imran, "SIM-2");
+    // Its read-back: no records, cross-check or paid-link lines, no red line, no DoT report line.
+    const pre = await telcoPrecheck(imran, "SIM-2", "REVERIFY");
+    expect(pre.lines.some((x) => ["Records", "Cross-check", "Paid links", "DoT report"].includes(x.label))).toBe(false);
+    expect(pre.lines.some((x) => x.tone === "bad")).toBe(false);
+    await telcoDecide(imran, "SIM-2", "REVERIFY", "Genuine owner lost the SIM (swap)", "", false, commit("SIM-2", pins, "REVERIFY"));
+    const d = await desk();
+    const t = d.telcoByAlert.get("SIM-2")!;
+    expect(t.agreed).toBe(false);
+    expect(t.lighter).toBe(true);
+    expect((await (await store()).notes("meera")).some((n) => n.text.includes(a.title))).toBe(false);
+    const c = spotCandidates(d).find((x) => x.t.tid === t.tid);
+    const fiveRule = parseInt(createHash("sha256").update(t.tid).digest("hex").slice(0, 6), 16) % 5 === 0;
+    expect(c?.why ?? "").not.toBe("overruled the AI");
+    expect((c?.why ?? "") === "random 1 in 5").toBe(fiveRule && Boolean(c));
+    // Listed only by the 1-in-5 rule (or the count/bulk checks every call gets), never as an overrule.
+    expect(spotCandidates({ telco: [{ ...t, tid: "L1" }, { ...t, tid: "L2", lighter: false }], spots: [] }).map((x) => [x.t.tid, x.why]))
+      .toContainEqual(["L2", "overruled the AI"]);
+  });
   it("spot-checks: every call that overruled the AI and 1 in 5 of the rest; only the lead judges them", async () => {
     const t = (tid: string, agreed: boolean, second: string | null = null) => ({ tid, alert: "GW-1", by: "imran", at: 0, agreed, second }) as never;
     const list = spotCandidates({ telco: [t("A1", false), t("A2", false, "Ravi Menon"), ...Array.from({ length: 40 }, (_, i) => t(`R${i}`, true))], spots: [] });

@@ -16,7 +16,7 @@ import { model, policyNow, START, W, isProtectedNumber, holderName, GATEWAY, typ
 import type { User } from "@/lib/users";
 import { isLead } from "@/lib/users";
 import { aiView, REASONS, SIGNOFF_AT, CHOICE_LABEL, type Choice } from "./judge";
-import { alertById, alertForTarget, alertShown, traceLinks, paymentOwner, ACTION_LABEL, actLabel, TREASONS, TELCO_PEERS, LIGHT_STEPS, type TAction, type Linked } from "./telco";
+import { alertById, alertForTarget, alertShown, traceLinks, paymentOwner, ACTION_LABEL, actLabel, TREASONS, TELCO_PEERS, LIGHT_STEPS, LADDER, type TAction, type Linked } from "./telco";
 import { returnById, returnShown, returnCheck, outcomeLabel, type ReturnOutcome, type ReturnCheckKind } from "./returns";
 import { dotDraft, checkDraft, REPORTED } from "./drafts";
 import { leaById, officerLookup, LEA_MAX_DAYS, RANK_OK, type LeaOutcome } from "./lea";
@@ -88,6 +88,8 @@ export interface TelcoDecision {
   tid: string; alert: string; by: string; at: number; ai: { suggest: TAction; confidence: number };
   action: TAction; reason: string; note: string; agreed: boolean; reported: string[]; packet: boolean;
   trace: { version: number; hash: string } | null; ceir: boolean; cutOff: number; second: string | null;
+  /** A lighter step than the AI suggested (on Telco-A's ladder): not agreed, but protective, so not an overrule. */
+  lighter?: boolean;
   /** The pins he said his call rests on, and how he answered each pin that argued against it. */
   cited: string[]; answers: { against: string; with: string | null }[];
   /** The earlier alert he linked this one to, if any. */
@@ -382,7 +384,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         break;
       }
       case "TELCO_DECISION":
-        telco.push({ tid: p.tid, alert: p.alert, by: e.actor, at: e.at, ai: p.ai, action: p.action, reason: p.reason, note: p.note ?? "", agreed: p.agreed, reported: p.reported ?? [], packet: Boolean(p.packet), trace: p.trace ?? null, ceir: Boolean(p.ceir), cutOff: p.cutOff ?? 0, second: p.second ?? null, cited: p.cited ?? [], answers: p.answers ?? [], linkedTo: p.linkedTo ?? null, record: p.record ?? null });
+        telco.push({ tid: p.tid, alert: p.alert, by: e.actor, at: e.at, ai: p.ai, action: p.action, reason: p.reason, note: p.note ?? "", agreed: p.agreed, reported: p.reported ?? [], packet: Boolean(p.packet), trace: p.trace ?? null, ceir: Boolean(p.ceir), cutOff: p.cutOff ?? 0, second: p.second ?? null, cited: p.cited ?? [], answers: p.answers ?? [], linkedTo: p.linkedTo ?? null, record: p.record ?? null, lighter: Boolean(p.lighter) });
         break;
       case "TELCO_PENDING":
         telcoPending.set(p.sid, { sid: p.sid, alert: p.alert, by: e.actor, at: e.at, action: p.action, reason: p.reason, note: p.note ?? "", report: Boolean(p.report), ceir: Boolean(p.ceir),
@@ -1603,6 +1605,8 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   }
   const second = opts.signedBy ? (await import("@/lib/users")).userById(opts.signedBy)?.name ?? opts.signedBy : "";
   const agreed = act === a.ai.suggest;
+  // A step lighter than the AI's on the one ladder protects first: still not "agreed", but no overrule ping.
+  const lighter = !agreed && LADDER.indexOf(act) < LADDER.indexOf(a.ai.suggest);
   // Linked bank customers go to DoT only on an act that cuts a line, and only those the bank's officer signed a mule
   // call on: never on the mule-score model alone, and never on a keep-live or re-verify.
   const cutting = (CUTS_LINE as readonly string[]).includes(act);
@@ -1612,7 +1616,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   const asked = ceir && act === "BAR_IMEI";
   const label = actLabel(act, asked);
   const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [
-    { at: now, actor: u.id, type: "TELCO_DECISION", caseId, payload: { tid, alert: a.id, value: a.value, label, ai: a.ai.suggest === undefined ? null : { suggest: a.ai.suggest, confidence: a.ai.confidence }, action: act, reason, note: note.trim().slice(0, 500), agreed, reported, packet: false, trace: { version: tr.version, hash: tr.hash }, ceir: asked, cutOff: radius.genuine, second: second || null, cited: call.cited, answers: call.against.map((x) => ({ against: x.key, with: x.answer })), linkedTo: dk.linkOf.get(a.id)?.to ?? null,
+    { at: now, actor: u.id, type: "TELCO_DECISION", caseId, payload: { tid, alert: a.id, value: a.value, label, ai: a.ai.suggest === undefined ? null : { suggest: a.ai.suggest, confidence: a.ai.confidence }, action: act, reason, note: note.trim().slice(0, 500), agreed, ...(lighter ? { lighter: true } : {}), reported, packet: false, trace: { version: tr.version, hash: tr.hash }, ceir: asked, cutOff: radius.genuine, second: second || null, cited: call.cited, answers: call.against.map((x) => ({ against: x.key, with: x.answer })), linkedTo: dk.linkOf.get(a.id)?.to ?? null,
       record: JSON.parse(JSON.stringify({ ...(await decisionRecord(dk, a, u.id, opts.reply ?? waitingReply(dk, a.id), act, opts.verdicts)), linkReasons: opts.linkReasons ?? {}, leadNote: opts.leadNote ?? null })) } },
   ];
   // A link the shift lead put back is kept again in his name, in the same write as the decision.
@@ -1651,7 +1655,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
     const n = a.linked.filter((l) => l.caseId === cid && reported.includes(l.msisdn)).length;
     notes.push({ at: now, to: "priya", text: `DoT raised the fraud-risk rating to High on ${n} phone${n > 1 ? "s" : ""} in ${cid}, after Telco-A's report. The AI's suggestions there are updated.`, link: `/case/${cid}` });
   }
-  if (!agreed) notes.push({ at: now, to: "meera", text: `${u.name} (Telco-A) overruled Telco-A's AI on ${a.title}: ${label.toLowerCase()}.`, link: "/assure" });
+  if (!agreed && !lighter) notes.push({ at: now, to: "meera", text: `${u.name} (Telco-A) overruled Telco-A's AI on ${a.title}: ${label.toLowerCase()}.`, link: "/assure" });
   for (const cid of new Set(handLinks.map((l) => l.caseId))) {
     const n = handLinks.filter((l) => l.caseId === cid).length;
     notes.push({ at: now, to: "priya", text: `Telco-A cut the line that called ${n} victim${n === 1 ? "" : "s"} on ${cid}. Say within 2 hours whether the money is held.`, link: `/case/${cid}#telco-handoff` });
@@ -1850,6 +1854,8 @@ export async function telcoPrecheck(u: User, alertId: string, action: string): P
   const locked = countLocked(d, a.id, u.id);
   const radius = blast(a, act);
   const cutsLine = (CUTS_LINE as readonly string[]).includes(act);
+  const light = LIGHT_STEPS.includes(act);
+  const reportN = reportableLinks(d, a).length;
   const hand = cutsLine ? at.links.filter((l) => l.paid && l.caseId && !l.alsoOn && l.review?.verdict === "kept") : [];
   const cases = [...new Set(hand.map((l) => l.caseId!))];
   const paidOut = at.links.filter((l) => l.paid && !l.alsoOn && l.review?.verdict === "ruled-out");
@@ -1867,16 +1873,18 @@ export async function telcoPrecheck(u: User, alertId: string, action: string): P
   if (!ravi.length && checked.length && cutsLine) ravi.push("");
   const lines: PrecheckLine[] = [
     { label: "Your call", text: `${ACTION_LABEL[act]}${act === a.ai.suggest ? " (the AI suggests the same)" : ` (the AI suggested ${lc(ACTION_LABEL[a.ai.suggest])})`}.`, tone: "plain" },
-    { label: "Records", text: `You opened ${keys.filter((k) => opened?.has(k)).length} of ${keys.length}.`, tone: "plain" },
+    // A step that cuts no one off (keep live, re-verify) rests on its own record: no records, cross-check or paid-link lines.
+    ...(light ? [] : [{ label: "Records", text: `You opened ${keys.filter((k) => opened?.has(k)).length} of ${keys.length}.`, tone: "plain" as const },
     (() => { const x = crossSample(a, u.id, d.linkReviews.get(a.id)); const done = x.keys.filter((k) => d.linkReviews.get(a.id)?.get(k)).length; const ok = x.keys.filter((k) => d.linkReviews.get(a.id)?.get(k)?.verdict === "kept").length;
-      return { label: "Cross-check", text: done < x.keys.length ? `${x.keys.length - done} sample row${x.keys.length - done === 1 ? "" : "s"} to set.` : `You and the AI agreed ${ok}/${x.keys.length}.`, tone: (done < x.keys.length ? "bad" : x.misses.length >= 2 ? "warn" : "good") as PrecheckLine["tone"] }; })(),
-    ...(paidAll.length ? [{ label: "Paid links", text: `Reviewed ${reviewed} of ${paidAll.length}.${willKeepN(d, a, u.id) ? ` ${willKeepN(d, a, u.id)} more kept on the AI's rule when you record.` : cutsLine && reviewed < paidAll.length ? " Every paid link needs a verdict before the line is cut." : ""}`, tone: (reviewed + willKeepN(d, a, u.id) === paidAll.length ? "good" : cutsLine ? "bad" : "warn") as PrecheckLine["tone"] }] : []),
+      return { label: "Cross-check", text: done < x.keys.length ? `${x.keys.length - done} sample row${x.keys.length - done === 1 ? "" : "s"} to set.` : `You and the AI agreed ${ok}/${x.keys.length}.`, tone: (done < x.keys.length ? "bad" : x.misses.length >= 2 ? "warn" : "good") as PrecheckLine["tone"] }; })()]),
+    ...(paidAll.length && !light ? [{ label: "Paid links", text: `Reviewed ${reviewed} of ${paidAll.length}.${willKeepN(d, a, u.id) ? ` ${willKeepN(d, a, u.id)} more kept on the AI's rule when you record.` : cutsLine && reviewed < paidAll.length ? " Every paid link needs a verdict before the line is cut." : ""}`, tone: (reviewed + willKeepN(d, a, u.id) === paidAll.length ? "good" : cutsLine ? "bad" : "warn") as PrecheckLine["tone"] }] : []),
     ...(back?.status === "sent-back" ? [{ label: "Sent back", text: `${(await import("@/lib/users")).userById(back.signedBy ?? "")?.name ?? "The shift lead"}: "${back.signNote ?? ""}" Answer it in a line below; something must change before you ask again.`, tone: "warn" as const }] : []),
     { label: "Trace", text: (() => { const here = at.links.filter((l) => l.paid && !l.alsoOn), kept = here.filter((l) => l.review?.verdict === "kept").length, out = here.filter((l) => l.review?.verdict === "ruled-out").length, other = at.links.filter((l) => l.paid && l.alsoOn).length;
       return `Of ${here.length} paid links here: ${kept} kept, ${out} ruled out${here.length - kept - out ? `, ${here.length - kept - out} open` : ""}${other ? ` (${other} more counted on other alerts)` : ""}${at.kept.paidLinks ? `; ${inr(at.kept.paid)} paid after a call` : ""}.`; })(), tone: "plain" },
     { label: "Who gets cut off", text: `${radius.lines[0] ?? "Nobody else."}${radius.genuine ? ` ${radius.genuine} genuine line${radius.genuine === 1 ? "" : "s"}.` : ""}`, tone: radius.genuine ? "warn" : "good" },
     ...(cutsLine && hand.length ? [{ label: "The bank hears", text: `${hand.length} payment${hand.length === 1 ? "" : "s"} on ${cases.join(", ")} followed calls on this line; it can still hold ${inr(hand.reduce((t, l) => t + (l.stillHere ?? 0), 0))}. The bank has 2 hours to say whether it held the money. It never sees the call records.`, tone: "plain" as const }] : []),
-    ...(a.reportable && a.linked.length && ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT", "KEEP_LIVE", "REVERIFY"].includes(act) ? [{ label: "DoT report", text: `${a.linked.length} linked phone${a.linked.length === 1 ? "" : "s"} can be reported (you choose below).`, tone: "plain" as const }] : []),
+    // Only an act that cuts a line can report, and only the phones the bank's officer signed as mules.
+    ...(cutsLine && a.reportable && reportN ? [{ label: "DoT report", text: `${reportN} linked phone${reportN === 1 ? "" : "s"} can be reported (you choose below).`, tone: "plain" as const }] : []),
     { label: "Sign-off", text: ravi.length === 1 && ravi[0] === "" ? `Takes effect now. Ravi Menon reviews the ${checked.length} rule-out${checked.length === 1 ? "" : "s"} the records confirmed afterwards; if he puts ${checked.length === 1 ? "it" : "them"} back, the bank is told.` : ravi.length ? `Ravi Menon signs it on his own login, because ${ravi.join(" and ")}. Nothing changes on the network until he does.` : "Takes effect when you record it.", tone: ravi.length ? "warn" : "plain" },
   ];
   const willKeep = new Set(acceptRestDrafts(d, a, u.id, 0).map((x) => (x.payload as { link: string }).link));
@@ -1937,10 +1945,12 @@ export async function keepOpened(u: User, alertId: string, seen: string[] = []):
   return { message: `Kept ${todo.length} link${todo.length === 1 ? "" : "s"} you opened.` };
 }
 
-/** Calls the analyst made alone that the shift lead spot-checks: every one that overruled the AI, and 1 in 5 of the rest. */
+/** Calls the analyst made alone that the shift lead spot-checks: every one that overruled the AI (a lighter step is
+ *  not an overrule), and 1 in 5 of the rest. */
 export function spotCandidates(d: Pick<Desk, "telco" | "spots">) {
   const pick = (tid: string) => parseInt(createHash("sha256").update(tid).digest("hex").slice(0, 6), 16) % 5 === 0;
-  const why = (t: TelcoDecision) => !t.agreed ? "overruled the AI" : t.record?.fastBulk ? "kept paid links within seconds of opening them"
+  // A lighter step than the AI's is treated like an agreed call: only the 1-in-5 rule (and the other checks) pick it.
+  const why = (t: TelcoDecision) => !t.agreed && !t.lighter ? "overruled the AI" : t.record?.fastBulk ? "kept paid links within seconds of opening them"
     : t.record?.countLocked ? "his count missed 3 times" : t.record?.counts.some((c) => !c.ok) ? "his count missed before it matched" : pick(t.tid) ? "random 1 in 5" : "";
   return d.telco.filter((t) => !t.second && !isLead({ id: t.by }) && why(t))
     .map((t) => ({ t, why: why(t), done: d.spots.find((x) => x.tid === t.tid) ?? null }));
