@@ -2098,6 +2098,27 @@ describe("Imran's page after the court: the AI's doubts, spot-checks, accept the
     expect(needs.missing.join(" ")).toMatch(/accepted on the AI's rule/);
     expect(needs.missing.join(" ")).toMatch(/No tie/);
   });
+  it("court round 3 F9: the count of rule-links left to open is live", async () => {
+    const a = rig();
+    await saveTrace(imran, "RIG-1", rigPins(), [], "");
+    await openAll();
+    for (const k of spotSample(a, "imran")) await reviewLink(imran, "RIG-1", k, "kept", "");
+    for (const l of paidHereOf(a).filter((x) => !aiRuleCheck(a, x).pass)) await reviewLink(imran, "RIG-1", l.key, "ruled-out", "Paid too long after the call to tie it here", "NO_TIE");
+    await acceptAiLinks(imran, "RIG-1");
+    await readEvidence(imran, "RIG-1");
+    await telcoDecide(imran, "RIG-1", "BAR_IMEI", "Signals match the suggestion", "", false, commit("RIG-1", rigPins(), "BAR_IMEI"));
+    const x = (await desk()).telcoPending.at(-1)!;
+    for (const k of pieceKeys(a)) await openEvidence(ravi, "RIG-1", k);
+    await telcoBlind(ravi, x.sid, "BAR_IMEI", "The handset register shows 47 SIMs in one device", pieceKeys(a)[0]!);
+    const n1 = await signoffNeeds(await desk(), x, "ravi");
+    expect(n1.missing.join(" ")).toMatch(/Open 2 links accepted on the AI's rule/);
+    const d = await desk();
+    const { alertTrace } = await import("@/lib/server/telcotrace");
+    const onRule = alertTrace(d, a).links.filter((l) => l.review?.basis === "ai-rules" && n1.missing.join(" ").includes(l.who));
+    await reviewLink(ravi, "RIG-1", onRule[0]!.key, "opened", "");
+    const n2 = await signoffNeeds(await desk(), x, "ravi");
+    expect(n2.missing.join(" ")).toMatch(/Open 1 link accepted on the AI's rule/);
+  });
 });
 
 import { crossSample, crossCheck } from "@/lib/server/desk";

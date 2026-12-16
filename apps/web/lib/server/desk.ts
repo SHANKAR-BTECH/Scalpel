@@ -1318,7 +1318,7 @@ export async function signoffNeeds(d: Desk, x: TelcoPending, uid: string): Promi
   const fits = links.filter((l) => l.review?.basis === "analyst-fits" && l.review.verdict === "kept" && !l.alsoOn && !mine.has(l.key));
   const missing: string[] = [];
   if (unread.length) missing.push(`Open the paid links the analyst ruled out: ${unread.map((l) => l.who).join(", ")}.`);
-  if (onRules.length) missing.push(`Open 2 links accepted on the AI's rule: ${onRules.map((l) => l.who).join(" and ")}.`);
+  if (onRules.length) missing.push(`Open ${count(onRules.length, "links")} accepted on the AI's rule: ${onRules.map((l) => l.who).join(" and ")}.`);
   if (fits.length) missing.push(`Open the links tied against the AI's rule: ${fits.map((l) => l.who).join(", ")}.`);
   const noTie = links.filter((l) => l.review?.verdict === "ruled-out" && l.review.code === "NO_TIE" && !l.alsoOn && !mine.has(l.key) && !unread.includes(l));
   if (noTie.length) missing.push(`Open the links ruled out as No tie: ${noTie.map((l) => l.who).join(", ")}.`);
