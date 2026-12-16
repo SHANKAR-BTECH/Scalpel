@@ -79,6 +79,9 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const stillHere = money.here;
   const muleCount = money.withCalls?.calls ?? 0;
   const withCalls = money.withCalls;
+  // Two-person screens say who did what: anyone but the officer who traced the case sees her name, not "your".
+  const officer = trail && trail.by !== u.id ? userById(trail.by)?.name ?? trail.by : null;
+  const whose = officer ? `${officer}'s` : "your";
   const placedOrPending = heldTotal + d.proposals.filter((p) => p.caseId === c.id && p.kind === "HOLD" && p.status === "pending").reduce((t, p) => t + p.amount, 0);
   const drafted = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.amount : 0), 0) + placedOrPending;
   const fairDrafted = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.draft : 0), 0) + placedOrPending;
@@ -110,11 +113,11 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
         </div>
         <dl className={`grid grid-cols-2 gap-x-6 gap-y-2 text-right ${ruled + outPays >= 100 ? "sm:grid-cols-5" : "sm:grid-cols-4"}`} data-testid="case-numbers">
           <div><dt className="text-[12px] muted">Lost by victims</dt><dd className="text-[20px]"><How v={inr(c.reported)} how={`The ${count(c.complaints.length, "complaints")} on this case, at the bank's record of each payment.`} /></dd></div>
-          <div><dt className="text-[12px] muted">Still at our bank</dt><dd className="text-[20px] text-[var(--accent)]" data-testid="still-here"><How v={inr(stillHere)} how={`Victims' money still in our accounts, each holder counted at a fair share.${money.scattered >= 100 ? ` ${inr(money.scattered)} of it sits in accounts too small to draw.` : ""} Lost ${inr(money.lost)} = still here ${inr(money.here)} + gone ${inr(money.gone)}${money.takenOut >= 100 ? ` + taken out by you ${inr(money.takenOut)}` : ""}.`} />
-            {withCalls && <span className="block text-[12px] muted" data-testid="still-with-calls">{inr(withCalls.here)} with your {count(muleCount, "mule calls")}</span>}</dd></div>
+          <div><dt className="text-[12px] muted">Still at our bank</dt><dd className="text-[20px] text-[var(--accent)]" data-testid="still-here"><How v={inr(stillHere)} how={`Victims' money still in our accounts, each holder counted at a fair share.${money.scattered >= 100 ? ` ${inr(money.scattered)} of it sits in accounts too small to draw.` : ""} Lost ${inr(money.lost)} = still here ${inr(money.here)} + gone ${inr(money.gone)}${money.takenOut >= 100 ? ` + taken out by ${officer ?? "you"} ${inr(money.takenOut)}` : ""}${money.returned >= 100 ? ` + sent back to victims ${inr(money.returned)}` : ""}.`} />
+            {withCalls && <span className="block text-[12px] muted" data-testid="still-with-calls">{inr(withCalls.here)} with {whose} {count(muleCount, "mule calls")}</span>}</dd></div>
           <div><dt className="text-[12px] muted">Already gone</dt><dd className="text-[20px]" data-testid="gone"><How v={inr(money.gone)} how="Victims' money that left the bank: cash at ATMs, crypto, gold, or other banks." />
-            {withCalls && <span className="block text-[12px] muted">{inr(withCalls.gone)} with your {count(muleCount, "mule calls")}</span>}</dd></div>
-          {ruled + outPays >= 100 && <div><dt className="text-[12px] muted">Taken out by you</dt><dd className="text-[20px]" data-testid="ruled-total"><How v={inr(ruled + outPays)} how={[ruled >= 100 && `${inr(ruled)} went along arrows you ruled "not scam money".`, outPays >= 100 && `${inr(outPays)} is the complaint you left out at the check.`].filter(Boolean).join(" ")} /></dd></div>}
+            {withCalls && <span className="block text-[12px] muted">{inr(withCalls.gone)} with {whose} {count(muleCount, "mule calls")}</span>}</dd></div>
+          {ruled + outPays >= 100 && <div><dt className="text-[12px] muted">Taken out by {officer ?? "you"}</dt><dd className="text-[20px]" data-testid="ruled-total"><How v={inr(ruled + outPays)} how={[ruled >= 100 && `${inr(ruled)} went along arrows ${officer ?? "you"} ruled "not scam money".`, outPays >= 100 && `${inr(outPays)} is the complaint ${officer ?? "you"} left out at the check.`].filter(Boolean).join(" ")} /></dd></div>}
           <div><dt className="text-[12px] muted">Holds proposed</dt><dd className="text-[20px]" data-testid="held-total"><How v={trail ? inr(drafted) : "—"} how={trail ? `Holds on the plan, waiting for Vikram, or placed (${inr(heldTotal)} placed).` : "Scalpel drafts holds after the trace."} />
             {trail && <span className="block text-[12px] muted" data-testid="held-placed">{inr(heldTotal)} placed</span>}
             {trail && drafted !== fairDrafted && <span className="block text-[12px] muted">fair share {inr(fairDrafted)}</span>}</dd></div>
@@ -137,7 +140,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
           : <><div className="fold-group mt-5">{evidence}</div><div className="mt-5">{check}</div></>;
       })()}
 
-      {trail ? <div className="mt-5" id="step-trace"><CaseWork caseId={c.id} graph={graph} trail={{ version: trail.version, source: trail.source, by: trail.by }} rows={rows} done={done} canDecide={u.role === "officer"} phone={phoneHelp} stats={stats} cuts={cuts} names={names} now={d.now} /></div>
+      {trail ? <div className="mt-5" id="step-trace"><CaseWork whose={officer ?? undefined} caseId={c.id} graph={graph} trail={{ version: trail.version, source: trail.source, by: trail.by }} rows={rows} done={done} canDecide={u.role === "officer"} phone={phoneHelp} stats={stats} cuts={cuts} names={names} now={d.now} /></div>
         : intake && (
           <section className="card mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 p-4" id="step-trace" data-testid="follow-step">
             {u.role === "officer"

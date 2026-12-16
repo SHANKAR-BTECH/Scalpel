@@ -15,7 +15,7 @@ export function OfficerWork({ d, caseId, open = false }: { d: Desk; caseId: stri
   const who = (id: string) => userById(id)?.name ?? id;
   return (
     <details className="panel p-4" open={open} data-testid="officer-work" data-case={caseId}>
-      <summary className="cursor-pointer text-[14px] font-semibold">{caseId}: what {who(intake?.by ?? hand!.by)} did · {ex.length} exception{ex.length === 1 ? "" : "s"} settled, {cuts.length} money move{cuts.length === 1 ? "" : "s"} ruled out{hand ? ", handover note" : ""}</summary>
+      <summary className="cursor-pointer text-[14px] font-semibold">{caseId}: what {who(intake?.by ?? hand!.by)} did · {ex.length} exception{ex.length === 1 ? "" : "s"} settled, {cuts.length} money move{cuts.length === 1 ? "" : "s"} ruled out{hand ? ", handover note" : ""}{hand?.warnings.length ? <span className="text-[var(--warn)]" data-testid="ow-warnings"> · sent past {hand.warnings.length} warning{hand.warnings.length === 1 ? "" : "s"}</span> : null}</summary>
       <div className="mt-3 grid gap-4 text-[13.5px] md:grid-cols-3">
         <div>
           <p className="label">Complaints checked</p>

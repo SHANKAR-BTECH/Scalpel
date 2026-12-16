@@ -9,7 +9,7 @@ import { AskScalpel, type AskAnswer } from "./AskScalpel";
 import { useEffect, useRef, useState } from "react";
 import { Bot, Check, ChevronDown, Shuffle, TriangleAlert } from "lucide-react";
 import { ActForm } from "./ActForm";
-import { decideAction, reviewBriefAction } from "@/app/actions";
+import { approveCleanAction, decideAction, reviewBriefAction } from "@/app/actions";
 import type { HoldReview as Review } from "@/lib/server/review";
 import type { BriefCheck, BriefKey } from "@/lib/server/coworker";
 import type { Findings } from "@/lib/server/findings";
@@ -30,7 +30,9 @@ export interface PriyaWork { by: string; draft: string | null; final: string; ch
     /** Her standard reason didn't match the account's record: the fact that disagrees. */
     mismatch?: string | null } | null }
 
-export function HoldReview({ pid, r, brief, saved, priya, ask }: { pid: string; r: Review; brief: BriefCheck[]; saved: SavedReview | null; priya: PriyaWork | null; ask?: AskAnswer[] | null }) {
+export function HoldReview({ pid, r, brief, saved, priya, ask, group = null }: { pid: string; r: Review; brief: BriefCheck[]; saved: SavedReview | null; priya: PriyaWork | null; ask?: AskAnswer[] | null;
+  /** This hold is the clean group's picked one: once his saved review finds nothing wrong, approving here approves the group. */
+  group?: { pids: string[] } | null }) {
   // Flagged checks show their evidence from the start, so he reads before he answers. Nothing is locked.
   const [open, setOpen] = useState<Set<string>>(() => new Set(brief.filter((c) => !c.pass).map((c) => c.key)));
   const [seen, setSeen] = useState<Set<string>>(() => new Set(brief.filter((c) => !c.pass).map((c) => c.key)));
@@ -120,9 +122,15 @@ export function HoldReview({ pid, r, brief, saved, priya, ask }: { pid: string; 
           </p>
         )}
         <div className="flex flex-wrap items-start gap-3">
+          {group && saved && !dirty && !problems.length ? (
+            <ActForm action={approveCleanAction} hidden={{ pids: group.pids.join(",") }} label={`Approve all ${group.pids.length}`} testid="spot-clean-approve" pendingLabel="Approving…" className="flex flex-wrap items-center gap-2">
+              <input name="note" className="input w-72 py-2" data-testid="spot-clean-note" placeholder="One note for all of them (Meera sees it)" />
+            </ActForm>
+          ) : (
           <ActForm action={decideAction} hidden={{ pid, approve: "yes", seconds: secs }} label="Approve" testid="approve" disabled={!saved || dirty} className="flex flex-wrap items-center gap-2">
             <input key={`a-${saved?.revised}-${problems.length}`} name="note" defaultValue={saved && !problems.length ? draftNote : ""} placeholder={problems.length ? "Why approve anyway? (needed)" : "Note"} className="input w-72 py-2" data-testid="approve-note" />
           </ActForm>
+          )}
           <ActForm action={decideAction} hidden={{ pid, approve: "no", seconds: secs, code }} label="Send back" variant="danger" testid="reject" disabled={!saved || dirty} className="grid min-w-[300px] flex-1 gap-2">
             <select className="input py-2" value={code} onChange={(e) => setCode(e.target.value)} data-testid="back-code" aria-label="Why send it back">
               <option value="">Why send it back?</option>

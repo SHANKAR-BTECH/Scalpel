@@ -132,7 +132,7 @@ export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; 
                     <input name="note" placeholder="Why (the officer sees this)" className="input flex-1 py-2" />
                   </ActForm>
                 </div>
-              ) : cur.review && cur.brief ? <HoldReview key={cur.key} pid={cur.pid!} r={cur.review} brief={cur.brief} saved={cur.saved ?? null} priya={cur.priya ?? null} ask={cur.ask ?? null} /> : (
+              ) : cur.review && cur.brief ? <HoldReview key={cur.key} pid={cur.pid!} r={cur.review} brief={cur.brief} saved={cur.saved ?? null} priya={cur.priya ?? null} ask={cur.ask ?? null} group={clean && clean.state === "ok" && clean.spot === cur.pid ? { pids: clean.pids } : null} /> : (
                 <div className="flex flex-wrap items-start gap-3">
                   <ActForm action={decideAction} hidden={{ pid: cur.pid!, approve: "yes", note: "" }} label="Approve" testid="approve" />
                   <ActForm action={decideAction} hidden={{ pid: cur.pid!, approve: "no" }} label="Reject" variant="danger" testid="reject" className="flex min-w-[320px] flex-1 items-center gap-2">
