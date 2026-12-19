@@ -1,3 +1,4 @@
+import { DeadlinesDue, holdsDue } from "@/components/DeadlinesDue";
 import Link from "next/link";
 import { requireUser } from "@/lib/server/auth";
 import { desk, briefFor, cleanGroup, ROLE_LABEL } from "@/lib/server/desk";
@@ -92,8 +93,9 @@ export default async function Approvals() {
   } : null;
   return (
     <div>
-      <h1>{items.length ? `${items.length} waiting for you` : "Nothing waiting"}</h1>
+      <h1>{items.length ? `${items.length} waiting for you` : holdsDue(d).length ? "Nothing to approve" : "Nothing waiting"}</h1>
       <p className="mt-1 max-w-[760px] muted">Nothing is held until you approve it. Answer the checks Scalpel flags on each brief, then decide.</p>
+      <DeadlinesDue d={d} />
       <div className="mt-4"><LearningPanel view={learningView(d)} compact /></div>
       {(() => {
         const cs = [...new Set(items.map((x) => x.caseId).filter(Boolean))] as string[];

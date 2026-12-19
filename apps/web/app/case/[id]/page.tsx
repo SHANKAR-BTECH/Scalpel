@@ -3,7 +3,7 @@ import { CallerCheck } from "@/components/CallerCheck";
 import { ChevronLeft, Phone } from "lucide-react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/server/auth";
-import { desk, phoneTarget, CUTS_LINE, returnsAfter } from "@/lib/server/desk";
+import { desk, phoneTarget, CUTS_LINE, returnsAfter, ASK_CLOCK } from "@/lib/server/desk";
 import { caseById, model, holderName, W, GATEWAY } from "@/lib/server/world";
 import { caseGraph } from "@/lib/server/graph";
 import { TrailGraph } from "@/components/TrailGraph";
@@ -17,7 +17,7 @@ import { intakeChecks, endName, ruledOutMoney, evidencePacket } from "@/lib/serv
 import { caseMoney, fairTrace, heldOnCase, HOLDABLE } from "@/lib/server/money";
 import { draftPlan, liveOf } from "@/lib/server/coworker";
 import { askTelcoAction, runTraceAction } from "@/app/actions";
-import { ago, inr, when, count, plainRefusal } from "@/lib/format";
+import { ago, inr, when, count, plainRefusal, clockLeft } from "@/lib/format";
 import { userById } from "@/lib/users";
 import { alerts, alertForTarget, ACTION_LABEL, actLabel, type TAction } from "@/lib/server/telco";
 
@@ -202,7 +202,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
                       : done ? <p className="mt-2 chip chip-good">Blocked by Telco-A {ago(done.at, d.now)}</p>
                       : ask?.done?.outcome === "LIMITED" ? <p className="mt-2 chip chip-wrap chip-warn">Telco-A limited it: {ask.done.reasons[0]}</p>
                       : ask?.done ? <p className="mt-2 chip chip-wrap chip-bad">Telco-A did not block it: {plainRefusal(ask.done.reasons[0] ?? "")}</p>
-                      : ask ? <p className="mt-2 chip chip-warn">Asked Telco-A {ago(ask.at, d.now)}</p>
+                      : ask ? <p className={`mt-2 chip ${d.now > ask.at + ASK_CLOCK ? "chip-bad" : "chip-warn"}`} data-testid="ask-clock">Asked Telco-A {ago(ask.at, d.now)} · reply {clockLeft(ask.at + ASK_CLOCK, d.now)}</p>
                       : u.role === "officer" && (
                         <ActForm action={askTelcoAction} hidden={{ case: c.id, kind, value, note: `Calls behind ${c.id}` }} label={kind === "IMEI" ? "Ask Telco-A to block this handset" : gw ? "Ask Telco-A to stop this line" : "Ask Telco-A to block this SIM"} variant="phone" size="sm" className="mt-2" testid={`ask-${kind}`} />
                       )}

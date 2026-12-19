@@ -7,16 +7,18 @@ import { headline, model, holderName } from "@/lib/server/world";
 import { caseMoney, allHere, heldOnCase } from "@/lib/server/money";
 import { ago, inr, inrShort, count } from "@/lib/format";
 import { SortSelect } from "@/components/SortSelect";
+import { DeadlinesDue } from "@/components/DeadlinesDue";
+import { clockLeft } from "@/lib/format";
 
 const SORTS = {
   leaving: { label: "Live cases first, most money at risk per minute", fn: (_a: S, _b: S) => 0 },
-  money: { label: "Most victims' money here", fn: (a: S, b: S) => b.here - a.here },
+  money: { label: "Most victims' money not yet held", fn: (a: S, b: S) => b.open - a.open },
   urgent: { label: "Most urgent (money × victims ÷ minutes)", fn: (a: S, b: S) => b.priority - a.priority },
   newest: { label: "Newest complaint", fn: (a: S, b: S) => b.lastReportAt - a.lastReportAt },
   victims: { label: "Most victims", fn: (a: S, b: S) => b.complaints.length - a.complaints.length },
   fastest: { label: "Money moves fastest", fn: (a: S, b: S) => a.minutesToCashOut - b.minutesToCashOut },
 } as const;
-type S = ReturnType<typeof model>["cases"][number] & { here: number; lastMoveAt: number | null; holding: string[] };
+type S = ReturnType<typeof model>["cases"][number] & { here: number; lastMoveAt: number | null; holding: string[]; held: number; open: number };
 /** A case is "live" while its last ticket is under a day old: only then is "passes money on in ~N min" a real clock. */
 const LIVE_MS = 86_400_000;
 
@@ -24,8 +26,8 @@ const LIVE_MS = 86_400_000;
 const atRiskFirst = (now: number) => (a: S, b: S) => {
   const la = now - a.lastReportAt < LIVE_MS, lb = now - b.lastReportAt < LIVE_MS;
   if (la !== lb) return la ? -1 : 1;
-  if (la) return b.here / Math.max(1, b.minutesToCashOut) - a.here / Math.max(1, a.minutesToCashOut);
-  return b.here - a.here;
+  if (la) return b.open / Math.max(1, b.minutesToCashOut) - a.open / Math.max(1, a.minutesToCashOut);
+  return b.open - a.open;
 };
 
 export default async function Inbox({ searchParams }: { searchParams: Promise<{ sort?: string }> }) {
@@ -35,7 +37,9 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   const m = model();
   const d = await desk();
   // Every figure here comes from the same calculation as the case page (lib/server/money.ts).
-  const cases: S[] = m.cases.map((c) => { const mo = caseMoney(d, c.id); return { ...c, here: mo?.here ?? c.catchable, lastMoveAt: mo?.lastMoveAt ?? null, holding: mo?.holding ?? [] }; }).sort(key === "leaving" ? atRiskFirst(d.now) : SORTS[key].fn);
+  // Money already held is no longer leaving: the queue ranks on what is still here and not yet held.
+  const cases: S[] = m.cases.map((c) => { const mo = caseMoney(d, c.id); const here = mo?.here ?? c.catchable; const heldAmt = heldOnCase(d, c.id, mo?.holding ?? []).amount;
+    return { ...c, here, lastMoveAt: mo?.lastMoveAt ?? null, holding: mo?.holding ?? [], held: heldAmt, open: Math.max(0, here - heldAmt) }; }).sort(key === "leaving" ? atRiskFirst(d.now) : SORTS[key].fn);
   const held = (c: S) => heldOnCase(d, c.id, c.holding).accounts;
   const hl = headline();
   const total = allHere(d);
@@ -53,6 +57,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
           <SortSelect value={key} options={Object.entries(SORTS).map(([k, v]) => ({ value: k, label: v.label }))} />
         </div>
       </div>
+      <DeadlinesDue d={d} />
       {due.length > 0 && (
         <section className="mt-5 rounded-xl border-2 border-[var(--warn)] bg-[var(--warn-tint)] p-3 text-[13.5px]" data-testid="reviews-due">
           <p className="font-semibold">Reviews due: {count(due.length, "accounts")} you marked &quot;can&apos;t tell yet&quot;</p>
@@ -77,12 +82,15 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
               </span>
               <span className="mt-3 block text-[12px] muted">Money still here</span>
               <span className="money block text-[26px] leading-tight text-[var(--accent-ink)]" data-testid="case-here">{inr(c.here)}</span>
+              {c.held > 0 && <span className="block text-[12.5px]" data-testid="case-open">{c.open > 0 ? <><b>{inr(c.open)}</b> not yet held</> : "All of it held"}</span>}
               <span className={`mt-2 inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-medium ${soon ? "bg-[var(--warn-tint)] text-[var(--warn-ink,#8a5a00)]" : "bg-[var(--surface-2,#f7f8fa)]"}`} data-testid="case-leaves">{live ? `Accounts pass money on in ~${c.minutesToCashOut} min` : c.lastMoveAt ? `Money last moved ${ago(c.lastMoveAt, d.now)}` : `Accounts usually pass money on in ~${c.minutesToCashOut} min`}</span>
               <span className="mt-3 block text-[13px] muted">{count(c.complaints.length, "victims")} · last ticket {ago(c.lastReportAt, d.now)}</span>
               <span className="mt-2 flex flex-wrap gap-1.5">
                 {started ? <span className="chip">{h.length} of {withMoney.length} held</span> : <span className="chip chip-grey">Not started</span>}
                 {pending > 0 && <span className="chip chip-warn">{pending} waiting approval</span>}
                 {linked.length > 0 && <span className="chip text-[var(--phone)]">Same phone as {linked.join(", ")}</span>}
+                {d.handoffs.filter((x) => !x.replies[c.id] && x.links.some((l) => l.caseId === c.id)).slice(0, 1).map((x) =>
+                  <span key={x.hid} className={`chip ${d.now > x.due ? "chip-bad" : "chip-warn"}`} data-testid="case-handoff">Telco-A waiting · {clockLeft(x.due, d.now)}</span>)}
               </span>
             </Link>
           );

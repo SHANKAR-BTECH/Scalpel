@@ -2319,7 +2319,12 @@ export async function moveClock(u: User, days: number): Promise<ActionResult> {
   await s.setClock({ ...c, offsetMs: c.offsetMs + days * DAY });
   const now = await demoNow(s);
   await s.append([{ at: now, actor: u.id, type: "CLOCK_MOVED", caseId: "ADMIN", payload: { days } }]);
-  for (const to of ["priya", "vikram", "meera", "imran"]) await s.notify([{ at: now, to, text: `The clock moved forward ${days} day${days > 1 ? "s" : ""}.`, link: "/holds" }]);
+  // The bell names the hold clocks that ran out in the jump, so a missed deadline is heard, not only seen on /holds.
+  const before = now - days * DAY;
+  const lapsed = fold(await s.chain(), now).holds.filter((h) => h.hold.state === "ACTIVE")
+    .flatMap((h) => h.clocks.filter((c) => c.state === "EXPIRED" && c.dueAt && c.dueAt > before).map((c) => `${h.ref} (${c.clock.label.toLowerCase()})`));
+  const missed = lapsed.length ? ` Now overdue: ${lapsed.slice(0, 3).join("; ")}${lapsed.length > 3 ? ` and ${lapsed.length - 3} more` : ""}.` : "";
+  for (const to of ["priya", "vikram", "meera", "imran"]) await s.notify([{ at: now, to, text: `The clock moved forward ${days} day${days > 1 ? "s" : ""}.${to === "imran" ? "" : missed}`, link: "/holds" }]);
   return { message: `Clock moved forward ${days} day${days > 1 ? "s" : ""}.` };
 }
 

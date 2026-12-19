@@ -7,12 +7,9 @@ import { Clock } from "lucide-react";
 import { ActForm } from "./ActForm";
 import { handoffReplyAction } from "@/app/actions";
 import { HANDOFF_LABEL, HANDOFF_REPLIES, handoffSaid, type HandoffReply } from "@/lib/server/desk";
-import { ago, inr, when } from "@/lib/format";
+import { ago, inr, when, clockLeft } from "@/lib/format";
 
-const left = (due: number, now: number) => {
-  const m = Math.round((due - now) / 60_000);
-  return m >= 0 ? `${m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`} left` : `late by ${-m >= 60 ? `${Math.floor(-m / 60)} h ${-m % 60} min` : `${-m} min`}`;
-};
+const left = clockLeft;
 
 /** Imran's side: which bank cases were told, and what each answered. */
 export function TelcoHandoffStatus({ items, now }: { now: number; items: { caseId: string; people: number; due: number; at: number; reply: { reply: HandoffReply; at: number; amount?: number } | null }[] }) {
