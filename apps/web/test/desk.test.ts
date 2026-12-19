@@ -1276,9 +1276,11 @@ describe("Imran's one alert page: the checks run by themselves", () => {
     expect(JSON.stringify(h.links)).not.toMatch(/seconds|sim|shown/); // money links only, never call records
     const cid = h.links[0]!.caseId;
     await expect(handoffReply(imran, h.hid, cid, "HELD")).rejects.toThrow(/fraud officer/);
-    await handoffReply(priya, h.hid, cid, "HELD");
-    await expect(handoffReply(priya, h.hid, cid, "TOO_LATE")).rejects.toThrow(/Already/);
-    expect((await desk()).handoffs.find((x) => x.hid === h.hid)!.replies[cid]!.reply).toBe("HELD");
+    // "Held" with nothing held on the case is refused: Telco-A relies on it.
+    await expect(handoffReply(priya, h.hid, cid, "HELD")).rejects.toThrow(/Nothing on this case is held yet/);
+    await handoffReply(priya, h.hid, cid, "TOO_LATE");
+    await expect(handoffReply(priya, h.hid, cid, "NOT_OURS")).rejects.toThrow(/Already/);
+    expect((await desk()).handoffs.find((x) => x.hid === h.hid)!.replies[cid]!.reply).toBe("TOO_LATE");
   });
   it("the AI suggests the smallest cut that stops every paid call: the trunk on GW-1, the handset on every rig", () => {
     expect(alertById("GW-1")!.ai.suggest).toBe("SUSPEND_TRUNK");
