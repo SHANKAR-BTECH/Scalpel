@@ -1276,9 +1276,11 @@ describe("Imran's one alert page: the checks run by themselves", () => {
     expect(JSON.stringify(h.links)).not.toMatch(/seconds|sim|shown/); // money links only, never call records
     const cid = h.links[0]!.caseId;
     await expect(handoffReply(imran, h.hid, cid, "HELD")).rejects.toThrow(/fraud officer/);
-    await handoffReply(priya, h.hid, cid, "HELD");
-    await expect(handoffReply(priya, h.hid, cid, "TOO_LATE")).rejects.toThrow(/Already/);
-    expect((await desk()).handoffs.find((x) => x.hid === h.hid)!.replies[cid]!.reply).toBe("HELD");
+    // "Held" with nothing held on the case is refused: Telco-A relies on it.
+    await expect(handoffReply(priya, h.hid, cid, "HELD")).rejects.toThrow(/Nothing on this case is held yet/);
+    await handoffReply(priya, h.hid, cid, "TOO_LATE");
+    await expect(handoffReply(priya, h.hid, cid, "NOT_OURS")).rejects.toThrow(/Already/);
+    expect((await desk()).handoffs.find((x) => x.hid === h.hid)!.replies[cid]!.reply).toBe("TOO_LATE");
   });
   it("the AI suggests the smallest cut that stops every paid call: the trunk on GW-1, the handset on every rig", () => {
     expect(alertById("GW-1")!.ai.suggest).toBe("SUSPEND_TRUNK");
@@ -1491,7 +1493,9 @@ describe("Imran works the evidence before he agrees with the AI", () => {
   });
   it("the pre-send check reads back what the call will do, and what is still missing", async () => {
     const pre = await telcoPrecheck(imran, "GW-1", "BLOCK_ROUTE");
-    expect(pre.missing.length).toBe(3);
+    // The hand-on-the-trace gate is named before he records, not only refused after.
+    expect(pre.missing.length).toBe(4);
+    expect(pre.missing.join(" ")).toMatch(/Check at least one link of the trace yourself/);
     const text = pre.lines.map((l) => `${l.label}: ${l.text}`).join("\n");
     expect(text).toMatch(/Records: You opened 0 of 5/);
     expect(text).toMatch(/Cross-check: \d+ sample rows? to set/);
@@ -2141,7 +2145,7 @@ describe("Imran's cross-check: blind sample, doubts, rest kept on the AI's rule 
     await expect(crossCheck(imran, a.id, picks, {})).rejects.toThrow(/own words/);
     const notie = Object.fromEntries([...sample.map((k) => [k, "match"]), ...doubts.map((k) => [k, "notie"])]);
     const r = await crossCheck(imran, a.id, notie, {});
-    expect(r.message).toMatch(new RegExp(`agreed ${sample.length}/${sample.length}`));
+    expect(r.message).toBe("Cross-check saved."); // the agreed count shows once, on the page
     const d = await desk();
     const revs = d.linkReviews.get(a.id)!;
     expect(sample.every((k) => revs.get(k)!.blind === "match" && revs.get(k)!.basis === "spot")).toBe(true);

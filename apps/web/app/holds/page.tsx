@@ -7,15 +7,12 @@ import { grievanceAction, proposeReleaseAction, proposeReturnAction } from "@/ap
 import { ORDER_KINDS, POLICE_RESTORE_BELOW } from "@/lib/server/closing";
 import { day, inDays, inr, count } from "@/lib/format";
 import { Paperclip } from "lucide-react";
+import { nextClock } from "@/components/DeadlinesDue";
 
 const STATE: Record<string, { label: string; cls: string }> = {
   RUNNING: { label: "Running", cls: "chip-blue" }, ALERT: { label: "Due soon", cls: "chip-warn" }, EXPIRED: { label: "Overdue", cls: "chip-bad" },
   SATISFIED: { label: "Done", cls: "chip-good" }, SATISFIED_LATE: { label: "Done late", cls: "chip-warn" }, NOT_STARTED: { label: "Not started", cls: "chip-grey" }, NOT_APPLICABLE: { label: "—", cls: "chip-grey" },
 };
-
-function nextClock(h: HoldRow) {
-  return h.clocks.filter((c) => c.dueAt && ["RUNNING", "ALERT", "EXPIRED"].includes(c.state)).sort((a, b) => a.dueAt! - b.dueAt!)[0];
-}
 
 export default async function Holds() {
   const u = await requireUser("officer", "supervisor", "auditor");

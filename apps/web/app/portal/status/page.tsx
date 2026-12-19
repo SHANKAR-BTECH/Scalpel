@@ -60,8 +60,8 @@ export default async function Status() {
         const grm = row.clocks.find((x) => x.clock.id === "grm_upload");
         const steps = [
           { t: "You explain the payment", done: Boolean(row.reply), when: row.reply ? `Sent ${day(row.reply.at)}` : "Any time" },
-          { t: "The bank sends your explanation to the police", done: row.grmUploaded, when: row.grmUploaded ? "Sent" : grm?.dueAt ? `By ${day(grm.dueAt)}` : "Within 7 days of your explanation" },
-          { t: "The police officer decides: release, or keep it with reasons", done: false, when: io?.dueAt ? `By ${day(io.dueAt)}` : "Within 15 days of receiving it" },
+          { t: "The bank sends your explanation to the police", done: row.grmUploaded, when: row.grmUploaded ? "Sent" : grm?.dueAt ? (grm.state === "EXPIRED" ? `Late: was due ${day(grm.dueAt)}` : `By ${day(grm.dueAt)}`) : "Within 7 days of your explanation" },
+          { t: "The police officer decides: release, or keep it with reasons", done: false, when: io?.dueAt ? (io.state === "EXPIRED" ? `Late: was due ${day(io.dueAt)}` : `By ${day(io.dueAt)}`) : "Within 15 days of receiving it" },
           { t: "The bank reviews the hold", done: false, when: review?.dueAt ? `By ${day(review.dueAt)}` : "At 90 days" },
         ];
         const next = steps.findIndex((x) => !x.done);

@@ -283,7 +283,7 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
           <p className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />Statement · click a row or fact to cite it</p>
           <table className={`mt-1.5 w-full text-[13px] ${red(["cite", "rows"])}`} data-testid="ledger" data-missing={red(["cite", "rows"]) ? "yes" : "no"}>
             <tbody>
-              {r.ledger.map((e) => {
+              {[...r.ledger].sort((x, y) => x.at - y.at).map((e) => {
                 const on = d.cited.includes(e.id);
                 return (
                   <tr key={e.id} className={`cursor-pointer border-b border-[var(--line)] ${on ? "bg-[var(--hi)]" : "hover:bg-[var(--surface-2,#f7f8fa)]"}`} onClick={() => cite(e.id)} data-testid="ledger-row" data-id={e.id} data-cited={on ? "yes" : "no"}>
@@ -291,7 +291,7 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
                     <td className="py-1.5 pr-2">{rowText(e)} <span className="mono text-[11px] muted">{e.id}</span>
                       {e.kind === "move" && e.other && <button type="button" className="ml-2 text-[12px] underline underline-offset-2" onClick={(x) => { x.stopPropagation(); setCutting(cutting === e.id ? null : e.id); }} data-testid="ledger-cut">Not scam money?</button>}
                     </td>
-                    <td className={`py-1.5 text-right whitespace-nowrap money ${e.kind === "out" ? "muted" : ""}`}>{e.kind === "out" ? "−" : "+"}{inr(e.victims ?? e.amount)}</td>
+                    <td className={`py-1.5 text-right whitespace-nowrap money ${e.kind === "out" ? "muted" : ""}`}>{e.kind === "out" ? "−" : "+"}{inr(e.amount)}{e.victims != null && Math.abs(e.victims - e.amount) >= 100 && <span className="block text-[11px] muted" data-testid="ledger-share">victims&apos; share {inr(e.victims)}</span>}</td>
                   </tr>
                 );
               })}

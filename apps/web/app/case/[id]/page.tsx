@@ -3,7 +3,7 @@ import { CallerCheck } from "@/components/CallerCheck";
 import { ChevronLeft, Phone } from "lucide-react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/server/auth";
-import { desk, phoneTarget } from "@/lib/server/desk";
+import { desk, phoneTarget, CUTS_LINE, returnsAfter, ASK_CLOCK } from "@/lib/server/desk";
 import { caseById, model, holderName, W, GATEWAY } from "@/lib/server/world";
 import { caseGraph } from "@/lib/server/graph";
 import { TrailGraph } from "@/components/TrailGraph";
@@ -17,7 +17,7 @@ import { intakeChecks, endName, ruledOutMoney, evidencePacket } from "@/lib/serv
 import { caseMoney, fairTrace, heldOnCase, HOLDABLE } from "@/lib/server/money";
 import { draftPlan, liveOf } from "@/lib/server/coworker";
 import { askTelcoAction, runTraceAction } from "@/app/actions";
-import { ago, inr, when, count, plainRefusal } from "@/lib/format";
+import { ago, inr, when, count, plainRefusal, clockLeft } from "@/lib/format";
 import { userById } from "@/lib/users";
 import { alerts, alertForTarget, ACTION_LABEL, actLabel, type TAction } from "@/lib/server/telco";
 
@@ -43,7 +43,8 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const accts = [...new Set([...c.accounts, ...(lv?.view.accounts ?? [])])].filter((a) => reach.has(a)).map(viewOf);
   const withMoney = accts.filter((v) => v.traced >= 1000_00);
   const done: DoneItem[] = [];
-  for (const v of withMoney) {
+  // Every decision recorded on this case is listed, even one whose account the mule calls later emptied.
+  for (const v of [...new Set([...withMoney.map((x) => x.a.id), ...d.decisions.filter((x) => x.caseId === c.id).map((x) => x.account)])].map(viewOf)) {
     const dec = d.decisionByAccount.get(v.a.id);
     // A decision made on another case's trail is that case's (its hold is counted there).
     if (!dec || dec.caseId !== c.id) continue;
@@ -91,7 +92,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
     `${count(c.complaints.length, "people")} reported a ${c.scamType.toLowerCase()} scam over ${count(days, "days")}, from ${when(c.firstAt)}. They lost ${inr(c.reported)} in all.`,
     `How they were tricked, in the first victim's words: "${c.complaints[0]!.story}"`,
     c.calls.length ? `The calls came from ${phoneHelp!.device === "recently swapped SIM" ? "a recently swapped SIM" : `one ${phoneHelp!.device}`}: ${count(c.calls.length, "calls")} to ${count(phoneHelp!.victims, "victims")}.` : "No scam calls are linked to these victims at Telco-A.",
-    `Their money reached ${count(c.accounts.length, "accounts")} at this bank. The police sent a hold request for each account the victims paid.`,
+    `Their money reached ${count(c.accounts.length, "accounts")} at this bank. The police sent a hold request for each of them.`,
   ];
   const cuts: CutView[] = (trail?.cuts ?? []).map((x) => ({ ...x, fromName: endName(x.from), toName: endName(x.to) }));
   const names = Object.fromEntries(graph.nodes.map((n) => [n.id, n.label]));
@@ -129,8 +130,9 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
       {(() => {
         const hs = d.handoffs.filter((h) => h.links.some((l) => l.caseId === c.id));
         if (!hs.length) return null;
-        return <div className="mt-5"><BankHandoff now={d.now} canAnswer={u.role === "officer"} items={hs.map((h) => ({ hid: h.hid, caseId: c.id, alert: h.alert, action: actLabel(h.action, h.ceir), at: h.at, due: h.due,
-          links: h.links.filter((l) => l.caseId === c.id), reply: h.replies[c.id] ? { reply: h.replies[c.id]!.reply, by: userById(h.replies[c.id]!.by)?.name ?? h.replies[c.id]!.by, at: h.replies[c.id]!.at } : null }))} /></div>;
+        return <div className="mt-5"><BankHandoff now={d.now} canAnswer={u.role === "officer"} items={hs.map((h) => ({ hid: h.hid, caseId: c.id, alert: h.alert, action: actLabel(h.action, h.ceir), cuts: (CUTS_LINE as readonly string[]).includes(h.action), at: h.at, due: h.due,
+          restored: (() => { const x = returnsAfter(d, h.alert).find((y) => y.outcome === "RESTORE"); return x ? `${when(x.at)}, ${userById(x.by)?.name ?? x.by}: ${x.reason.toLowerCase()}.` : null; })(),
+          links: h.links.filter((l) => l.caseId === c.id), reply: h.replies[c.id] ? { ...h.replies[c.id]!, by: userById(h.replies[c.id]!.by)?.name ?? h.replies[c.id]!.by } : null }))} /></div>;
       })()}
       {(() => {
         // The tickets and the finished check are two folds in one outline; an unfinished check is its own step below.
@@ -201,7 +203,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
                       : done ? <p className="mt-2 chip chip-good">Blocked by Telco-A {ago(done.at, d.now)}</p>
                       : ask?.done?.outcome === "LIMITED" ? <p className="mt-2 chip chip-wrap chip-warn">Telco-A limited it: {ask.done.reasons[0]}</p>
                       : ask?.done ? <p className="mt-2 chip chip-wrap chip-bad">Telco-A did not block it: {plainRefusal(ask.done.reasons[0] ?? "")}</p>
-                      : ask ? <p className="mt-2 chip chip-warn">Asked Telco-A {ago(ask.at, d.now)}</p>
+                      : ask ? <p className={`mt-2 chip ${d.now > ask.at + ASK_CLOCK ? "chip-bad" : "chip-warn"}`} data-testid="ask-clock">Asked Telco-A {ago(ask.at, d.now)} · reply {clockLeft(ask.at + ASK_CLOCK, d.now)}</p>
                       : u.role === "officer" && (
                         <ActForm action={askTelcoAction} hidden={{ case: c.id, kind, value, note: `Calls behind ${c.id}` }} label={kind === "IMEI" ? "Ask Telco-A to block this handset" : gw ? "Ask Telco-A to stop this line" : "Ask Telco-A to block this SIM"} variant="phone" size="sm" className="mt-2" testid={`ask-${kind}`} />
                       )}

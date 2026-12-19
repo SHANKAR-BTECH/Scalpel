@@ -10,7 +10,7 @@ import { istYear, when } from "@/lib/format";
 
 export interface GroupView {
   anchor: string; note: string; overLimit: boolean; docCount: number;
-  rows: { msisdn: string; kycName: string; why: string[]; pos: string; activatedAt: number; ownerYears: number; callsOut: number; callsIn: number; acted: string | null }[];
+  rows: { msisdn: string; kycName: string; why: string[]; pos: string; activatedAt: number; ownerYears: number; callsOut: number; callsIn: number; acted: string | null; alsoIn?: string | null }[];
 }
 export interface GroupLogView { action: string; sims: number; outcome: "DONE" | "REFUSED"; refused: string[]; by: string; at: number }
 export interface ShopView { pos: string; name: string; verified: boolean; docs: { doc: string; sims: number }[]; status: { outcome: "SUSPENDED" | "REFUSED"; why: string; at: number } | null }
@@ -73,7 +73,7 @@ function Group({ alert, g, labels }: { alert: string; g: GroupView; labels: Reco
             <tbody>{g.rows.map((r) => (
               <tr key={r.msisdn} data-testid="group-pick-row">
                 <td>{r.acted ? <span className="chip chip-grey">{r.acted}</span> : <input type="checkbox" name="sim" value={r.msisdn} checked={on.has(r.msisdn)} onChange={() => flip(r.msisdn)} aria-label={`Tick ${r.msisdn}`} data-testid="group-pick" />}</td>
-                <td className="mono">{r.msisdn}</td><td>{r.kycName}</td><td>{r.why.join(", ")}</td>
+                <td className="mono">{r.msisdn}{r.alsoIn && <a href={`/telco/${r.alsoIn}`} className="chip chip-warn ml-1.5 font-sans" data-testid="group-also-in" title="This SIM was also used in another alert's handset">in {r.alsoIn}&apos;s handset</a>}</td><td>{r.kycName}</td><td>{r.why.join(", ")}</td>
                 <td className="whitespace-nowrap">{istYear(r.activatedAt)}{r.ownerYears > 0 && <span className="muted"> ({r.ownerYears} yr{r.ownerYears > 1 ? "s" : ""})</span>}</td>
                 <td>{r.callsOut} · {r.callsIn}</td>
               </tr>

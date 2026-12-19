@@ -237,9 +237,12 @@ export function evidencePacket(caseId: string): Packet {
   const rows = caseComplaints(c).map((k) => ({ victim: m.victimById.get(k.victim)?.name ?? k.victim, channel: k.channel, ack: k.ack, at: k.reportedAt, said: k.reportedAmount, ref: k.txnId }))
     .sort((a, b) => a.at - b.at);
   const requests: PacketRequest[] = [];
-  for (const a of c.accounts) {
-    if (!c.complaints.some((k) => W.txns.find((t) => t.id === k.txnId)?.to === a)) continue;
+  // Every account the case's money reached has its own police request: list them all, first-hop accounts first, so
+  // the officer sees which station she answers on each one (the holder's notice names the same station).
+  const direct = (a: string) => c.complaints.some((k) => W.txns.find((t) => t.id === k.txnId)?.to === a);
+  for (const a of [...c.accounts].sort((x, y) => Number(direct(y)) - Number(direct(x)))) {
     const v = m.accounts.get(a)!;
+    if (!v?.request) continue;
     requests.push({ holder: holderName(v.a), issuer: `${v.request.issuer.rank ?? ""} ${v.request.issuer.name}`.trim(), station: v.request.issuer.station, ref: v.request.id, at: v.request.receivedAt });
   }
   return { rows, requests };

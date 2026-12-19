@@ -1171,11 +1171,14 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   const priya = await as(browser, "priya");
   await priya.goto(`/case/${cid}`);
   await expect(priya.getByTestId("handoff-clock")).toContainText("Answer within 2 hours");
+  // Nothing is held on that case yet, so "Held" is refused; she says the money had left.
   await priya.getByTestId("handoff-HELD").first().click();
-  await expect(priya.getByTestId("bank-handoff")).toContainText("Held", { timeout: 10_000 });
+  await expect(priya.getByTestId("handoff-HELD-result").first()).toContainText("Nothing on this case is held yet", { timeout: 10_000 });
+  await priya.getByTestId("handoff-TOO_LATE").first().click();
+  await expect(priya.getByTestId("bank-handoff")).toContainText("Too late", { timeout: 10_000 });
   await expect(priya.getByTestId("handoff-answer")).toHaveCount(0);
   await imran.reload();
-  await expect(imran.getByTestId("handoff-reply").first()).toContainText("Held");
+  await expect(imran.getByTestId("handoff-reply").first()).toContainText("Too late");
 });
 
 test("Imran starts from the AI's draft on the gateway: it suggests suspending the trunk alone, and a whole-gateway block still asks who else uses it", async ({ browser }) => {

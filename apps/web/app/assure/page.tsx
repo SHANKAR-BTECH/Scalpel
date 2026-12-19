@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { caseProof } from "@/lib/server/proof";
 import { fairnessReport, verifyChain } from "@scalpel/engine";
 import { requireUser } from "@/lib/server/auth";
 import { desk, closeBlockers } from "@/lib/server/desk";
@@ -64,11 +65,13 @@ export default async function Assure() {
             const n = mine.filter((x) => on(x) === c.id).length + signedN;
             const heldN = mine.filter((x) => d.holdByAccount.get(x)?.caseId === c.id).length;
             const waitN = mine.filter((x) => !d.holdByAccount.has(x) && d.pendingByAccount.get(x)?.caseId === c.id).length;
-            const sg = d.proofSigned.get(c.id);
+            const sg0 = d.proofSigned.get(c.id);
+            const stale = Boolean(sg0 && sg0.hash !== caseProof(d, c.id)?.hash);
+            const sg = stale ? undefined : sg0;
             return (
               <li key={c.id}><Link href={`/assure/proof/${c.id}`} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] px-3 py-2 text-[13.5px] hover:bg-white/70" data-testid="proof-link">
                 <span><span className="mono">{c.id}</span> <span className="muted">· {c.title}</span></span>
-                <span className={`chip whitespace-normal text-right ${sg ? "chip-good" : n ? "chip-warn" : "chip-grey"}`} style={{ whiteSpace: "normal" }}>{sg ? "Signed" : n ? [heldN ? `${heldN} held` : "", waitN ? `${waitN} waiting` : "", n - heldN - waitN - signedN ? `${n - heldN - waitN - signedN} decided` : "", signedN ? `${signedN} signed by the officer` : ""].filter(Boolean).join(" · ") + ` of ${mine.length} holding ₹1,000+` : "Not started"}</span>
+                <span className={`chip whitespace-normal text-right ${sg ? "chip-good" : n || stale ? "chip-warn" : "chip-grey"}`} style={{ whiteSpace: "normal" }}>{sg ? "Signed" : stale ? "Signed earlier · changed since" : n ? [heldN ? `${heldN} held` : "", waitN ? `${waitN} waiting` : "", n - heldN - waitN - signedN ? `${n - heldN - waitN - signedN} decided` : "", signedN ? `${signedN} signed by the officer` : ""].filter(Boolean).join(" · ") + ` of ${mine.length} holding ₹1,000+` : "Not started"}</span>
               </Link></li>
             );
           })}
@@ -144,7 +147,7 @@ export default async function Assure() {
           const waiting = signed.filter((x) => !x.emptied).length;
           return (
             <div className="mt-3" data-testid="signed-calls">
-              <p className="text-[13.5px] font-semibold">Signed by the officer, not sent to the supervisor yet ({waiting})</p>
+              <p className="text-[13.5px] font-semibold">Signed by the officer, not sent to the supervisor ({signed.length}{waiting < signed.length ? `, ${signed.length - waiting} with nothing left to decide` : ""})</p>
               <div className="mt-2 overflow-x-auto">
                 <table className="table">
                   <thead><tr><th>When</th><th>Account</th><th>Scalpel drafted</th><th>Officer&apos;s call</th><th>Reason</th></tr></thead>
@@ -177,7 +180,7 @@ export default async function Assure() {
                       <td className="whitespace-nowrap muted">{ago(x.at, d.now)}</td>
                       <td>{holderName(m.accounts.get(x.account)!.a)} <span className="mono muted">{x.caseId}</span></td>
                       <td>{x.draft ? <>Draft: {CHOICE_LABEL[x.draft.choice]}{x.draft.amount !== null ? ` ${inr(x.draft.amount)}` : ""}</> : <>{CHOICE_LABEL[x.ai.suggest]} <span className="muted">({Math.round(x.ai.confidence * 100)}%)</span></>}</td>
-                      <td><span className={`chip ${withAi(x) ? "chip-good" : "chip-warn"}`}>{CHOICE_LABEL[x.choice]}</span> <span className="muted">by {userById(x.by)?.name ?? x.by}</span></td>
+                      <td><span className={`chip ${withAi(x) ? "chip-good" : "chip-warn"}`}>{CHOICE_LABEL[x.choice]}</span>{x.choice === "HOLD" && x.amount !== null ? <> <span className="money" data-testid="ledger-sent">{inr(x.amount)}</span>{x.draft?.amount != null && x.amount !== x.draft.amount ? <span className="muted"> ({x.amount > x.draft.amount ? "+" : "−"}{inr(Math.abs(x.amount - x.draft.amount))}{topUpOf(x) !== null || upstreamOf(x) !== null ? " from mule calls" : " on the draft"})</span> : null}</> : null} <span className="muted">by {userById(x.by)?.name ?? x.by}</span></td>
                       <td>{x.reviewed === "unopened" ? <span className="text-[var(--warn)]">Not opened: sent as Scalpel drafted</span>
                         : x.reviewed === "agree" ? <span data-testid="ledger-agree">Agreed with the draft, after opening it{x.note.startsWith("Agreed with Scalpel's draft: ") ? <span className="muted">: {x.note.slice("Agreed with Scalpel's draft: ".length)}</span> : null}</span>
                         : <>{withAi(x) ? "" : "Changed: "}{x.reason}{x.note ? <span className="muted">: {x.note}</span> : null}</>}</td>

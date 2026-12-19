@@ -29,6 +29,9 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
   if (!p) notFound();
   const t = p.totals;
   const allChecked = p.picks.every((x) => x.check);
+  const waitingN = p.rows.filter((r) => r.status === "waiting").length;
+  const noneHeld = waitingN > 0 && !p.rows.some((r) => r.status === "held");
+  const muleCalls = Object.values(d.trails.get(id)?.calls ?? {}).filter((x) => x.role === "mule").length;
   return (
     <div>
       <Link href="/assure" className="link inline-flex items-center gap-1 text-[13.5px]"><ChevronLeft size={15} aria-hidden />Assure</Link>
@@ -68,7 +71,7 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
 
       <section className="card mt-5 p-4" data-testid="proof-accounts">
         <h2>Account by account</h2>
-        <p className="mt-1 text-[13px] muted">&quot;Victims&apos; money traced&quot; is Scalpel&apos;s pro-rata trace of the reported complaints only. Money with no traced victim link may still be the scammer&apos;s, or belong to victims who haven&apos;t reported yet. Red lines have a mistake the desk can check.</p>
+        <p className="mt-1 text-[13px] muted">&quot;Victims&apos; money traced&quot; is Scalpel&apos;s pro-rata trace of the reported complaints only{muleCalls ? <>, after the officer&apos;s {muleCalls} mule call{muleCalls === 1 ? "" : "s"} (a mule&apos;s own money counted as spent first)</> : null}. Money with no traced victim link may still be the scammer&apos;s, or belong to victims who haven&apos;t reported yet. Red lines have a mistake the desk can check.</p>
         <div className="mt-3 overflow-x-auto">
           <table className="table w-full min-w-[920px] text-[13px]">
             <thead><tr><th>Holder</th><th>Mule-score model</th><th>Police asked</th><th>Freeze as asked</th><th>Team</th><th>Victims&apos; money traced</th><th>No victim link held (asked · team)</th><th>Left free</th></tr></thead>
@@ -131,13 +134,18 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
 
       <section className="card mt-5 p-4" data-testid="proof-sign">
         <h2>Sign off</h2>
-        {p.signed ? (
+        {p.signed && p.signed.hash !== p.hash && (
+          <p className="mt-2 text-[13.5px]" data-testid="proof-stale"><span className="chip chip-warn">Signed earlier · changed since</span> {userById(p.signed.by)?.name ?? p.signed.by} signed fingerprint <span className="mono">{p.signed.hash}</span> on {when(p.signed.at)}; the numbers have moved since. Sign the new one.</p>
+        )}
+        {p.signed && p.signed.hash === p.hash ? (
           <p className="mt-2 text-[13.5px]" data-testid="proof-signed"><span className="chip chip-good">Signed</span> by {userById(p.signed.by)?.name ?? p.signed.by} · {when(p.signed.at)} · {p.signed.issues} line{p.signed.issues === 1 ? "" : "s"} with issues · fingerprint <span className="mono">{p.signed.hash}</span></p>
         ) : (
           <>
             <p className="mt-1 text-[13px] muted">Signing writes these numbers&apos; fingerprint into the tamper-evident record and the case&apos;s evidence file. {t.red ? `${t.red} line${t.red > 1 ? "s" : ""} still show a mistake; the signature records that.` : ""}</p>
-            <ActForm action={proofSignAction} hidden={{ case: p.caseId }} label="Sign the proof" testid="proof-sign-btn" className="mt-3" disabled={!allChecked} />
-            {!allChecked && <p className="mt-1 text-[12.5px] muted">Re-check every sampled line first.</p>}
+            <ActForm action={proofSignAction} hidden={{ case: p.caseId }} label="Sign the proof" testid="proof-sign-btn" className="mt-3" disabled={!allChecked || noneHeld} />
+            {noneHeld ? <p className="mt-1 text-[12.5px] muted" data-testid="proof-waiting">Every hold on this case is still with the supervisor ({waitingN}). Sign once one is placed.</p>
+              : waitingN > 0 && allChecked ? <p className="mt-1 text-[12.5px] muted" data-testid="proof-waiting">{waitingN} hold{waitingN === 1 ? " is" : "s are"} still with the supervisor: when {waitingN === 1 ? "it is" : "they are"} decided this proof changes and needs your signature again.</p>
+              : !allChecked && <p className="mt-1 text-[12.5px] muted">Re-check every sampled line first.</p>}
           </>
         )}
       </section>

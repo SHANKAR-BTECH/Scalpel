@@ -79,3 +79,10 @@ export function clipKeepMoney(s: string, n: number): string {
   const room = n - money.length;
   return pre.length <= room ? pre + money : pre.slice(0, Math.max(0, room - 2)).trimEnd() + "… " + money;
 }
+
+/** A reply clock in words: "1 h 40 min left", or "late by 22 h 5 min" once past due. */
+export function clockLeft(due: number, now: number): string {
+  const m = Math.round((due - now) / 60_000);
+  const span = (x: number) => (x >= 60 ? `${Math.floor(x / 60)} h ${x % 60} min` : `${x} min`);
+  return m >= 0 ? `${span(m)} left` : `late by ${span(-m)}`;
+}

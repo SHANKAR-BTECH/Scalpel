@@ -2,7 +2,8 @@ import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/server/auth";
-import { desk } from "@/lib/server/desk";
+import { desk, returnsAfter } from "@/lib/server/desk";
+import { outcomeLabel } from "@/lib/server/returns";
 import { W } from "@/lib/server/world";
 import { alertById, alertShown, traceView, byLadder, ACTION_LABEL, actLabel, TREASONS, TREASONS_FOR, TELCO_PEERS, LIGHT_STEPS } from "@/lib/server/telco";
 import { WatchLink, DraftPanel } from "@/components/Slice3Panels";
@@ -49,7 +50,8 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
   for (const g of d.groups) if (g.outcome === "DONE" && g.action !== "LEAVE") for (const n of g.sims) actedOn.set(norm(n), g.action === "BLOCK" ? "Blocked" : "Re-verify");
   const groups = (tr?.pins ?? []).filter((p) => p.kind === "group").map((p) => sisters(p.ref)).filter((r) => r.found).map((r) => ({
     anchor: r.anchor!, note: r.note, overLimit: r.overLimit, docCount: r.docCount,
-    rows: r.rows.map((x) => ({ msisdn: x.msisdn, kycName: x.kycName, why: x.why, pos: x.pos, activatedAt: x.activatedAt, ownerYears: x.ownerYears, callsOut: x.callsOut, callsIn: x.callsIn, acted: actedOn.get(norm(x.msisdn)) ?? null })),
+    rows: r.rows.map((x) => ({ msisdn: x.msisdn, kycName: x.kycName, why: x.why, pos: x.pos, activatedAt: x.activatedAt, ownerYears: x.ownerYears, callsOut: x.callsOut, callsIn: x.callsIn, acted: actedOn.get(norm(x.msisdn)) ?? null,
+      alsoIn: alerts().find((o) => o.id !== a.id && o.kind === "IMEI" && x.handsets.includes(o.value))?.id ?? null })),
   }));
   const groupLog = d.groups.filter((g) => g.alert === a.id).map((g) => ({ action: GROUP_LABEL[g.action].split(":")[0]!, sims: g.sims.length, outcome: g.outcome, refused: g.refused, by: userById(g.by)?.name ?? g.by, at: g.at }));
   const docPins = (tr?.pins ?? []).filter((p) => p.kind === "doc").map((p) => p.ref);
@@ -225,7 +227,11 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
       })()}
       {(() => {
         const hs = d.handoffs.filter((h) => h.alert === a.id);
-        return hs.length ? <div className="mt-5"><TelcoHandoffStatus now={d.now} items={hs.flatMap((h) => [...new Set(h.links.map((l) => l.caseId))].map((cid) => ({ caseId: cid, people: h.links.filter((l) => l.caseId === cid).length, due: h.due, at: h.at, reply: h.replies[cid] ? { reply: h.replies[cid]!.reply, at: h.replies[cid]!.at } : null })))} /></div> : null;
+        const since = t ? returnsAfter(d, a.id) : [];
+        return <>
+          {since.map((x) => <p key={x.rid} className="mt-4 text-[14px]" data-testid="since-then"><b>Since then:</b> {outcomeLabel(x.rid, x.outcome)} on <Link className="link" href={`/telco/returns/${x.rid}`}>{x.rid}</Link>, {userById(x.by)?.name ?? x.by}, {when(x.at)}: {x.reason.toLowerCase()}.</p>)}
+          {hs.length ? <div className="mt-5"><TelcoHandoffStatus now={d.now} items={hs.flatMap((h) => [...new Set(h.links.map((l) => l.caseId))].map((cid) => ({ caseId: cid, people: h.links.filter((l) => l.caseId === cid).length, due: h.due, at: h.at, reply: h.replies[cid] ?? null })))} /></div> : null}
+        </>;
       })()}
       <div className="mt-5" id="decide">
         {(() => {
@@ -267,13 +273,13 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
                 return <>
                   <li>{A} opened {rec.pieces.length} of {keys.length} evidence pieces and {rec.linksOpened} trace links.</li>
                   <li data-testid="record-links">{rec.paidKept !== undefined ? <>Of {(rec.paidKept ?? 0) + (rec.paidRuledOut ?? 0)} paid links counted here, {A === "You" ? "you" : A} tied {rec.paidKeptOnAiRules ? `${rec.paidKeptByHand} by hand and ${rec.paidKeptOnAiRules} on the AI's rule after ${rec.spotChecked ?? 0} checks` : rec.paidKept} and ruled out {rec.paidRuledOut}{rec.noTie ? ` (${rec.noTie} no tie)` : ""}{putBack ? `; ${L === "You" ? "you" : L} put ${putBack} back` : ""}{rec.otherAlert ? `. ${rec.otherAlert} more are counted on other alerts` : ""}.</> : <>Links judged: {rec.kept} kept, {rec.ruledOut} ruled out.</>}{rec.fastBulk ? " Paid links kept within seconds of opening (flagged to the shift lead)." : ""}</li>
-                  {rec.spotChecked ? <li data-testid="record-sample">Blind sample: {rec.spotChecked} links checked against the raw times before seeing the AI&apos;s answer.</li> : null}
+                  {rec.spotChecked ? <li data-testid="record-sample">Blind sample: {rec.spotChecked} link{rec.spotChecked === 1 ? "" : "s"} checked against the raw times before seeing the AI&apos;s answer.</li> : null}
                   {rec.counts.length > 0 && <li>{A === "You" ? "Your" : `${A}'s`} count: {rec.counts.some((c) => c.ok) ? `right${rec.counts.length > 1 ? ` after ${rec.counts.length - 1} wrong tr${rec.counts.length === 2 ? "y" : "ies"}` : " first time"}` : rec.countLocked ? `locked after ${COUNT_TRIES} wrong tries` : "not done"}.</li>}
                   <li data-testid="review-fingerprint">Review fingerprint <code>{rec.reviews}</code> · {reviewsHash(d, a.id) === rec.reviews ? "Fingerprint matches" : "Fingerprint differs from current reviews"}</li>
                   {rec.lead && <li>Signed by {userById(rec.lead.by)?.name} at {when(d.telcoPending.find(x => x.alert === a.id && x.status === "signed")?.signedAt ?? t.at)}. {rec.lead.opened?.map(o =>
                     <span key={o.piece} className="block">{PIECE_TITLE[o.piece as keyof typeof PIECE_TITLE]} · {when(o.at)} · {o.before ? "before" : "after"} the blind call</span>)}</li>}
                   {rec.reply && <li>Answer to the shift lead&apos;s send-back: &ldquo;{rec.reply}&rdquo;</li>}
-                  {rec.lead ? <li data-testid="record-lead">{L} made {L === "You" ? "your" : "his"} own call first: {ACTION_LABEL[rec.lead.action as keyof typeof ACTION_LABEL] ?? rec.lead.action} ({rec.lead.same ? `same as ${A === "You" ? "yours" : `${A}'s`}` : `different from ${A === "You" ? "yours" : `${A}'s`}`}), resting on {rec.lead.piece ? PIECE_TITLE[rec.lead.piece as keyof typeof PIECE_TITLE] ?? rec.lead.piece : "no piece"}: &ldquo;{rec.lead.note}&rdquo;. {L} opened {rec.lead.pieces.length} pieces and {rec.lead.linksOpened} links, then signed{rec.lead.countLocked ? `; ${L === "You" ? "your" : "his"} own count also missed ${COUNT_TRIES} times (compliance was told)` : rec.lead.counted ? ` after counting it ${L === "You" ? "yourself" : "himself"}` : ""}.</li>
+                  {rec.lead ? <li data-testid="record-lead">{L} made {L === "You" ? "your" : "his"} own call first: {rec.lead.action in ACTION_LABEL ? actLabel(rec.lead.action as keyof typeof ACTION_LABEL, rec.lead.ceir ?? (rec.lead.same ? t.ceir : undefined)) : rec.lead.action} ({rec.lead.same ? `same as ${A === "You" ? "yours" : `${A}'s`}` : `different from ${A === "You" ? "yours" : `${A}'s`}`}), resting on {rec.lead.piece ? PIECE_TITLE[rec.lead.piece as keyof typeof PIECE_TITLE] ?? rec.lead.piece : "no piece"}: &ldquo;{rec.lead.note}&rdquo;. {L} opened {rec.lead.pieces.length} pieces and {rec.lead.linksOpened} links, then signed{rec.lead.countLocked ? `; ${L === "You" ? "your" : "his"} own count also missed ${COUNT_TRIES} times (compliance was told)` : rec.lead.counted ? ` after counting it ${L === "You" ? "yourself" : "himself"}` : ""}.</li>
                     : <li>{t.second ? `Signed by ${t.second}.` : "Made alone: the shift lead may spot-check it."}</li>}
                   {rec.lead?.verdicts && Object.keys(rec.lead.verdicts).length > 0 && <li data-testid="record-verdicts">{L === "You" ? "Your" : `${L}'s`} verdict on the links {A === "You" ? "you" : A} ruled out: {Object.entries(rec.lead.verdicts).map(([k, v]) => `${atMe.links.find((l) => l.key === k)?.who ?? k} ${v === "putback" ? "put back (the bank was told)" : "agreed"}${rec.linkReasons?.[k] ? ` — ${rec.linkReasons[k]}` : ""}`).join("; ")}.</li>}
                   {rec.leadNote && <li>{L} signed it with: &ldquo;{rec.leadNote}&rdquo;</li>}

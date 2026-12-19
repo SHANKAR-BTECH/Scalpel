@@ -5,8 +5,9 @@ import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/server/auth";
 import { headline, model, W } from "@/lib/server/world";
 import { desk } from "@/lib/server/desk";
-import { allHere } from "@/lib/server/money";
+import { allHere, holdBasis } from "@/lib/server/money";
 import { CountUp } from "@/components/CountUp";
+import { inr } from "@/lib/format";
 import { Orbit } from "@/components/Orbit";
 
 export default async function Home() {
@@ -16,8 +17,11 @@ export default async function Home() {
   const d = await desk();
   const h = headline(new Map(), allHere(d));
   // Live from the record: every active hold (as on /assure), and what freezing exactly as the police asked would have frozen there.
-  const placed = d.holds.filter((r) => r.hold.state === "ACTIVE").map((r) => ({ held: r.hold.amount, v: m.accounts.get(r.hold.account)! }));
-  const held = placed.reduce((t, x) => t + x.held, 0);
+  const placed = d.holds.filter((r) => r.hold.state === "ACTIVE").map((r) => ({ held: r.hold.amount, traced: holdBasis(d, r.caseId, r.hold.account).traced, v: m.accounts.get(r.hold.account)! }));
+  // Victims' money held is the held amount up to the traced victims' money in each account (as on /assure and the
+  // proof); anything held above it is shown apart, never counted as victims' money.
+  const held = placed.reduce((t, x) => t + Math.min(x.held, Math.round(x.traced)), 0);
+  const noLink = placed.reduce((t, x) => t + Math.max(0, x.held - Math.round(x.traced)), 0);
   const spared = placed.reduce((t, x) => t + Math.max(0, (x.v.request.asksWholeAccount ? x.v.balance : Math.min(x.v.balance, x.v.request.amountRequested ?? 0)) - x.held), 0);
   const rig = W.rigs.reduce((a, b) => (b.sims.length > a.sims.length ? b : a));
   const { reported, catchable } = h;
@@ -50,7 +54,7 @@ export default async function Home() {
               <div className="held-grid" data-testid="live-headline">
                 <div><span className="ratio" aria-hidden style={{background: held + spared ? `conic-gradient(var(--ink) ${100 * held / (held + spared)}%,var(--good) 0)` : "var(--line)"}} /><p className="label">Victims&apos; money held</p><p className="money text-[22px]" data-testid="live-held"><CountUp delay={320} value={held} format="inr" /></p></div>
                 <div><p className="label" title="Money the police asked to freeze that the trace does not link to a victim">Not frozen on held accounts: no victim link traced</p><p className="money text-[22px] text-[var(--good)]" data-testid="live-spared"><CountUp delay={400} value={spared} format="inr" /><ArrowUpRight size={16} aria-hidden className="inline" /></p></div>
-                <p className="col-span-2 text-[12.5px] muted">{placed.length === 0 ? (d.holds.length ? "No active hold." : "No hold placed yet.") : `On the ${placed.length} active ${placed.length === 1 ? "hold" : "holds"}, compared with freezing exactly what the police asked.`}</p>
+                <p className="col-span-2 text-[12.5px] muted">{placed.length === 0 ? (d.holds.length ? "No active hold." : "No hold placed yet.") : `On the ${placed.length} active ${placed.length === 1 ? "hold" : "holds"}, compared with freezing exactly what the police asked.`}{noLink >= 100 ? <span className="block text-[var(--bad)]" data-testid="live-nolink">Held with no victim link traced: {inr(noLink)}.</span> : null}</p>
               </div>
               <p className="mt-3 border-t border-[var(--line)] pt-3 text-[13.5px]">One SIM box with {rig.sims.length} SIMs made the calls behind {m.casesOfRig.get(rig.id)?.length ?? 0} separate cases.</p>
             </div>
