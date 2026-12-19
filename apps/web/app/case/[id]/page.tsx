@@ -91,7 +91,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
     `${count(c.complaints.length, "people")} reported a ${c.scamType.toLowerCase()} scam over ${count(days, "days")}, from ${when(c.firstAt)}. They lost ${inr(c.reported)} in all.`,
     `How they were tricked, in the first victim's words: "${c.complaints[0]!.story}"`,
     c.calls.length ? `The calls came from ${phoneHelp!.device === "recently swapped SIM" ? "a recently swapped SIM" : `one ${phoneHelp!.device}`}: ${count(c.calls.length, "calls")} to ${count(phoneHelp!.victims, "victims")}.` : "No scam calls are linked to these victims at Telco-A.",
-    `Their money reached ${count(c.accounts.length, "accounts")} at this bank. The police sent a hold request for each account the victims paid.`,
+    `Their money reached ${count(c.accounts.length, "accounts")} at this bank. The police sent a hold request for each of them.`,
   ];
   const cuts: CutView[] = (trail?.cuts ?? []).map((x) => ({ ...x, fromName: endName(x.from), toName: endName(x.to) }));
   const names = Object.fromEntries(graph.nodes.map((n) => [n.id, n.label]));

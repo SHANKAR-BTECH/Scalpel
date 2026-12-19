@@ -1493,7 +1493,9 @@ describe("Imran works the evidence before he agrees with the AI", () => {
   });
   it("the pre-send check reads back what the call will do, and what is still missing", async () => {
     const pre = await telcoPrecheck(imran, "GW-1", "BLOCK_ROUTE");
-    expect(pre.missing.length).toBe(3);
+    // The hand-on-the-trace gate is named before he records, not only refused after.
+    expect(pre.missing.length).toBe(4);
+    expect(pre.missing.join(" ")).toMatch(/Check at least one link of the trace yourself/);
     const text = pre.lines.map((l) => `${l.label}: ${l.text}`).join("\n");
     expect(text).toMatch(/Records: You opened 0 of 5/);
     expect(text).toMatch(/Cross-check: \d+ sample rows? to set/);
