@@ -42,6 +42,7 @@ describe("Round 5 F3 + F7: missed deadlines are heard; a proof signs only what w
     await expect(proofSign(meera, id)).rejects.toThrow(/still with the supervisor/);
     const pending = (await desk()).proposals.filter((x) => x.status === "pending" && x.caseId === id);
     for (const x of pending) await approve(x.pid);
+    // (Signing with one hold placed and others waiting is allowed: later decisions make it read "changed since".)
     p = caseProof(await desk(), id)!;
     expect(p.rows.some((r) => r.status === "waiting")).toBe(false);
     // A holder explains; the bank's 7-day clock to send it on starts. The clock jumps past it: the due list holds it.

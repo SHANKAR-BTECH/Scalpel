@@ -2271,9 +2271,10 @@ export async function proofSign(u: User, caseId: string): Promise<ActionResult> 
   const pr = caseProof(d, caseId);
   must(pr, "Unknown case.");
   must(pr.totals.decided > 0, "Nothing on this case is decided yet.");
-  // A sign-off covers what the bank actually did: not while a hold still waits for the supervisor.
+  // A sign-off covers what the bank actually did: not while every hold still waits for the supervisor. Holds decided
+  // after she signs change the fingerprint, so her signature then reads "changed since" and she signs again.
   const waiting = pr.rows.filter((r) => r.status === "waiting").length;
-  must(!waiting, `${waiting} hold${waiting === 1 ? " is" : "s are"} still with the supervisor. Sign once ${waiting === 1 ? "it is" : "they are"} decided.`);
+  must(!waiting || pr.rows.some((r) => r.status === "held"), `Every hold on this case is still with the supervisor (${waiting}). Sign once one is placed.`);
   must(pr.picks.every((x) => x.check), "Re-check every sampled line first.");
   // Signed once, it stays signed until the numbers change; then she can sign the new fingerprint.
   await s.append([{ at: now, actor: u.id, type: "PROOF_SIGNED", caseId, payload: { hash: pr.hash, issues: pr.totals.red, totals: pr.totals as unknown as Json } }],

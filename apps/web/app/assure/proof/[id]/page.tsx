@@ -30,6 +30,7 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
   const t = p.totals;
   const allChecked = p.picks.every((x) => x.check);
   const waitingN = p.rows.filter((r) => r.status === "waiting").length;
+  const noneHeld = waitingN > 0 && !p.rows.some((r) => r.status === "held");
   const muleCalls = Object.values(d.trails.get(id)?.calls ?? {}).filter((x) => x.role === "mule").length;
   return (
     <div>
@@ -141,8 +142,9 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
         ) : (
           <>
             <p className="mt-1 text-[13px] muted">Signing writes these numbers&apos; fingerprint into the tamper-evident record and the case&apos;s evidence file. {t.red ? `${t.red} line${t.red > 1 ? "s" : ""} still show a mistake; the signature records that.` : ""}</p>
-            <ActForm action={proofSignAction} hidden={{ case: p.caseId }} label="Sign the proof" testid="proof-sign-btn" className="mt-3" disabled={!allChecked || waitingN > 0} />
-            {waitingN > 0 ? <p className="mt-1 text-[12.5px] muted" data-testid="proof-waiting">{waitingN} hold{waitingN === 1 ? " is" : "s are"} still with the supervisor. Sign once decided.</p>
+            <ActForm action={proofSignAction} hidden={{ case: p.caseId }} label="Sign the proof" testid="proof-sign-btn" className="mt-3" disabled={!allChecked || noneHeld} />
+            {noneHeld ? <p className="mt-1 text-[12.5px] muted" data-testid="proof-waiting">Every hold on this case is still with the supervisor ({waitingN}). Sign once one is placed.</p>
+              : waitingN > 0 && allChecked ? <p className="mt-1 text-[12.5px] muted" data-testid="proof-waiting">{waitingN} hold{waitingN === 1 ? " is" : "s are"} still with the supervisor: when {waitingN === 1 ? "it is" : "they are"} decided this proof changes and needs your signature again.</p>
               : !allChecked && <p className="mt-1 text-[12.5px] muted">Re-check every sampled line first.</p>}
           </>
         )}
