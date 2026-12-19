@@ -30,6 +30,7 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
   const t = p.totals;
   const allChecked = p.picks.every((x) => x.check);
   const waitingN = p.rows.filter((r) => r.status === "waiting").length;
+  const muleCalls = Object.values(d.trails.get(id)?.calls ?? {}).filter((x) => x.role === "mule").length;
   return (
     <div>
       <Link href="/assure" className="link inline-flex items-center gap-1 text-[13.5px]"><ChevronLeft size={15} aria-hidden />Assure</Link>
@@ -69,7 +70,7 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
 
       <section className="card mt-5 p-4" data-testid="proof-accounts">
         <h2>Account by account</h2>
-        <p className="mt-1 text-[13px] muted">&quot;Victims&apos; money traced&quot; is Scalpel&apos;s pro-rata trace of the reported complaints only. Money with no traced victim link may still be the scammer&apos;s, or belong to victims who haven&apos;t reported yet. Red lines have a mistake the desk can check.</p>
+        <p className="mt-1 text-[13px] muted">&quot;Victims&apos; money traced&quot; is Scalpel&apos;s pro-rata trace of the reported complaints only{muleCalls ? <>, after the officer&apos;s {muleCalls} mule call{muleCalls === 1 ? "" : "s"} (a mule&apos;s own money counted as spent first)</> : null}. Money with no traced victim link may still be the scammer&apos;s, or belong to victims who haven&apos;t reported yet. Red lines have a mistake the desk can check.</p>
         <div className="mt-3 overflow-x-auto">
           <table className="table w-full min-w-[920px] text-[13px]">
             <thead><tr><th>Holder</th><th>Mule-score model</th><th>Police asked</th><th>Freeze as asked</th><th>Team</th><th>Victims&apos; money traced</th><th>No victim link held (asked · team)</th><th>Left free</th></tr></thead>
