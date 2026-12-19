@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { userById } from "@/lib/users";
 import { requireUser, secretSource } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { store } from "@/lib/server/store";
@@ -17,11 +18,11 @@ export default async function Admin() {
     <div className="max-w-[900px]">
       <h1 className="mt-1">Environment and clock</h1>
       {(() => {
-        const first = d.chain[0] as { type?: string; payload?: { note?: string } } | undefined;
+        const first = d.chain[0] as { type?: string; actor?: string; at?: number; payload?: { note?: string } } | undefined;
         const items = [
           { ok: s.kind === "postgres", label: "Shared database", why: s.kind === "postgres" ? "Postgres: every browser sees the same desk." : "Memory store: roles may not see each other's work. Connect Neon (below)." },
           { ok: secretSource() !== "default", label: "Sign-in secret", why: secretSource() === "set" ? "SESSION_SECRET is set." : secretSource() === "database" ? "Derived from the database address." : "Using the public default. Set SESSION_SECRET in Vercel." },
-          { ok: first?.type === "TRACE_SAVED" && String(first.payload?.note ?? "").startsWith("Started"), label: "Reset done", why: "The record starts from a clean reset." },
+          { ok: first?.type === "RESET", label: "Reset done", why: first?.type === "RESET" ? `The record starts from a clean reset by ${userById(first.actor ?? "")?.name ?? first.actor}.` : "The record does not start from a reset." },
           { ok: days === 0, label: "Clock at the start", why: days === 0 ? "Day 0." : `Day ${days}: reset to start again.` },
         ];
         const all = items.every((x) => x.ok);

@@ -25,8 +25,8 @@ export const USERS: User[] = [
 /** Who did the demo's seeded work at reset. Not people, and no one can sign in as them (sign-in reads USERS only).
  *  Two ids, because the seeded hold still goes through the two-person rule. */
 export const SEED_USERS: User[] = [
-  { id: "system:seed", name: "Night-shift officer", role: "officer", org: "SDB Bank", title: "Night shift", home: "/", can: [] },
-  { id: "system:seed-check", name: "Night-shift supervisor", role: "supervisor", org: "SDB Bank", title: "Night shift", home: "/", can: [] },
+  { id: "system:nightshift", name: "Night-shift officer", role: "officer", org: "SDB Bank", title: "Night shift", home: "/", can: [] },
+  { id: "system:nightshift-check", name: "Night-shift supervisor", role: "supervisor", org: "SDB Bank", title: "Night shift", home: "/", can: [] },
 ];
 
 export const userById = (id: string) => USERS.find((u) => u.id === id) ?? SEED_USERS.find((u) => u.id === id);

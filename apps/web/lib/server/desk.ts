@@ -287,6 +287,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
   const opened = new Map<string, Set<string>>();
   const findings = new Map<string, LockedFindings>();
   let seedRotation: number | null = null;
+  let setupOrder: string[] = [];
   const holds = new Map<string, HoldRow>();
   const asks = new Map<string, TelcoAsk>();
   const actions: TelcoAction[] = [];
@@ -334,7 +335,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
     const p = e.payload as Record<string, any>;
     switch (e.type) {
       case "PROPOSE":
-        proposals.set(p.pid, { pid: p.pid, kind: p.kind, account: p.account, caseId: e.caseId, amount: p.amount, holdId: p.holdId, note: p.note ?? "", by: e.actor, at: e.at, status: "pending", seed: p.seed ?? null, order: p.order ?? null, split: p.split ?? undefined });
+        proposals.set(p.pid, { pid: p.pid, kind: p.kind, account: p.account, caseId: e.caseId, amount: p.amount, holdId: p.holdId, note: p.note ?? "", by: e.actor, at: e.at, status: "pending", seed: p.seed ?? (typeof p.setup === "number" ? (setupOrder[p.setup] ?? null) : null), order: p.order ?? null, split: p.split ?? undefined });
         break;
       case "REVIEW_FINDINGS": {
         const prev = findings.get(p.pid);
@@ -343,6 +344,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
       }
       case "SEED_HOLDS":
         seedRotation = p.rotation;
+        setupOrder = Array.isArray(p.order) ? p.order : [];
         break;
       case "DECIDE": {
         const x = proposals.get(p.pid);
@@ -2613,8 +2615,9 @@ async function seedHolds(s: Store, rotation: number) {
     const x = plan.find((y) => y.trap === trap);
     if (!x) return;
     const at = now - (order.length - i) * 7 * 60_000;
-    drafts.push({ at, actor: "system:seed", type: "TRAIL_SAVED", caseId: x.caseId, payload: { caseId: x.caseId, version: 1, hash: trailHash(x.pins, { [x.account]: x.amount }), pins: x.pins, holds: { [x.account]: x.amount }, note: "Traced at setup.", reached: checkTrail(x.caseId, x.pins, {}).reached } });
-    drafts.push({ at, actor: "system:seed", type: "PROPOSE", caseId: x.caseId, payload: { pid: `P-SEED-${i + 1}`, kind: "HOLD", account: x.account, amount: x.amount, note: "Hold proposed from the trail.", seed: trap } });
+    drafts.push({ at, actor: "system:nightshift", type: "TRAIL_SAVED", caseId: x.caseId, payload: { caseId: x.caseId, version: 1, hash: trailHash(x.pins, { [x.account]: x.amount }), pins: x.pins, holds: { [x.account]: x.amount }, note: "Traced at setup.", reached: checkTrail(x.caseId, x.pins, {}).reached } });
+        // The record names the setup slot, not what it tests: the slot's check lives on the SETUP entry, never in a case file.
+    drafts.push({ at, actor: "system:nightshift", type: "PROPOSE", caseId: x.caseId, payload: { pid: `P-NS${i + 1}`, kind: "HOLD", account: x.account, amount: x.amount, note: "Hold proposed from the trail.", setup: i } });
   });
   await s.append(drafts);
 }
@@ -2628,6 +2631,8 @@ export async function resetDemo(u: User, opts: { seeds?: boolean } = {}): Promis
   const rig = W.rigs[0]!;
   const seedPins: PinRef[] = [{ kind: "handset", ref: rig.imei, label: rig.imei }, { kind: "tower", ref: rig.cell, label: rig.cell }];
   const s = await store();
+  // The reset itself is the first line of the new record: who wiped the desk, and whether setup holds were placed.
+  await s.append([{ at: (await demoNow(s)) - 5 * 3600_000, actor: u.id, type: "RESET", caseId: "ADMIN", payload: { setupHolds: Boolean(opts.seeds) } }]);
   // CASE-001 starts untraced: the demo opens with Priya pressing "Trace it".
   await s.append([{ at: (await demoNow(s)) - 4 * 3600_000, actor: "imran", type: "TRACE_SAVED", caseId: alertById("RIG-1")?.cases[0] ?? "TELCO", payload: { alert: "RIG-1", version: 1, hash: traceHash(seedPins), pins: seedPins, ticks: [], note: "Started: handset and tower." } }]);
   if (opts.seeds) {

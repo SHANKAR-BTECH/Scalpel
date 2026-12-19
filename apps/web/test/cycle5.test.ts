@@ -189,6 +189,6 @@ describe("Meera's page and the wording leftovers (court round 2, F10)", () => {
     expect(clipKeepMoney("₹29,900", 5)).toBe("₹29,900");
     expect(clipKeepMoney("short", 20)).toBe("short");
     expect(istYear(Date.parse("2017-12-31T18:30:00Z"))).toBe(2018);
-    expect(userById("system:seed")?.name ?? "").not.toMatch(/setup|seed/i);
+    expect(userById("system:nightshift")?.name ?? "").not.toMatch(/setup|seed/i);
   });
 });
