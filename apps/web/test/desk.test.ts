@@ -2145,7 +2145,7 @@ describe("Imran's cross-check: blind sample, doubts, rest kept on the AI's rule 
     await expect(crossCheck(imran, a.id, picks, {})).rejects.toThrow(/own words/);
     const notie = Object.fromEntries([...sample.map((k) => [k, "match"]), ...doubts.map((k) => [k, "notie"])]);
     const r = await crossCheck(imran, a.id, notie, {});
-    expect(r.message).toMatch(new RegExp(`agreed ${sample.length}/${sample.length}`));
+    expect(r.message).toBe("Cross-check saved."); // the agreed count shows once, on the page
     const d = await desk();
     const revs = d.linkReviews.get(a.id)!;
     expect(sample.every((k) => revs.get(k)!.blind === "match" && revs.get(k)!.basis === "spot")).toBe(true);
