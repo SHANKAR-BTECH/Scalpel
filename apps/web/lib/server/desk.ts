@@ -1529,7 +1529,7 @@ export async function crossCheck(u: User, alertId: string, picks: Record<string,
   const x = crossSample(a, u.id, d2.linkReviews.get(a.id));
   const agreed = x.keys.filter((k) => d2.linkReviews.get(a.id)?.get(k)?.verdict === "kept").length;
   const left = x.keys.filter((k) => !d2.linkReviews.get(a.id)?.get(k)).length;
-  return { message: left ? `1 miss: check ${left} more rows.` : x.misses.length >= 2 ? `The AI missed ${x.misses.length}: judge the other links in the full record.` : `You and the AI agreed ${agreed}/${x.keys.length}.` };
+  return { message: left ? `1 miss: check ${left} more rows.` : x.misses.length >= 2 ? `The AI missed ${x.misses.length}: judge the other links in the full record.` : "Cross-check saved." };
 }
 /** The AI-rule keeps for every paid link still without a verdict, once his blind sample passed and the doubts are set. */
 export function acceptRestDrafts(d: Desk, a: NonNullable<ReturnType<typeof alertById>>, uid: string, now: number): Omit<AuditEntry, "seq" | "prevHash" | "hash">[] {
@@ -1669,7 +1669,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
     const { USERS } = await import("@/lib/users");
     const peers = USERS.filter((x) => x.role === "telco" && x.lead && x.id !== u.id);
     await s.notify(peers.map((x) => ({ at: now, to: x.id, text: `${u.name} asks you to sign off a call on ${a.title}. Make your own call first.`, link: `/telco/${a.id}#signoff` })));
-    return { message: `Sent to ${peers.map((x) => x.name.split(" ")[0]).join(", ") || "a second analyst"} for sign-off: ${why.length === 1 ? why[0] : `${why.length} reasons`}. Nothing changes on the network until it is signed.` };
+    return { message: `Sent to ${peers.map((x) => x.name.split(" ")[0]).join(", ") || "a second analyst"} for sign-off: ${why.length === 1 ? why[0]!.replace(/\.$/, "") : `${why.length} reasons`}. Nothing changes on the network until it is signed.` };
   }
   const second = opts.signedBy ? (await import("@/lib/users")).userById(opts.signedBy)?.name ?? opts.signedBy : "";
   const agreed = act === a.ai.suggest;

@@ -50,7 +50,8 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
   for (const g of d.groups) if (g.outcome === "DONE" && g.action !== "LEAVE") for (const n of g.sims) actedOn.set(norm(n), g.action === "BLOCK" ? "Blocked" : "Re-verify");
   const groups = (tr?.pins ?? []).filter((p) => p.kind === "group").map((p) => sisters(p.ref)).filter((r) => r.found).map((r) => ({
     anchor: r.anchor!, note: r.note, overLimit: r.overLimit, docCount: r.docCount,
-    rows: r.rows.map((x) => ({ msisdn: x.msisdn, kycName: x.kycName, why: x.why, pos: x.pos, activatedAt: x.activatedAt, ownerYears: x.ownerYears, callsOut: x.callsOut, callsIn: x.callsIn, acted: actedOn.get(norm(x.msisdn)) ?? null })),
+    rows: r.rows.map((x) => ({ msisdn: x.msisdn, kycName: x.kycName, why: x.why, pos: x.pos, activatedAt: x.activatedAt, ownerYears: x.ownerYears, callsOut: x.callsOut, callsIn: x.callsIn, acted: actedOn.get(norm(x.msisdn)) ?? null,
+      alsoIn: alerts().find((o) => o.id !== a.id && o.kind === "IMEI" && x.handsets.includes(o.value))?.id ?? null })),
   }));
   const groupLog = d.groups.filter((g) => g.alert === a.id).map((g) => ({ action: GROUP_LABEL[g.action].split(":")[0]!, sims: g.sims.length, outcome: g.outcome, refused: g.refused, by: userById(g.by)?.name ?? g.by, at: g.at }));
   const docPins = (tr?.pins ?? []).filter((p) => p.kind === "doc").map((p) => p.ref);
@@ -272,7 +273,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
                 return <>
                   <li>{A} opened {rec.pieces.length} of {keys.length} evidence pieces and {rec.linksOpened} trace links.</li>
                   <li data-testid="record-links">{rec.paidKept !== undefined ? <>Of {(rec.paidKept ?? 0) + (rec.paidRuledOut ?? 0)} paid links counted here, {A === "You" ? "you" : A} tied {rec.paidKeptOnAiRules ? `${rec.paidKeptByHand} by hand and ${rec.paidKeptOnAiRules} on the AI's rule after ${rec.spotChecked ?? 0} checks` : rec.paidKept} and ruled out {rec.paidRuledOut}{rec.noTie ? ` (${rec.noTie} no tie)` : ""}{putBack ? `; ${L === "You" ? "you" : L} put ${putBack} back` : ""}{rec.otherAlert ? `. ${rec.otherAlert} more are counted on other alerts` : ""}.</> : <>Links judged: {rec.kept} kept, {rec.ruledOut} ruled out.</>}{rec.fastBulk ? " Paid links kept within seconds of opening (flagged to the shift lead)." : ""}</li>
-                  {rec.spotChecked ? <li data-testid="record-sample">Blind sample: {rec.spotChecked} links checked against the raw times before seeing the AI&apos;s answer.</li> : null}
+                  {rec.spotChecked ? <li data-testid="record-sample">Blind sample: {rec.spotChecked} link{rec.spotChecked === 1 ? "" : "s"} checked against the raw times before seeing the AI&apos;s answer.</li> : null}
                   {rec.counts.length > 0 && <li>{A === "You" ? "Your" : `${A}'s`} count: {rec.counts.some((c) => c.ok) ? `right${rec.counts.length > 1 ? ` after ${rec.counts.length - 1} wrong tr${rec.counts.length === 2 ? "y" : "ies"}` : " first time"}` : rec.countLocked ? `locked after ${COUNT_TRIES} wrong tries` : "not done"}.</li>}
                   <li data-testid="review-fingerprint">Review fingerprint <code>{rec.reviews}</code> · {reviewsHash(d, a.id) === rec.reviews ? "Fingerprint matches" : "Fingerprint differs from current reviews"}</li>
                   {rec.lead && <li>Signed by {userById(rec.lead.by)?.name} at {when(d.telcoPending.find(x => x.alert === a.id && x.status === "signed")?.signedAt ?? t.at)}. {rec.lead.opened?.map(o =>

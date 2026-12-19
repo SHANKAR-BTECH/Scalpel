@@ -120,7 +120,7 @@ export function TelcoWork(p: TelcoWorkProps) {
       {!p.readOnly && (p.sample.length > 0 || p.doubts.length > 0) && (
         <div className="mt-4" id="crosscheck" data-testid="crosscheck">
           <h3>Check the AI yourself</h3>
-          <p className="text-[13px] muted">Do the call and payment times match? The AI&apos;s answer shows after you save.{p.sampleState.redrawn ? " One miss, so more links were added." : ""}</p>
+          <p className="text-[13px] muted">Do the call and payment times match?{todo.length ? " The AI's answer shows after you save." : ""}{p.sampleState.redrawn ? " One miss, so more links were added." : ""}</p>
           <ActForm action={crossCheckAction} hidden={{ alert: p.alert }} label="Save" size="sm" testid="crosscheck-save" className="mt-2"
             noButton={!edit || !todo.length}
             blocked={unset.length ? `Set ${unset.length === todo.length ? "every row" : unset.map((l) => l.who).join(", ")}.` : null}

@@ -1,3 +1,4 @@
+import { istDate } from "./time";
 /**
  * Tamper-evident audit: canonical JSON -> SHA-256 hash chain -> Merkle root per case.
  * Uses Web Crypto so the same code verifies packs inside the browser (/verify page).
@@ -105,7 +106,7 @@ export async function buildEvidencePack(caseId: string, chain: AuditEntry[], gen
       partA: {
         "Organisation": org.name, "Computer system / device": org.system, "Records": `${entries.length} audit entries for case ${caseId}`,
         "Produced in the ordinary course of activities": "Yes (simulation)", "Hash algorithm": "SHA-256", "Merkle root of records": root,
-        "Signed by (party)": "____________", "Date": new Date(generatedAt).toISOString().slice(0, 10),
+        "Signed by (party)": "____________", "Date": istDate(generatedAt),
       },
       partB: { "Expert name and qualification": "____________", "Hash values verified": "____________", "Expert signature and date": "____________" },
     },

@@ -43,7 +43,8 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const accts = [...new Set([...c.accounts, ...(lv?.view.accounts ?? [])])].filter((a) => reach.has(a)).map(viewOf);
   const withMoney = accts.filter((v) => v.traced >= 1000_00);
   const done: DoneItem[] = [];
-  for (const v of withMoney) {
+  // Every decision recorded on this case is listed, even one whose account the mule calls later emptied.
+  for (const v of [...new Set([...withMoney.map((x) => x.a.id), ...d.decisions.filter((x) => x.caseId === c.id).map((x) => x.account)])].map(viewOf)) {
     const dec = d.decisionByAccount.get(v.a.id);
     // A decision made on another case's trail is that case's (its hold is counted there).
     if (!dec || dec.caseId !== c.id) continue;

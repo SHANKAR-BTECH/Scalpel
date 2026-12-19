@@ -25,7 +25,9 @@ export interface AlertTrace {
 
 type DeskLike = Pick<Desk, "trails" | "intakes" | "linkReviews" | "linkOpened" | "linkOpenedBy"> & Partial<Pick<Desk, "holds">>;
 /** Whole rupees (money is kept in paise): every figure on the trace is rounded once, so the tiles add up exactly. */
-const rupees = (p: number) => Math.floor(Math.round(p) / 100) * 100;
+/** Rounded to the nearest rupee, not down: summed over a dozen links, flooring drifted a few rupees below the bank's
+ *  own figure for the same money. */
+const rupees = (p: number) => Math.round(p / 100) * 100;
 /** The alert that counts this payment, when it isn't this one. */
 const elsewhere = (a: Alert, l: TraceLinkBase) => { if (!l.paid || l.paidAt === null) return null; const o = paymentOwner(l.phone, l.paidAt); return o && o !== a.id ? o : null; };
 
