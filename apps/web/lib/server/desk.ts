@@ -1360,6 +1360,16 @@ export function humanTouch(d: Pick<Desk, "linkReviews" | "traces">, alert: strin
   const machine = new Set([...(aiDraftTrace(alert)?.pins ?? []), ...autoChecks(alert).pins].map(pinKey));
   return (d.traces.get(alert)?.pins ?? []).some((p) => !machine.has(pinKey(p)));
 }
+/** On an alert where no call led to a payment there is no money link to keep or rule out: his own hand on it is an
+ *  evidence piece he opened himself (his cited pin is checked by the call check). Otherwise as humanTouch. */
+export function handOnAlert(d: Pick<Desk, "linkReviews" | "traces" | "evidenceBy">, alert: string, uid: string): boolean {
+  if (humanTouch(d, alert, uid)) return true;
+  const a = alertById(alert);
+  return Boolean(a && !traceLinks(a).some((l) => l.paid) && myPieces(d, alert, uid).size > 0);
+}
+export const HAND_MISSING = (noPaid: boolean) => noPaid
+  ? "Open at least one piece of the evidence yourself first. The AI drew the trace; the call rests on your own check."
+  : "Check at least one link of the trace yourself first: keep it or rule it out. The AI drew the trace; the call rests on your own check.";
 const frozen = (d: Pick<Desk, "telcoPending">, alert: string) => d.telcoPending.find((x) => x.alert === alert && x.status === "pending");
 /** The evidence pieces and trace links this person opened themselves (every gate reads only the deciding person's own). */
 export const myPieces = (d: Pick<Desk, "evidenceBy">, alert: string, uid: string) => new Map(d.evidenceBy.get(alert)?.get(uid) ?? []);
@@ -1612,7 +1622,7 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   const rests = (opts.rests ?? []).filter((k) => call.cited.includes(k)).slice(0, 2);
   // A step that cuts no one off (keep live, re-verify) rests on its own record, checked above: no cross-check needed.
   const light = LIGHT_STEPS.includes(act);
-  must(light || humanTouch(dk, a.id, u.id), "Check at least one link of the trace yourself first: keep it or rule it out. The AI drew the trace; the call rests on your own check.");
+  must(light || handOnAlert(dk, a.id, u.id), HAND_MISSING(!traceLinks(a).some((l) => l.paid)));
   const gaps = light ? [] : evidenceGaps(dk0, a.id, u.id);
   must(!gaps.length, gaps.join(" "));
   // His blind sample passed and the doubts are set: the AI's other links are kept on its rule, logged before the call.
@@ -1934,6 +1944,7 @@ export async function telcoPrecheck(u: User, alertId: string, action: string, ce
   const radius = blast(a, act);
   const cutsLine = (CUTS_LINE as readonly string[]).includes(act);
   const light = LIGHT_STEPS.includes(act);
+  const noPaid = !at.links.some((l) => l.paid);
   const reportN = reportableLinks(d, a).length;
   // The same set the record hands over: on a cut, the links kept now plus those kept on the AI's rule when he records.
   const willKeep = new Set(acceptRestDrafts(d, a, u.id, 0).map((x) => (x.payload as { link: string }).link));
@@ -1955,13 +1966,14 @@ export async function telcoPrecheck(u: User, alertId: string, action: string, ce
   const lines: PrecheckLine[] = [
     { label: "Your call", text: `${actLabel(act, ceir)}${act === a.ai.suggest ? " (the AI suggests the same)" : ` (the AI suggested ${lc(ACTION_LABEL[a.ai.suggest])})`}.`, tone: "plain" },
     // A step that cuts no one off (keep live, re-verify) rests on its own record: no records, cross-check or paid-link lines.
-    ...(light ? [] : [{ label: "Records", text: `You opened ${keys.filter((k) => opened?.has(k)).length} of ${keys.length}.`, tone: "plain" as const },
-    (() => { const x = crossSample(a, u.id, d.linkReviews.get(a.id)); const done = x.keys.filter((k) => d.linkReviews.get(a.id)?.get(k)).length; const ok = x.keys.filter((k) => d.linkReviews.get(a.id)?.get(k)?.verdict === "kept").length;
+    ...(light ? [] : [{ label: "Records", text: `You opened ${keys.filter((k) => opened?.has(k)).length} of ${keys.length}.`, tone: "plain" as const }]),
+    // No call led to a payment: nothing to cross-check against the money, so no sample or paid-link lines.
+    ...(light || noPaid ? [] : [(() => { const x = crossSample(a, u.id, d.linkReviews.get(a.id)); const done = x.keys.filter((k) => d.linkReviews.get(a.id)?.get(k)).length; const ok = x.keys.filter((k) => d.linkReviews.get(a.id)?.get(k)?.verdict === "kept").length;
       return { label: "Cross-check", text: done < x.keys.length ? `${x.keys.length - done} sample row${x.keys.length - done === 1 ? "" : "s"} to set.` : `You and the AI agreed ${ok}/${x.keys.length}.`, tone: (done < x.keys.length ? "bad" : x.misses.length >= 2 ? "warn" : "good") as PrecheckLine["tone"] }; })()]),
     ...(paidAll.length && !light ? [{ label: "Paid links", text: `Reviewed ${reviewed} of ${paidAll.length}.${willKeepN(d, a, u.id) ? ` ${willKeepN(d, a, u.id)} more kept on the AI's rule when you record.` : cutsLine && reviewed < paidAll.length ? " Every paid link needs a verdict before the line is cut." : ""}`, tone: (reviewed + willKeepN(d, a, u.id) === paidAll.length ? "good" : cutsLine ? "bad" : "warn") as PrecheckLine["tone"] }] : []),
     ...(back?.status === "sent-back" ? [{ label: "Sent back", text: `${(await import("@/lib/users")).userById(back.signedBy ?? "")?.name ?? "The shift lead"}: "${back.signNote ?? ""}" Answer it in a line below; something must change before you ask again.`, tone: "warn" as const }] : []),
-    { label: "Trace", text: (() => { const here = at.links.filter((l) => l.paid && !l.alsoOn), kept = here.filter((l) => l.review?.verdict === "kept").length, out = here.filter((l) => l.review?.verdict === "ruled-out").length, other = at.links.filter((l) => l.paid && l.alsoOn).length;
-      return `Of ${here.length} paid links here: ${kept} kept, ${out} ruled out${here.length - kept - out ? `, ${here.length - kept - out} open` : ""}${other ? ` (${other} more counted on other alerts)` : ""}${at.kept.paidLinks ? `; ${inr(at.kept.paid)} paid after a call` : ""}.`; })(), tone: "plain" },
+    ...(noPaid ? [] : [{ label: "Trace", text: (() => { const here = at.links.filter((l) => l.paid && !l.alsoOn), kept = here.filter((l) => l.review?.verdict === "kept").length, out = here.filter((l) => l.review?.verdict === "ruled-out").length, other = at.links.filter((l) => l.paid && l.alsoOn).length;
+      return `Of ${here.length} paid links here: ${kept} kept, ${out} ruled out${here.length - kept - out ? `, ${here.length - kept - out} open` : ""}${other ? ` (${other} more counted on other alerts)` : ""}${at.kept.paidLinks ? `; ${inr(at.kept.paid)} paid after a call` : ""}.`; })(), tone: "plain" as const }]),
     { label: "Who gets cut off", text: `${radius.lines[0] ?? "Nobody else."}${radius.genuine ? ` ${radius.genuine} genuine line${radius.genuine === 1 ? "" : "s"}.` : ""}`, tone: radius.genuine ? "warn" : "good" },
     ...((cutsLine || act === "REVERIFY") && hand.length ? [{ label: "The bank hears", text: `${hand.length} payment${hand.length === 1 ? "" : "s"} on ${cases.join(", ")} followed calls on this line; it can still hold ${inr(hand.reduce((t, l) => t + (l.stillHere ?? 0), 0))}. The bank has 2 hours to say whether it held the money. It never sees the call records.`, tone: "plain" as const }] : []),
     // Only an act that cuts a line can report, and only the phones the bank's officer signed as mules.
@@ -1969,7 +1981,7 @@ export async function telcoPrecheck(u: User, alertId: string, action: string, ce
     { label: "Sign-off", text: ravi.length === 1 && ravi[0] === "" ? `Takes effect now. Ravi Menon reviews the ${checked.length} rule-out${checked.length === 1 ? "" : "s"} the records confirmed afterwards; if he puts ${checked.length === 1 ? "it" : "them"} back, the bank is told.` : ravi.length ? `Ravi Menon signs it on his own login, because ${ravi.join(" and ")}. Nothing changes on the network until he does.` : "Takes effect when you record it.", tone: ravi.length ? "warn" : "plain" },
   ];
   const open = cutsLine ? paidAll.filter((l) => !l.review && !willKeep.has(l.key)) : [];
-  return { lines, missing: [...(LIGHT_STEPS.includes(act) ? [] : evidenceGaps(d, a.id, u.id)), ...(open.length ? [`Give every paid link a verdict before cutting the line: ${open.length} left.`] : [])], ravi: ravi.filter(Boolean) };
+  return { lines, missing: [...(light || handOnAlert(d, a.id, u.id) ? [] : [HAND_MISSING(noPaid)]), ...(LIGHT_STEPS.includes(act) ? [] : evidenceGaps(d, a.id, u.id)), ...(open.length ? [`Give every paid link a verdict before cutting the line: ${open.length} left.`] : [])], ravi: ravi.filter(Boolean) };
 }
 
 /** The shift lead's own call on a waiting alert, made before the analyst's call is shown to him. */
