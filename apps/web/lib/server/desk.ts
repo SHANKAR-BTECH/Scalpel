@@ -130,7 +130,7 @@ export interface DecisionRecord { reviews: string; pieces: { piece: string; at: 
   /** Of his kept paid links: by hand, on the AI's rules after his spot-checks, and the AI's doubts he kept in his words. */
   paidKeptByHand?: number; paidKeptOnAiRules?: number; spotChecked?: number; fitsAgainstRules?: number; noTie?: number;
   /** The shift lead's part, when he signed: his own call before seeing the analyst's, and what he opened himself. */
-  lead?: { by: string; action: string; piece: string | null; note: string; pieces: string[]; opened?: { piece: string; at: number; before: boolean }[]; linksOpened: number; same: boolean;
+  lead?: { by: string; action: string; ceir?: boolean; piece: string | null; note: string; pieces: string[]; opened?: { piece: string; at: number; before: boolean }[]; linksOpened: number; same: boolean;
     /** His own verdict on each paid link the analyst ruled out ("putback" links went to the bank with the cut). */
     verdicts?: Record<string, "agree" | "putback">; counted?: boolean; countLocked?: boolean } | null;
   /** Rule-out reasons the records refused before he settled on one. */
@@ -146,10 +146,13 @@ export interface TelcoRecheck { tid: string; alert: string; outcome: "stopped" |
 /** After a line is cut, the bank hears which of its cases' payments followed calls on that line, with a clock to reply. */
 export interface Handoff { hid: string; alert: string; action: TAction; ceir: boolean; by: string; at: number; due: number;
   links: { caseId: string; who: string; paid: number; paidAt: number; stillHere: number }[];
-  replies: Record<string, { reply: HandoffReply; by: string; at: number }> }
+  replies: Record<string, { reply: HandoffReply; by: string; at: number; amount?: number }> }
 export const HANDOFF_REPLIES = ["HELD", "TOO_LATE", "NOT_OURS"] as const;
 export type HandoffReply = (typeof HANDOFF_REPLIES)[number];
 export const HANDOFF_LABEL: Record<HandoffReply, string> = { HELD: "Held", TOO_LATE: "Too late: the money had left", NOT_OURS: "Not ours: not this case's payment" };
+/** The bank's answer as both sides read it: "Held" always names the amount placed on the case when it answered. */
+export const handoffSaid = (r: { reply: HandoffReply; amount?: number }) =>
+  r.reply === "HELD" && typeof r.amount === "number" ? `Held ${inr(r.amount)}` : HANDOFF_LABEL[r.reply];
 /** How long the bank has to answer a handoff, and Telco-A to answer a bank's request. */
 export const HANDOFF_CLOCK = 2 * 3600_000;
 export const ASK_CLOCK = 2 * 3600_000;
@@ -157,7 +160,9 @@ export const ASK_CLOCK = 2 * 3600_000;
 export interface TelcoLink { alert: string; to: string; ok: boolean; docs: string[]; towers: string[]; shops: string[]; why: string; by: string; at: number }
 /** One past decision coming back: the check he ran and what he decided. */
 export interface ReturnCheck { rid: string; kind: ReturnCheckKind; lines: string[]; by: string; at: number }
-export interface ReturnDecision { rid: string; outcome: ReturnOutcome; numbers: string[]; reason: string; note: string; flags: string[]; by: string; at: number }
+export interface ReturnDecision { rid: string; outcome: ReturnOutcome; numbers: string[]; reason: string; note: string; flags: string[]; by: string; at: number; from?: string | null }
+/** Decisions on a returning customer that changed what an earlier alert's call did (restore or disconnect). */
+export const returnsAfter = (d: Pick<Desk, "returnByItem">, alertId: string) => [...d.returnByItem.values()].filter((x) => x.from === alertId && x.outcome !== "KEEP");
 export const RETURN_REASONS = ["The ID matches the record", "The ID does not match the record", "The evidence still holds", "The evidence was wrong: a genuine customer", "Only the reporter's own line is hers", "Other"] as const;
 type ReturnReason = (typeof RETURN_REASONS)[number];
 /** The reasons that fit each outcome on a returning customer or a report. */
@@ -462,7 +467,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         break;
       case "HANDOFF_REPLY": {
         const h = handoffs.get(p.hid);
-        if (h) h.replies[p.caseId] = { reply: p.reply, by: e.actor, at: e.at };
+        if (h) h.replies[p.caseId] = { reply: p.reply, by: e.actor, at: e.at, ...(typeof p.amount === "number" ? { amount: p.amount } : {}) };
         break;
       }
       case "TELCO_SIGNOFF": {
@@ -477,7 +482,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         returnChecks.push({ rid: p.rid, kind: p.kind, lines: p.lines ?? [], by: e.actor, at: e.at });
         break;
       case "RETURN_DECISION":
-        returnByItem.set(p.rid, { rid: p.rid, outcome: p.outcome, numbers: p.numbers ?? [], reason: p.reason ?? "", note: p.note ?? "", flags: p.flags ?? [], by: e.actor, at: e.at });
+        returnByItem.set(p.rid, { rid: p.rid, outcome: p.outcome, numbers: p.numbers ?? [], reason: p.reason ?? "", note: p.note ?? "", flags: p.flags ?? [], by: e.actor, at: e.at, from: p.from ?? null });
         break;
       case "DRAFT_SIGNED":
         drafts.set(p.alert, { alert: p.alert, lines: p.lines ?? [], removed: p.removed ?? 0, hash: p.hash, by: e.actor, at: e.at });
@@ -1298,7 +1303,7 @@ function leadBlock(d: Desk, alert: string, act?: string, verdicts?: Record<strin
   const x = d.telcoPending.find((y) => y.alert === alert && y.status === "pending");
   if (!x?.blind) return null;
   const by = x.blind.by;
-  return { by, action: x.blind.action, piece: x.blind.piece ?? null, note: x.blind.note, pieces: [...myPieces(d, alert, by).keys()],
+  return { by, action: x.blind.action, ...(x.blind.ceir === undefined ? {} : { ceir: x.blind.ceir }), piece: x.blind.piece ?? null, note: x.blind.note, pieces: [...myPieces(d, alert, by).keys()],
     opened: [...myPieces(d, alert, by)].map(([piece, at]) => ({ piece, at, before: x.blind!.opened.includes(piece) })),
     linksOpened: myLinks(d, alert, by).size, same: blindSame(x, (act as TAction | undefined) ?? x.action),
     verdicts: verdicts ?? {}, counted: Boolean(d.telcoCounts.get(alert)?.some((c) => c.by === by && c.ok)), countLocked: countLocked(d, alert, by) };
@@ -2135,12 +2140,17 @@ export async function handoffReply(u: User, hid: string, caseId: string, reply: 
   must((HANDOFF_REPLIES as readonly string[]).includes(reply), "Pick an answer.");
   const s = await store();
   const now = await demoNow(s);
-  const h = fold(await s.chain(), now).handoffs.find((x) => x.hid === hid);
+  const d = fold(await s.chain(), now);
+  const h = d.handoffs.find((x) => x.hid === hid);
   must(h && h.links.some((l) => l.caseId === caseId), "No Telco-A handoff on this case.");
   must(!h.replies[caseId], "Already answered.");
-  await s.append([{ at: now, actor: u.id, type: "HANDOFF_REPLY", caseId, payload: { hid, caseId, reply, late: now > h.due } }]);
-  await s.notify([{ at: now, to: h.by, text: `SDB Bank on ${caseId}: ${HANDOFF_LABEL[reply as HandoffReply]}${now > h.due ? " (after the 2-hour clock)" : ""}.`, link: `/telco/${h.alert}` }]);
-  return { message: `Sent to Telco-A: ${HANDOFF_LABEL[reply as HandoffReply]}.` };
+  // "Held" is a statement Telco-A relies on: it names the money placed on this case, and is refused with none.
+  const amount = d.holds.filter((x) => x.caseId === caseId && x.hold.state === "ACTIVE").reduce((t, x) => t + x.hold.amount, 0);
+  must(reply !== "HELD" || amount > 0, "Nothing on this case is held yet. Answer once a hold is placed, or say the money had left.");
+  await s.append([{ at: now, actor: u.id, type: "HANDOFF_REPLY", caseId, payload: { hid, caseId, reply, late: now > h.due, ...(reply === "HELD" ? { amount } : {}) } }]);
+  const said = handoffSaid({ reply: reply as HandoffReply, amount: reply === "HELD" ? amount : undefined });
+  await s.notify([{ at: now, to: h.by, text: `SDB Bank on ${caseId}: ${said}${now > h.due ? " (after the 2-hour clock)" : ""}.`, link: `/telco/${h.alert}` }]);
+  return { message: `Sent to Telco-A: ${said}.` };
 }
 
 /** The live check behind the decision form: his chosen action against the pins he ticked and his answers. Read only. */
@@ -2781,6 +2791,9 @@ export async function returnDecide(u: User, rid: string, outcome: string, rawNum
   await s.append([{ at: now, actor: u.id, type: "RETURN_DECISION", caseId: "TELCO", payload: { rid: r.id, outcome, numbers, reason, note: note.trim().slice(0, 600), flags, from: r.after?.alert ?? null } }],
     (c) => must(!fold(c, now).returnByItem.has(r.id), "Already decided."));
   if (flags.length) await s.notify([{ at: now, to: "meera", text: `${u.name} (Telco-A) on ${r.title}: ${flags.join("; ")}.`, link: "/assure" }]);
+  // The bank was told this line was stopped: it hears that the line is live again.
+  if (outcome === "RESTORE" && r.after) for (const cid of new Set(dk.handoffs.filter((h) => h.alert === r.after!.alert).flatMap((h) => h.links.map((l) => l.caseId))))
+    await s.notify([{ at: now, to: "priya", text: `Telco-A restored the line it had stopped on ${r.after.alert} (${cid}).`, link: `/case/${cid}#telco-handoff` }]);
   return { message: `Recorded: ${lc(outcomeLabel(r.id, outcome as ReturnOutcome))}${numbers.length ? ` (${numbers.length} SIM${numbers.length === 1 ? "" : "s"})` : ""}.` };
 }
 

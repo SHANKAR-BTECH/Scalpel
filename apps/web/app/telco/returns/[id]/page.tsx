@@ -3,7 +3,7 @@ import { TickAllButHers } from "@/components/TickAllButHers";
 import { notFound } from "next/navigation";
 import { ChevronLeft, Inbox, History } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
-import { desk, returnReasonsOf } from "@/lib/server/desk";
+import { desk, RETURN_REASONS_FOR } from "@/lib/server/desk";
 import { returnById, returnShown, returnCheck, outcomeLabel, CHECK_LABEL } from "@/lib/server/returns";
 import { actLabel } from "@/lib/server/telco";
 import { checkTrace } from "@/lib/server/tracecheck";
@@ -100,7 +100,7 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
                 </fieldset>
               )}
               <label className="block"><span className="label">Reason</span>
-                <select name="reason" className="input mt-1" defaultValue="" data-testid="ret-reason"><option value="">Pick a reason…</option>{returnReasonsOf(r.options).map((x) => <option key={x}>{x}</option>)}</select>
+                <select name="reason" className="input mt-1" defaultValue="" data-testid="ret-reason"><option value="">Pick a reason…</option>{r.options.map((o) => <optgroup key={o} label={`If you ${outcomeLabel(r.id, o).charAt(0).toLowerCase()}${outcomeLabel(r.id, o).slice(1)}`}>{RETURN_REASONS_FOR[o].filter((x) => x !== "Other").map((x) => <option key={o + x} value={x}>{x}</option>)}</optgroup>)}<option value="Other">Other</option></select>
               </label>
               <textarea name="note" className="input min-h-[72px]" placeholder="What you checked, and what the customer will be told" data-testid="ret-note" />
             </ActForm>

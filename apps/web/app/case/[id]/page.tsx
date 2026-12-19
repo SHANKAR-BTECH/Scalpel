@@ -3,7 +3,7 @@ import { CallerCheck } from "@/components/CallerCheck";
 import { ChevronLeft, Phone } from "lucide-react";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/server/auth";
-import { desk, phoneTarget } from "@/lib/server/desk";
+import { desk, phoneTarget, CUTS_LINE, returnsAfter } from "@/lib/server/desk";
 import { caseById, model, holderName, W, GATEWAY } from "@/lib/server/world";
 import { caseGraph } from "@/lib/server/graph";
 import { TrailGraph } from "@/components/TrailGraph";
@@ -129,8 +129,9 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
       {(() => {
         const hs = d.handoffs.filter((h) => h.links.some((l) => l.caseId === c.id));
         if (!hs.length) return null;
-        return <div className="mt-5"><BankHandoff now={d.now} canAnswer={u.role === "officer"} items={hs.map((h) => ({ hid: h.hid, caseId: c.id, alert: h.alert, action: actLabel(h.action, h.ceir), at: h.at, due: h.due,
-          links: h.links.filter((l) => l.caseId === c.id), reply: h.replies[c.id] ? { reply: h.replies[c.id]!.reply, by: userById(h.replies[c.id]!.by)?.name ?? h.replies[c.id]!.by, at: h.replies[c.id]!.at } : null }))} /></div>;
+        return <div className="mt-5"><BankHandoff now={d.now} canAnswer={u.role === "officer"} items={hs.map((h) => ({ hid: h.hid, caseId: c.id, alert: h.alert, action: actLabel(h.action, h.ceir), cuts: (CUTS_LINE as readonly string[]).includes(h.action), at: h.at, due: h.due,
+          restored: (() => { const x = returnsAfter(d, h.alert).find((y) => y.outcome === "RESTORE"); return x ? `${when(x.at)}, ${userById(x.by)?.name ?? x.by}: ${x.reason.toLowerCase()}.` : null; })(),
+          links: h.links.filter((l) => l.caseId === c.id), reply: h.replies[c.id] ? { ...h.replies[c.id]!, by: userById(h.replies[c.id]!.by)?.name ?? h.replies[c.id]!.by } : null }))} /></div>;
       })()}
       {(() => {
         // The tickets and the finished check are two folds in one outline; an unfinished check is its own step below.
