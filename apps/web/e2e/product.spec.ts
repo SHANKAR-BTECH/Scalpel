@@ -1310,3 +1310,31 @@ test("the Scalpel mark asks before going to the homepage", async ({ browser }) =
   await p.getByTestId("home-yes").click();
   await expect(p).toHaveURL(/\/$/);
 });
+
+test("History: an officer keeps finished work, it survives a reset, the team sees it, only she can delete it", async ({ browser }) => {
+  const priya = await as(browser, "priya");
+  await startTrace(priya, "CASE-002");
+  await priya.getByRole("link", { name: "History" }).click();
+  await expect(priya).toHaveURL(/\/history$/);
+  await expect(priya.getByTestId("meter-mine")).toBeVisible();
+  const item = priya.locator('[data-testid="work-item"][data-case="CASE-002"]');
+  await item.getByLabel("Note").fill("intake settled, trace started");
+  await item.getByTestId("keep-CASE-002").click();
+  await expect(item.getByTestId("work-kept")).toBeVisible();
+  const asha = await as(browser, "asha");
+  await asha.goto("/admin");
+  await expect(asha.getByTestId("admin-meter-history")).toBeVisible();
+  await asha.getByTestId("reset").click();
+  await expect(asha.getByTestId("reset-result")).toBeVisible({ timeout: 30_000 });
+  const vikram = await as(browser, "vikram");
+  await vikram.goto("/history?who=all");
+  const row = vikram.getByTestId("kept-row").filter({ hasText: "Case CASE-002" }).first();
+  await expect(row).toContainText("Priya Nair");
+  await expect(row).toContainText("intake settled");
+  await expect(row.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  await row.getByRole("link").click();
+  await expect(vikram.getByTestId("kept-lines")).toContainText("Priya Nair");
+  await priya.goto("/history");
+  await priya.getByTestId("kept-row").filter({ hasText: "Case CASE-002" }).first().getByRole("button", { name: "Delete" }).click();
+  await expect(priya.getByText(/Deleted "Case CASE-002"/).first()).toBeVisible();
+});
