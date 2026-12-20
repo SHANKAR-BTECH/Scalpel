@@ -18,7 +18,7 @@
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@scalpel/engine": "workspace:*",
-    "framer-motion": "14.10.1",
+    "framer-motion": "15.0.3",
     "lucide-react": "0.460.0",
     "next": "16.5.3",
     "react": "19.3.1",
