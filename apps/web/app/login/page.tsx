@@ -4,19 +4,21 @@ import { ArrowRight } from "lucide-react";
 import { loginAs } from "@/app/actions";
 import { USERS } from "@/lib/users";
 import { redirect } from "next/navigation";
-import { currentUser } from "@/lib/server/auth";
+import { adminLocked, currentUser } from "@/lib/server/auth";
 
 const ORGS = ["SDB Bank", "Telco-A", "Scalpel"];
 
-export default async function Login({ searchParams }: { searchParams: Promise<{ denied?: string }> }) {
+export default async function Login({ searchParams }: { searchParams: Promise<{ denied?: string; code?: string }> }) {
   // A signed-in victim never sees the staff sign-in list.
   if ((await currentUser())?.role === "victim") redirect("/victim");
-  const { denied } = await searchParams;
+  const { denied, code } = await searchParams;
+  const locked = adminLocked();
   return (
     <div className="mx-auto max-w-[880px]">
       <h1>Who are you today?</h1>
       <p className="mt-2 max-w-[640px] muted">Each person sees only their own work.</p>
       {denied && <p className="mt-3 chip chip-warn">That page is for another role. Sign in as the right person.</p>}
+      {code && <p className="mt-3 chip chip-bad" data-testid="admin-code-wrong">Wrong admin passcode.</p>}
       <div className="mt-6 space-y-6">
         {ORGS.map((org) => (
           <section key={org}>
@@ -31,6 +33,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
                       <span className="block font-semibold">{u.name} <span className="font-normal muted">· {u.title}</span></span>
                       <span className="block text-[13.5px] muted">{u.can.join(". ")}.</span>
                     </span>
+                    {u.role === "admin" && locked && <input type="password" name="code" required autoComplete="off" aria-label="Admin passcode" placeholder="Admin passcode" className="input w-auto py-1.5" data-testid="admin-code" />}
                     <button className="btn btn-sm" data-testid={`login-${u.id}`}>Sign in as {u.name.split(" ")[0]}</button>
                   </form>
                 </li>

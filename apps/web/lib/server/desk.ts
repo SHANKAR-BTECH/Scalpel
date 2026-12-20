@@ -12,7 +12,7 @@ import {
 } from "@scalpel/engine";
 import { cache } from "react";
 import { store, type Store, type Note } from "./store";
-import { model, policyNow, START, W, isProtectedNumber, holderName, GATEWAY, type AccountView, type WRig } from "./world";
+import { caseById, model, policyNow, START, W, isProtectedNumber, holderName, GATEWAY, type AccountView, type WRig } from "./world";
 import type { User } from "@/lib/users";
 import { isLead } from "@/lib/users";
 import { aiView, REASONS, SIGNOFF_AT, CHOICE_LABEL, type Choice } from "./judge";
@@ -1214,6 +1214,10 @@ export async function holderReply(ref: string, text: string, fileName: string): 
 
 export async function askTelco(u: User, caseId: string, kind: TelcoAsk["kind"], value: string, note: string): Promise<ActionResult> {
   must(u.role === "officer", "Only the fraud officer sends requests to Telco-A.");
+  must(caseById(caseId), "Unknown case.");
+  must(["IMEI", "MSISDN", "ROUTE"].includes(kind), "Pick a handset, a number or a route.");
+  must(/^[A-Za-z0-9+ _.:-]{3,40}$/.test(value), "That is not a handset, number or route.");
+  note = note.slice(0, 300);
   const s = await store();
   const now = await demoNow(s);
   await s.append([{ at: now, actor: u.id, type: "TELCO_ASK", caseId, payload: { aid: id("T"), kind, value, note } }], (c) => {
@@ -1227,6 +1231,8 @@ export async function askTelco(u: User, caseId: string, kind: TelcoAsk["kind"], 
 export async function telcoAct(u: User, kind: TelcoAction["kind"], value: string): Promise<ActionResult> {
   must(u.role === "telco", "Only the Telco-A analyst blocks phones.");
   must(!isLead(u), "The shift lead reads and signs; the analyst works the alert.");
+  must(["IMEI", "MSISDN", "ROUTE"].includes(kind), "Pick a handset, a number or a route.");
+  must(/^[A-Za-z0-9+ _.:-]{3,40}$/.test(value), "That is not a handset, number or route.");
   const s = await store();
   const now = await demoNow(s);
   const d = fold(await s.chain(), now);
