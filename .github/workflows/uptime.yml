@@ -1,10 +1,12 @@
 name: Uptime check
 
-# Every 30 minutes, ask the live site if it is up (and its database once an hour).
+# Every 30 minutes, ask the live site if it is up (no database touch).
+# Once a day, also check the database (rarely, so the Neon free plan stays asleep).
 # A failed run sends the repo owner GitHub's normal "workflow failed" email.
 on:
   schedule:
     - cron: "*/30 * * * *"
+    - cron: "15 3 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -21,8 +23,8 @@ jobs:
             sleep $((i * 10))
           done
           echo "::error::Scalpel live site did not answer /api/health"; exit 1
-      - name: Database is up (on the hour)
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.event.schedule, '*/30') && (github.run_number % 2 == 0)
+      - name: Database is up (once a day)
+        if: github.event_name == 'workflow_dispatch' || github.event.schedule == '15 3 * * *'
         run: |
           for i in 1 2 3; do
             curl -fsS --max-time 20 "https://scalpel-plum.vercel.app/api/health?db=1" && exit 0
