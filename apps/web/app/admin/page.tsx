@@ -4,7 +4,9 @@ import { requireUser, secretSource } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { store } from "@/lib/server/store";
 import { ActForm } from "@/components/ActForm";
-import { clockAction, resetAction } from "@/app/actions";
+import { clockAction, resetAction, clearHistoryAction } from "@/app/actions";
+import { usage, LIMITS, mb } from "@/lib/server/history";
+import { UsageMeter } from "@/components/UsageMeter";
 import { START } from "@/lib/server/world";
 import { when } from "@/lib/format";
 import { USERS } from "@/lib/users";
@@ -14,6 +16,7 @@ export default async function Admin() {
   const s = await store();
   const d = await desk();
   const days = Math.floor((d.now - START) / 86_400_000);
+  const { use, db } = await usage();
   return (
     <div className="max-w-[900px]">
       <h1 className="mt-1">Environment and clock</h1>
@@ -42,6 +45,15 @@ export default async function Admin() {
           : <><p className="mt-2 chip chip-warn">Not connected: using this server&apos;s memory.</p>
             <p className="mt-2 text-[13.5px] muted">Fine on one computer. On the live site different visitors may see different copies and a restart wipes it. To share one desk: in Vercel open the project, Storage, add a Neon Postgres database and connect it to this project (it sets DATABASE_URL), then redeploy.</p></>}
         <p className="mt-2 text-[13px] muted">{d.chain.length} records in the audit log.</p>
+      </section>
+      <section className="mt-4 card p-4 space-y-3" data-testid="admin-space">
+        <h2>Storage (free plan)</h2>
+        {db !== null
+          ? <UsageMeter label="Whole database" used={db} of={LIMITS.planBytes} text={`${mb(db)} of ${mb(LIMITS.planBytes)}`} testid="admin-meter-db" />
+          : <p className="text-[13px] muted">No database connected, so nothing counts against the free plan.</p>}
+        <UsageMeter label="History" used={use.bytes} of={LIMITS.totalBytes} text={`${mb(use.bytes)} of ${mb(LIMITS.totalBytes)} · ${use.count} items`} testid="admin-meter-history" />
+        <p className="text-[13px] muted">Neon&apos;s free plan gives 1 GB per project; when it is full every save on the site fails. History may use {mb(LIMITS.totalBytes)} ({LIMITS.perPerson} items a person, {mb(LIMITS.itemBytes)} each), and new History items pause once the database passes {mb(LIMITS.safetyBytes)}. A reset clears the audit log but keeps History.</p>
+        <ActForm action={clearHistoryAction} label="Clear all History" variant="danger" size="sm" testid="clear-history" />
       </section>
       <section className="mt-4 card p-4">
         <h2>Clock</h2>

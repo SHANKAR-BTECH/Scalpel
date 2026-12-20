@@ -11,6 +11,10 @@ import { appendEntry, type AuditEntry, type Json } from "@scalpel/engine";
 export interface Note { id: number; at: number; to: string; text: string; link: string; read: boolean }
 export interface Clock { offsetMs: number; startedAt: number }
 type Draft = Omit<AuditEntry, "seq" | "prevHash" | "hash">;
+/** A piece of finished work someone kept on the History desk. It sits outside the audit log, so a reset keeps it. */
+export interface Kept { id: number; owner: string; caseId: string; title: string; note: string; lines: { at: number; text: string }[]; fromSeq: number; fromHash: string; bytes: number; savedAt: number }
+export type KeptHead = Omit<Kept, "lines">;
+export interface KeptUsage { bytes: number; count: number; byOwner: Record<string, number> }
 
 export interface Store {
   kind: "postgres" | "memory";
@@ -25,7 +29,23 @@ export interface Store {
   /** A number that changes whenever anything changes: browsers poll it to know when to refresh. */
   version(): Promise<string>;
   reset(): Promise<void>;
+  /** History desk. The list carries no lines (small reads keep the free plan's monthly data-out low). */
+  keptList(): Promise<KeptHead[]>;
+  keptGet(id: number): Promise<Kept | null>;
+  /** Adds the item only if check() passes on the usage at that moment. */
+  keptAdd(k: Omit<Kept, "id">, check: (u: KeptUsage) => void): Promise<number>;
+  keptDelete(id: number): Promise<void>;
+  keptClear(): Promise<void>;
+  keptUsage(): Promise<KeptUsage>;
+  /** The whole database's size in bytes, or null when there is no database (memory store). */
+  dbBytes(): Promise<number | null>;
 }
+
+const usageOf = (xs: { owner: string; bytes: number }[]): KeptUsage => {
+  const byOwner: Record<string, number> = {};
+  for (const x of xs) byOwner[x.owner] = (byOwner[x.owner] ?? 0) + 1;
+  return { bytes: xs.reduce((a, x) => a + x.bytes, 0), count: xs.length, byOwner };
+};
 
 type Q = (text: string, params?: unknown[]) => Promise<Record<string, unknown>[]>;
 
@@ -50,6 +70,15 @@ export class MemoryStore implements Store {
   async setClock(c: Clock) { this.clk = c; this.rev++; }
   async version() { return `m${this.rev}`; }
   async reset() { this.log = []; this.ns = []; this.clk = { offsetMs: 0, startedAt: Date.now() }; this.rev++; }
+  private kept: Kept[] = [];
+  private keptNext = 1;
+  async keptList() { return this.kept.map(({ lines: _l, ...h }) => h).sort((a, b) => b.savedAt - a.savedAt || b.id - a.id); }
+  async keptGet(id: number) { return this.kept.find((k) => k.id === id) ?? null; }
+  async keptAdd(k: Omit<Kept, "id">, check: (u: KeptUsage) => void) { check(usageOf(this.kept)); const id = this.keptNext++; this.kept.push({ ...k, id }); this.rev++; return id; }
+  async keptDelete(id: number) { this.kept = this.kept.filter((k) => k.id !== id); this.rev++; }
+  async keptClear() { this.kept = []; this.rev++; }
+  async keptUsage() { return usageOf(this.kept); }
+  async dbBytes() { return null; }
 }
 
 const SCHEMA = [
@@ -59,7 +88,13 @@ const SCHEMA = [
      link text not null, read boolean not null default false)`,
   `create table if not exists kv (k text primary key, v jsonb not null)`,
   `alter table audit add column if not exists prev_case_hash text`,
+  `create table if not exists kept (id serial primary key, owner text not null, case_id text not null, title text not null,
+     note text not null, lines jsonb not null, from_seq integer not null, from_hash text not null, bytes integer not null, saved_at bigint not null)`,
 ];
+const toHead = (r: Record<string, unknown>): KeptHead => ({
+  id: Number(r.id), owner: String(r.owner), caseId: String(r.case_id), title: String(r.title), note: String(r.note),
+  fromSeq: Number(r.from_seq), fromHash: String(r.from_hash), bytes: Number(r.bytes), savedAt: Number(r.saved_at),
+});
 
 const toEntry = (r: Record<string, unknown>): AuditEntry => ({
   seq: Number(r.seq), at: Number(r.at), actor: String(r.actor), type: String(r.type), caseId: String(r.case_id),
@@ -149,7 +184,46 @@ export class PgStore implements Store {
     await this.q("delete from notes");
     await this.setClock({ offsetMs: 0, startedAt: Date.now() });
   }
+  async keptList() {
+    await this.init();
+    return (await this.q("select id, owner, case_id, title, note, from_seq, from_hash, bytes, saved_at from kept order by saved_at desc, id desc")).map(toHead);
+  }
+  async keptGet(id: number) {
+    await this.init();
+    const r = (await this.q("select * from kept where id = $1", [id]))[0];
+    if (!r) return null;
+    return { ...toHead(r), lines: (typeof r.lines === "string" ? JSON.parse(r.lines) : r.lines) as Kept["lines"] };
+  }
+  async keptAdd(k: Omit<Kept, "id">, check: (u: KeptUsage) => void) {
+    await this.init();
+    check(await this.keptUsage());
+    // A second check inside the insert: two saves at once cannot both slip past the total limit.
+    const r = await this.q(
+      `insert into kept (owner, case_id, title, note, lines, from_seq, from_hash, bytes, saved_at)
+       select $1::text, $2::text, $3::text, $4::text, $5::jsonb, $6::int, $7::text, $8::int, $9::bigint
+       where (select coalesce(sum(bytes), 0) from kept) + $8::int <= $10::bigint
+         and (select count(*) from kept where owner = $1::text) < $11::int returning id`,
+      [k.owner, k.caseId, k.title, k.note, JSON.stringify(k.lines), k.fromSeq, k.fromHash, k.bytes, k.savedAt, KEPT_HARD.bytes, KEPT_HARD.perOwner],
+    );
+    if (!r[0]) { check({ bytes: Infinity, count: Infinity, byOwner: {} }); throw new Error("History is full."); }
+    await this.bump();
+    return Number(r[0].id);
+  }
+  async keptDelete(id: number) { await this.init(); await this.q("delete from kept where id = $1", [id]); await this.bump(); }
+  async keptClear() { await this.init(); await this.q("delete from kept"); await this.bump(); }
+  async keptUsage() {
+    await this.init();
+    return usageOf((await this.q("select owner, bytes from kept")).map((r) => ({ owner: String(r.owner), bytes: Number(r.bytes) })));
+  }
+  async dbBytes() {
+    await this.init();
+    const r = await this.q("select pg_database_size(current_database())::bigint as n");
+    return Number(r[0]?.n ?? 0);
+  }
 }
+
+/** The limits the database itself enforces on History (the friendly checks live in history.ts). */
+export const KEPT_HARD = { bytes: 10 * 1024 * 1024, perOwner: 50 };
 
 const g = globalThis as unknown as { __scalpelStore?: Store };
 

@@ -42,7 +42,9 @@ export async function Header() {
   // The shift lead's desk is his sign-offs: the badge counts only what waits for his signature.
   const lead = u?.id === "ravi";
   if (d && lead) badge["/telco"] = d.telcoPending.filter((x) => x.status === "pending" && x.by !== u!.id).length;
-  const links = (u ? (lead ? [{ href: "/telco", label: "Sign-offs" }, ...LINKS.telco.filter((l) => l.href !== "/telco")] : LINKS[u.role]) : LINKS.public).map((l) => ({ ...l, badge: badge[l.href] ?? 0 }));
+  const own = u ? (lead ? [{ href: "/telco", label: "Sign-offs" }, ...LINKS.telco.filter((l) => l.href !== "/telco")] : LINKS[u.role]) : LINKS.public;
+  // Every staff member has the History desk: their finished work, kept past a reset.
+  const links = (u && u.role !== "victim" ? [...own, { href: "/history", label: "History" }] : own).map((l) => ({ ...l, badge: badge[l.href] ?? 0 }));
   return (
     <header className="topbar sticky top-0 z-40 no-print">
       <div className="mx-auto flex w-full max-w-[1760px] flex-wrap items-center gap-x-8 gap-y-1 px-4 py-2.5 sm:px-6 lg:px-10">

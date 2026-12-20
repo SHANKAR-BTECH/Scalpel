@@ -369,3 +369,17 @@ export async function crossCheckAction(_: Result | null, f: FormData) {
   const pick = (p: string) => Object.fromEntries([...f.keys()].filter((k) => k.startsWith(p)).map((k) => [k.slice(p.length), str(f, k)]));
   return run(async () => D.crossCheck(await me(), str(f, "alert"), pick("pick:"), pick("why:"), pick("code:")));
 }
+
+// History desk: keep a copy of finished work (survives a reset), delete your own, admin clears.
+export async function keepWorkAction(_: Result | null, f: FormData) {
+  const H = await import("@/lib/server/history");
+  return run(async () => H.keep(await me(), str(f, "caseId"), str(f, "note")));
+}
+export async function dropKeptAction(_: Result | null, f: FormData) {
+  const H = await import("@/lib/server/history");
+  return run(async () => H.drop(await me(), Number(str(f, "id"))));
+}
+export async function clearHistoryAction(_: Result | null, _f: FormData) {
+  const H = await import("@/lib/server/history");
+  return run(async () => H.clearAll(await me()));
+}
