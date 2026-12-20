@@ -13,14 +13,15 @@ import * as G from "@/lib/server/telcogroup";
 import { checkTrace, cleanPins } from "@/lib/server/tracecheck";
 import * as B from "@/lib/server/bank";
 import { checkTrail, cleanTrail } from "@/lib/server/trailcheck";
-import { allow, clientKey } from "@/lib/server/guard";
+import { allow, clientKey, isLocal } from "@/lib/server/guard";
 
 export interface Result { ok: boolean; message: string; at?: number }
 
-/** One browser address may only make so many changes a minute (see guard.ts); local runs have no address. */
+/** One browser address may only make so many changes a minute (see guard.ts). This computer itself (local runs,
+ *  tests) is never slowed. */
 async function slowDown(): Promise<boolean> {
   const k = await clientKey();
-  return k !== "local" && !allow(k);
+  return !isLocal(k) && !allow(k);
 }
 const TOO_FAST = "Too many changes from this browser in a short time. Wait a minute and try again.";
 
@@ -62,6 +63,7 @@ export async function logout() {
 
 /** The victim's own sign-in at /victim: her complaint number and the acknowledgement number she was given. */
 export async function victimSignIn(_: Result | null, f: FormData): Promise<Result> {
+  if (await slowDown()) return { ok: false, message: TOO_FAST, at: Date.now() };
   const complaint = str(f, "complaint").trim().toUpperCase();
   const ack = str(f, "ack").trim();
   const key = `victim:${complaint.slice(0, 40)}`;
@@ -201,6 +203,7 @@ export async function markReadAction() {
 // ---- account holder ----
 export async function holderLookup(_: Result | null, f: FormData): Promise<Result> {
   if ((await currentUser())?.role === "victim") redirect("/victim");
+  if (await slowDown()) return { ok: false, message: TOO_FAST, at: Date.now() };
   const ref = str(f, "ref").trim().toUpperCase();
   const last4 = str(f, "last4").trim();
   const d = await D.desk();

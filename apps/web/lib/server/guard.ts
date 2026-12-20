@@ -46,3 +46,6 @@ export async function clientKey(): Promise<string> {
     return "local";
   }
 }
+
+/** This computer itself: a local run or a test, never a visitor on the live site. */
+export const isLocal = (k: string) => k === "local" || k === "::1" || k === "127.0.0.1" || k === "::ffff:127.0.0.1";
