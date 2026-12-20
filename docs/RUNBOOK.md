@@ -26,7 +26,7 @@ Always restore into a spare Neon branch first, check it, then switch.
    `set DATABASE_URL=<the branch's connection string>` then `node scripts/restore.mjs C:\path\scalpel-backup-YYYY-MM-DD.json`
    It checks that the record's links are unbroken and prints what it would restore and to which database host.
 3. Run it again with `--yes` at the end to replace that branch's contents.
-4. Point a Vercel preview (or a local `npx next dev`) at that branch, sign in as Meera and run the record check on the Compliance page. It must say the record is intact.
+4. Point a local `npx next dev` (or a preview with `PREVIEW_USES_DB=1`) at that branch, sign in as Meera and run the record check on the Compliance page. It must say the record is intact.
 5. If it is right, restore into the live branch the same way (or make the restored branch the primary one in Neon).
 
 ## 4. Disaster plan
@@ -44,6 +44,6 @@ Always restore into a spare Neon branch first, check it, then switch.
 
 - **ADMIN_PASSCODE** (Vercel, Settings, Environment Variables, Production): 8+ characters. Asha's sign-in then needs it. Redeploy after setting it.
 - **Firewall rule** (Vercel, the project, Firewall, Configure): a rule limiting each address to, say, 300 requests a minute. The Hobby plan allows 3 custom rules.
-- **Preview database**: Vercel, Settings, Environment Variables. If `DATABASE_URL` for *Preview* is the same as for *Production*, previews write to the live data. Give previews their own Neon branch. The Admin page's database fingerprint shows which database a deployment uses.
+- **Preview database**: done in code (20 Dec). Vercel previews share the live database settings, so `databaseUrl()` in lib/server/store.ts gives previews the in-memory desk. To test a preview against a real database, give Preview its own Neon branch URL and set `PREVIEW_USES_DB=1` for Preview only.
 - **Least-privilege database role** (optional): in Neon, create a role that can read and write the tables but not drop them, and use it in `DATABASE_URL`. The app creates its tables on first start, so start once with the owner role first.
 - **Uptime monitor**: sign up for a free monitor on `/api/health` and set its alert to your email or phone.

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { userById } from "@/lib/users";
 import { requireUser, secretSource } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
-import { store } from "@/lib/server/store";
+import { store, databaseUrl } from "@/lib/server/store";
 import { ActForm } from "@/components/ActForm";
 import { clockAction, resetAction, clearHistoryAction } from "@/app/actions";
 import { usage, LIMITS, mb } from "@/lib/server/history";
@@ -15,7 +15,7 @@ import { USERS } from "@/lib/users";
 const EVENT = { signin: "Signed in:", wrong: "Wrong guess on", pass: "Right answer on", slowed: "Slowed down:" } as const;
 /** A short, non-secret tag for which database this deployment uses (a hash of its host name, never the address). */
 function dbFingerprint(): string | null {
-  const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+  const url = databaseUrl();
   if (!url) return null;
   try { return createHash("sha256").update(new URL(url).host).digest("hex").slice(0, 8); } catch { return null; }
 }

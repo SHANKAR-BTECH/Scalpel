@@ -345,9 +345,18 @@ export const KEPT_HARD = { bytes: 10 * 1024 * 1024, perOwner: 50 };
 
 const g = globalThis as unknown as { __scalpelStore?: Store };
 
+/**
+ * The database the desk writes to. Vercel previews share the live site's database settings, so a
+ * preview would write to live data: previews use the in-memory desk unless PREVIEW_USES_DB=1.
+ */
+export function databaseUrl(env: Record<string, string | undefined> = process.env): string | undefined {
+  if (env.VERCEL_ENV === "preview" && env.PREVIEW_USES_DB !== "1") return undefined;
+  return env.DATABASE_URL ?? env.POSTGRES_URL;
+}
+
 export async function store(): Promise<Store> {
   if (g.__scalpelStore) return g.__scalpelStore;
-  const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+  const url = databaseUrl();
   if (url) {
     const { neon } = await import("@neondatabase/serverless");
     const sql = neon(url);
