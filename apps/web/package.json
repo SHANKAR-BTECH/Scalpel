@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "0.1.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "description": "Scalpel: the bank and Telco-A fraud desks. Reads data/world.json and data/telco.json (records only) and works everything out live, including the mule-score model (data/mule-model.json holds its trained weights). Never reads the hidden answers.",
@@ -8,6 +8,7 @@
     "dev": "next dev",
     "build": "next build",
     "test": "vitest run",
+    "coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test --trace off"
   },
@@ -27,6 +28,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@electric-sql/pglite": "^0.6.0",
     "@playwright/test": "1.63.0",
     "@tailwindcss/postcss": "4.3.5",
@@ -36,6 +38,7 @@
     "@types/react-dom": "19.3.0",
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "6.3.0",
+    "@vitest/coverage-v8": "5.1.1",
     "jsdom": "31.0.1",
     "tailwindcss": "4.3.5",
     "typescript": "^7.0.2",
