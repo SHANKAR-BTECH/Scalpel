@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import Link from "next/link";
 import { userById } from "@/lib/users";
 import { requireUser, secretSource } from "@/lib/server/auth";
@@ -11,12 +12,22 @@ import { START } from "@/lib/server/world";
 import { when } from "@/lib/format";
 import { USERS } from "@/lib/users";
 
+const EVENT = { signin: "Signed in:", wrong: "Wrong guess on", pass: "Right answer on", slowed: "Slowed down:" } as const;
+/** A short, non-secret tag for which database this deployment uses (a hash of its host name, never the address). */
+function dbFingerprint(): string | null {
+  const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+  if (!url) return null;
+  try { return createHash("sha256").update(new URL(url).host).digest("hex").slice(0, 8); } catch { return null; }
+}
+
 export default async function Admin() {
   await requireUser("admin");
   const s = await store();
   const d = await desk();
   const days = Math.floor((d.now - START) / 86_400_000);
   const { use, db } = await usage();
+  const events = await s.secRecent(15);
+  const fp = dbFingerprint();
   return (
     <div className="max-w-[900px]">
       <h1 className="mt-1">Environment and clock</h1>
@@ -45,6 +56,19 @@ export default async function Admin() {
           : <><p className="mt-2 chip chip-warn">Not connected: using this server&apos;s memory.</p>
             <p className="mt-2 text-[13.5px] muted">Fine on one computer. On the live site different visitors may see different copies and a restart wipes it. To share one desk: in Vercel open the project, Storage, add a Neon Postgres database and connect it to this project (it sets DATABASE_URL), then redeploy.</p></>}
         <p className="mt-2 text-[13px] muted">{d.chain.length} records in the audit log.</p>
+        {fp && <p className="mt-1 text-[13px] muted">Database fingerprint <span className="mono" data-testid="db-fingerprint">{fp}</span>. If a preview shows the same fingerprint as the live site, previews are writing to the live database.</p>}
+      </section>
+      <section className="mt-4 card p-4" data-testid="backup">
+        <h2>Backup</h2>
+        <p className="mt-1 text-[13.5px] muted">Neon&apos;s free plan can only go back 6 hours. Download a copy weekly and before any reset you may regret; docs/RUNBOOK.md says how to put it back.</p>
+        <a className="btn btn-sm mt-3 inline-flex" href="/api/backup" data-testid="backup-download">Download backup</a>
+      </section>
+      <section className="mt-4 card p-4" data-testid="security-events">
+        <h2>Security events</h2>
+        <p className="mt-1 text-[13.5px] muted">Sign-ins, wrong look-up guesses and visitors slowed down for sending too much. The newest 2,000 are kept; a reset keeps them.</p>
+        {events.length
+          ? <ul className="mt-2 divide-y divide-[var(--line)] text-[13.5px]">{events.map((e) => <li key={e.id} className="flex flex-wrap justify-between gap-2 py-1.5" data-testid="security-event"><span>{EVENT[e.kind]} <span className="mono">{e.kind === "signin" ? userById(e.who)?.name ?? e.who : e.key}</span></span><span className="muted">{new Date(e.at + 19_800_000).toISOString().slice(0, 16).replace("T", " ")} IST · {e.kind === "signin" ? e.key : e.who}</span></li>)}</ul>
+          : <p className="mt-2 text-[13px] muted">None yet.</p>}
       </section>
       <section className="mt-4 card p-4 space-y-3" data-testid="admin-space">
         <h2>Storage (free plan)</h2>

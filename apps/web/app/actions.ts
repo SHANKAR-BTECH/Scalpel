@@ -2,7 +2,7 @@
 /** Server actions: every button that changes something comes here. Each one checks who is signed in. */
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { adminCodeOk, currentUser, signIn, signOut, signInHolder, holderRef, lookupLocked, lookupFailed, lookupPassed } from "@/lib/server/auth";
+import { adminCodeOk, logSignIn, currentUser, signIn, signOut, signInHolder, holderRef, lookupLocked, lookupFailed, lookupPassed } from "@/lib/server/auth";
 import * as D from "@/lib/server/desk";
 import { field, wholeRupees, exactRupees } from "@/lib/server/validate";
 import { model } from "@/lib/server/world";
@@ -13,7 +13,8 @@ import * as G from "@/lib/server/telcogroup";
 import { checkTrace, cleanPins } from "@/lib/server/tracecheck";
 import * as B from "@/lib/server/bank";
 import { checkTrail, cleanTrail } from "@/lib/server/trailcheck";
-import { allow, clientKey, isLocal } from "@/lib/server/guard";
+import { allow, clientKey, isLocal, firstSlowThisMinute } from "@/lib/server/guard";
+import { log } from "@/lib/server/log";
 
 export interface Result { ok: boolean; message: string; at?: number }
 
@@ -21,7 +22,13 @@ export interface Result { ok: boolean; message: string; at?: number }
  *  tests) is never slowed. */
 async function slowDown(): Promise<boolean> {
   const k = await clientKey();
-  return !isLocal(k) && !allow(k);
+  if (isLocal(k) || allow(k)) return false;
+  // Noted once a minute per address, so a flood can't flood the security log either.
+  if (firstSlowThisMinute(k)) {
+    try { await (await store()).secLog({ at: Date.now(), kind: "slowed", who: (await currentUser())?.id ?? "visitor", key: k }); } catch { /* logging only */ }
+    log("warn", "slowed", { ip: k });
+  }
+  return true;
 }
 const TOO_FAST = "Too many changes from this browser in a short time. Wait a minute and try again.";
 
@@ -33,6 +40,7 @@ async function run(fn: () => Promise<{ message: string }>): Promise<Result> {
     return { ok: true, message: r.message, at: Date.now() };
   } catch (e) {
     if (e instanceof D.DeskError) return { ok: false, message: e.message, at: Date.now() };
+    log("error", "action_failed", { error: e instanceof Error ? e.message.slice(0, 300) : String(e).slice(0, 300) });
     throw e;
   }
 }
@@ -52,6 +60,7 @@ export async function loginAs(f: FormData) {
   if (!u || u.role === "victim") redirect("/login");
   if (u.role === "admin" && (await slowDown() || !adminCodeOk(str(f, "code", 200)))) redirect("/login?code=wrong");
   await signIn(u.id);
+  await logSignIn(u.id);
   const next = str(f, "next");
   // Only a plain path on this site: no "//", no "..", no backslashes or odd characters that a browser could read as
   // another site.
@@ -81,6 +90,7 @@ export async function victimSignIn(_: Result | null, f: FormData): Promise<Resul
   }
   await lookupPassed(key);
   await signIn("victim");
+  await logSignIn("victim");
   redirect("/victim");
 }
 
@@ -221,6 +231,7 @@ export async function holderLookup(_: Result | null, f: FormData): Promise<Resul
   }
   await lookupPassed(ref);
   await signInHolder(ref);
+  await logSignIn(`holder:${ref}`);
   redirect("/portal/status");
 }
 export async function holderReplyAction(_: Result | null, f: FormData) {

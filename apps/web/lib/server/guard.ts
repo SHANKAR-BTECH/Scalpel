@@ -49,3 +49,13 @@ export async function clientKey(): Promise<string> {
 
 /** This computer itself: a local run or a test, never a visitor on the live site. */
 export const isLocal = (k: string) => k === "local" || k === "::1" || k === "127.0.0.1" || k === "::ffff:127.0.0.1";
+
+const slowNoted = new Map<string, number>();
+/** True the first time an address is slowed down in a minute (so the log notes it once, not on every request). */
+export function firstSlowThisMinute(key: string, now = Date.now()): boolean {
+  const last = slowNoted.get(key) ?? 0;
+  if (now - last < 60_000) return false;
+  slowNoted.set(key, now);
+  if (slowNoted.size > 5_000) for (const [k, t] of slowNoted) if (now - t > 60_000) slowNoted.delete(k);
+  return true;
+}
