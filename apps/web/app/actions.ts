@@ -53,7 +53,9 @@ export async function loginAs(f: FormData) {
   if (u.role === "admin" && (await slowDown() || !adminCodeOk(str(f, "code", 200)))) redirect("/login?code=wrong");
   await signIn(u.id);
   const next = str(f, "next");
-  redirect(/^\/[a-z]/i.test(next) ? next : u.home);
+  // Only a plain path on this site: no "//", no "..", no backslashes or odd characters that a browser could read as
+  // another site.
+  redirect(/^\/[a-z][a-z0-9/_-]*(\?[a-z0-9=&_-]*)?$/i.test(next) && !next.includes("//") ? next : u.home);
 }
 export async function logout() {
   const u = await currentUser();
