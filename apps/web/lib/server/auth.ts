@@ -34,12 +34,23 @@ function unpack(c: string | undefined): string | null {
   return sig.length === want.length && timingSafeEqual(sig, want) ? v : null;
 }
 
+/** A sign-in carries its own time inside the signature, so a copied cookie stops working when the session ends
+ *  even if a browser keeps it longer. */
+const packTimed = (v: string, now = Date.now()) => pack(`${v}|${now}`);
+function unpackTimed(c: string | undefined, maxAgeMs: number, now = Date.now()): string | null {
+  const v = unpack(c);
+  const i = v?.lastIndexOf("|") ?? -1;
+  if (!v || i < 1) return null;
+  const at = Number(v.slice(i + 1));
+  return Number.isFinite(at) && at <= now + 60_000 && now - at < maxAgeMs ? v.slice(0, i) : null;
+}
+
 const STAFF = "scalpel_staff";
 const HOLDER = "scalpel_holder";
 const opts = { httpOnly: true, sameSite: "lax" as const, path: "/", secure: process.env.NODE_ENV === "production", maxAge: 60 * 60 * 12 };
 
 export async function currentUser(): Promise<User | null> {
-  const id = unpack((await cookies()).get(STAFF)?.value);
+  const id = unpackTimed((await cookies()).get(STAFF)?.value, opts.maxAge * 1000);
   return USERS.find((u) => u.id === id) ?? null;
 }
 
@@ -54,7 +65,7 @@ export async function requireUser(...roles: Role[]): Promise<User> {
 export async function signIn(id: string) {
   const c = await cookies();
   c.delete(HOLDER);
-  c.set(STAFF, pack(id), opts);
+  c.set(STAFF, packTimed(id), opts);
 }
 export async function signOut() { const c = await cookies(); c.delete(STAFF); c.delete(HOLDER); }
 
@@ -62,9 +73,10 @@ export async function signOut() { const c = await cookies(); c.delete(STAFF); c.
 export async function holderRef(): Promise<string | null> {
   const c = await cookies();
   if (c.get(STAFF)?.value) return null;
-  return unpack(c.get(HOLDER)?.value);
+  return unpackTimed(c.get(HOLDER)?.value, HOLDER_MAX_S * 1000);
 }
-export async function signInHolder(ref: string) { const c = await cookies(); c.delete(STAFF); c.set(HOLDER, pack(ref), { ...opts, maxAge: 60 * 30 }); }
+const HOLDER_MAX_S = 60 * 30;
+export async function signInHolder(ref: string) { const c = await cookies(); c.delete(STAFF); c.set(HOLDER, packTimed(ref), { ...opts, maxAge: HOLDER_MAX_S }); }
 
 /** Wrong hold look-ups: after 5 in 15 minutes the look-up locks, per browser and per hold reference. */
 const TRIES = "scalpel_tries";
@@ -82,3 +94,12 @@ export async function lookupFailed(ref: string, now = Date.now()) {
   if (ref) refTries.set(ref, [...recent(refTries.get(ref) ?? [], now), now]);
 }
 export async function lookupPassed(ref: string) { (await cookies()).delete(TRIES); refTries.delete(ref); }
+
+/** The admin can wipe the shared desk, so on the live site the admin sign-in can need a passcode (ADMIN_PASSCODE in
+ *  the host's settings, 8+ characters). Without one set, the admin signs in like everyone else. */
+export function adminLocked(): boolean { return (process.env.ADMIN_PASSCODE ?? "").length >= 8; }
+export function adminCodeOk(typed: string): boolean {
+  if (!adminLocked()) return true;
+  const a = createHmac("sha256", "scalpel-admin").update(typed).digest(), b = createHmac("sha256", "scalpel-admin").update(process.env.ADMIN_PASSCODE!).digest();
+  return timingSafeEqual(a, b);
+}

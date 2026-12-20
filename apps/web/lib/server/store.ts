@@ -7,6 +7,7 @@
  * different visitors can land on different copies, so the Admin page says so.
  */
 import { appendEntry, type AuditEntry, type Json } from "@scalpel/engine";
+import { checkAppend, GUARD } from "./guard";
 
 export interface Note { id: number; at: number; to: string; text: string; link: string; read: boolean }
 export interface Clock { offsetMs: number; startedAt: number }
@@ -58,12 +59,18 @@ export class MemoryStore implements Store {
   async chain() { return [...this.log]; }
   async append(drafts: Draft[], check?: (chain: AuditEntry[]) => void) {
     check?.(this.log);
+    checkAppend(this.log.length, drafts.map((d) => d.payload));
     const out: AuditEntry[] = [];
     for (const d of drafts) { const e = await appendEntry(this.log, d); this.log.push(e); out.push(e); }
     this.rev++;
     return out;
   }
-  async notify(notes: Omit<Note, "id" | "read">[]) { for (const n of notes) this.ns.push({ ...n, id: this.ns.length + 1, read: false }); this.rev++; }
+  private noteId = 0;
+  async notify(notes: Omit<Note, "id" | "read">[]) {
+    for (const n of notes) this.ns.push({ ...n, id: ++this.noteId, read: false });
+    if (this.ns.length > GUARD.notesKept) this.ns = this.ns.slice(-GUARD.notesKept);
+    this.rev++;
+  }
   async notes(to: string, limit = 30) { return this.ns.filter((n) => n.to === to).slice(-limit).reverse(); }
   async markRead(to: string) { for (const n of this.ns) if (n.to === to) n.read = true; this.rev++; }
   async clock() { return (this.clk ??= { offsetMs: 0, startedAt: Date.now() }); }
@@ -104,7 +111,9 @@ const toEntry = (r: Record<string, unknown>): AuditEntry => ({
 export class PgStore implements Store {
   kind = "postgres" as const;
   private ready: Promise<void> | null = null;
-  constructor(private q: Q) {}
+  constructor(private raw: Q) {}
+  /** Every query goes through here; a write forgets the cached version so this server sees its own change at once. */
+  private q: Q = (text, params) => { if (!/^\s*(select|with)\b/i.test(text)) this.ver = null; return this.raw(text, params); };
   /** The log only grows (until a reset), so keep it here and fetch just the new rows: one small round trip per read. */
   private cached: AuditEntry[] = [];
   private init() { return (this.ready ??= (async () => { for (const s of SCHEMA) await this.q(s); })()); }
@@ -130,6 +139,7 @@ export class PgStore implements Store {
     for (let attempt = 0; attempt < 5; attempt++) {
       const chain = await this.chain();
       check?.(chain);
+      checkAppend(chain.length, drafts.map((d) => d.payload));
       const out: AuditEntry[] = [];
       const work = [...chain];
       for (const d of drafts) { const e = await appendEntry(work, d); work.push(e); out.push(e); }
@@ -151,6 +161,8 @@ export class PgStore implements Store {
     if (!notes.length) return;
     const rows = notes.map((_, i) => `($${i * 4 + 1},$${i * 4 + 2},$${i * 4 + 3},$${i * 4 + 4})`).join(",");
     await this.q(`insert into notes (at, recipient, text, link) values ${rows}`, notes.flatMap((n) => [n.at, n.to, n.text, n.link]));
+    // The bell keeps only the newest messages, so nobody can fill the database through it.
+    await this.q("delete from notes where id <= (select max(id) from notes) - $1", [GUARD.notesKept]);
   }
   async notes(to: string, limit = 30) {
     await this.init();
@@ -172,7 +184,17 @@ export class PgStore implements Store {
     await this.bump();
   }
   private async bump() { await this.q("insert into kv (k, v) values ('rev', '1') on conflict (k) do update set v = to_jsonb((kv.v)::text::int + 1)"); }
+  /** Every signed-in browser polls this about once a second: one database read per second per server is enough. */
+  private ver: { at: number; v: Promise<string> } | null = null;
   async version() {
+    const now = Date.now();
+    if (this.ver && now - this.ver.at < 1_000) return this.ver.v;
+    const v = this.readVersion();
+    this.ver = { at: now, v };
+    v.catch(() => { if (this.ver?.v === v) this.ver = null; });
+    return v;
+  }
+  private async readVersion() {
     await this.init();
     const r = await this.q("select (select coalesce(max(seq), -1) from audit) as a, (select coalesce(max(id), 0) from notes) as n, (select v from kv where k = 'rev') as r");
     return `p${r[0]?.a}.${r[0]?.n}.${JSON.stringify(r[0]?.r ?? 0)}`;

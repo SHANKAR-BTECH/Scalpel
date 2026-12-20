@@ -2,7 +2,7 @@
 /** Server actions: every button that changes something comes here. Each one checks who is signed in. */
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { currentUser, signIn, signOut, signInHolder, holderRef, lookupLocked, lookupFailed, lookupPassed } from "@/lib/server/auth";
+import { adminCodeOk, currentUser, signIn, signOut, signInHolder, holderRef, lookupLocked, lookupFailed, lookupPassed } from "@/lib/server/auth";
 import * as D from "@/lib/server/desk";
 import { field, wholeRupees, exactRupees } from "@/lib/server/validate";
 import { model } from "@/lib/server/world";
@@ -13,10 +13,20 @@ import * as G from "@/lib/server/telcogroup";
 import { checkTrace, cleanPins } from "@/lib/server/tracecheck";
 import * as B from "@/lib/server/bank";
 import { checkTrail, cleanTrail } from "@/lib/server/trailcheck";
+import { allow, clientKey, isLocal } from "@/lib/server/guard";
 
 export interface Result { ok: boolean; message: string; at?: number }
 
+/** One browser address may only make so many changes a minute (see guard.ts). This computer itself (local runs,
+ *  tests) is never slowed. */
+async function slowDown(): Promise<boolean> {
+  const k = await clientKey();
+  return !isLocal(k) && !allow(k);
+}
+const TOO_FAST = "Too many changes from this browser in a short time. Wait a minute and try again.";
+
 async function run(fn: () => Promise<{ message: string }>): Promise<Result> {
+  if (await slowDown()) return { ok: false, message: TOO_FAST, at: Date.now() };
   try {
     const r = await fn();
     revalidatePath("/", "layout");
@@ -32,7 +42,7 @@ async function me() {
   return u;
 }
 // Every field goes through the one validation layer: capped text, and whole rupees for amounts.
-const str = (f: FormData, k: string) => field(f, k);
+const str = (f: FormData, k: string, max?: number) => field(f, k, max);
 const rupeesToPaise = (s: string) => wholeRupees(s);
 
 export async function loginAs(f: FormData) {
@@ -40,9 +50,12 @@ export async function loginAs(f: FormData) {
   const u = USERS.find((x) => x.id === id);
   // The victim has her own entry (/victim, with her complaint numbers); staff sign-in never opens her page.
   if (!u || u.role === "victim") redirect("/login");
+  if (u.role === "admin" && (await slowDown() || !adminCodeOk(str(f, "code", 200)))) redirect("/login?code=wrong");
   await signIn(u.id);
   const next = str(f, "next");
-  redirect(/^\/[a-z]/i.test(next) ? next : u.home);
+  // Only a plain path on this site: no "//", no "..", no backslashes or odd characters that a browser could read as
+  // another site.
+  redirect(/^\/[a-z][a-z0-9/_-]*(\?[a-z0-9=&_-]*)?$/i.test(next) && !next.includes("//") ? next : u.home);
 }
 export async function logout() {
   const u = await currentUser();
@@ -52,6 +65,7 @@ export async function logout() {
 
 /** The victim's own sign-in at /victim: her complaint number and the acknowledgement number she was given. */
 export async function victimSignIn(_: Result | null, f: FormData): Promise<Result> {
+  if (await slowDown()) return { ok: false, message: TOO_FAST, at: Date.now() };
   const complaint = str(f, "complaint").trim().toUpperCase();
   const ack = str(f, "ack").trim();
   const key = `victim:${complaint.slice(0, 40)}`;
@@ -130,14 +144,17 @@ export async function reviewLinkAction(_: Result | null, f: FormData) {
 }
 /** Logs that he opened a link's evidence. No page refresh: it only adds a line to the record. */
 export async function openLinkAction(alert: string, link: string) {
+  if (await slowDown()) return;
   try { await D.reviewLink(await me(), String(alert), String(link), "opened", ""); } catch { /* logging only */ }
 }
 /** Logs that he opened one piece of an alert's evidence. No page refresh: it only adds a line to the record. */
 /** Logs that he opened a genuine line inside a handset, and returns its record line. */
 export async function openGenuineAction(alert: string, msisdn: string) {
+  if (await slowDown()) return null;
   try { return (await D.openGenuineLine(await me(), String(alert), String(msisdn))).record; } catch { return null; }
 }
 export async function openEvidenceAction(alert: string, piece: string) {
+  if (await slowDown()) return;
   try { await D.openEvidence(await me(), String(alert), String(piece)); } catch { /* logging only */ }
 }
 export async function telcoCountAction(_: Result | null, f: FormData) {
@@ -177,6 +194,7 @@ export async function resetAction(_: Result | null, f: FormData) {
   return run(async () => D.resetDemo(await me(), { seeds: str(f, "seeds") === "on" }));
 }
 export async function markReadAction() {
+  if (await slowDown()) return;
   const u = await currentUser();
   const ref = await holderRef();
   const s = await store();
@@ -187,6 +205,7 @@ export async function markReadAction() {
 // ---- account holder ----
 export async function holderLookup(_: Result | null, f: FormData): Promise<Result> {
   if ((await currentUser())?.role === "victim") redirect("/victim");
+  if (await slowDown()) return { ok: false, message: TOO_FAST, at: Date.now() };
   const ref = str(f, "ref").trim().toUpperCase();
   const last4 = str(f, "last4").trim();
   const d = await D.desk();
