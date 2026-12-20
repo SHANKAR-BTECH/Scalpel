@@ -78,22 +78,36 @@ export async function holderRef(): Promise<string | null> {
 const HOLDER_MAX_S = 60 * 30;
 export async function signInHolder(ref: string) { const c = await cookies(); c.delete(STAFF); c.set(HOLDER, packTimed(ref), { ...opts, maxAge: HOLDER_MAX_S }); }
 
-/** Wrong hold look-ups: after 5 in 15 minutes the look-up locks, per browser and per hold reference. */
+/** Wrong look-ups (hold reference, victim complaint): after 5 in 15 minutes the look-up locks, per browser and per
+ *  reference. The per-reference count lives in the database, so every server copy sees it; a right answer clears it. */
 const TRIES = "scalpel_tries";
 const LOCK_MS = 15 * 60_000, MAX_TRIES = 5;
-const refTries = new Map<string, number[]>();
 const recent = (xs: number[], now: number) => xs.filter((t) => now - t < LOCK_MS);
+async function sec() { return (await import("./store")).store(); }
+async function ip() { return (await import("./guard")).clientKey(); }
 export async function lookupLocked(ref: string, now = Date.now()): Promise<boolean> {
   const mine = recent((unpack((await cookies()).get(TRIES)?.value) ?? "").split(",").filter(Boolean).map(Number), now);
-  return mine.length >= MAX_TRIES || recent(refTries.get(ref) ?? [], now).length >= MAX_TRIES;
+  if (mine.length >= MAX_TRIES) return true;
+  return ref ? (await (await sec()).secWrong(ref, now - LOCK_MS)) >= MAX_TRIES : false;
 }
 export async function lookupFailed(ref: string, now = Date.now()) {
   const c = await cookies();
   const mine = recent((unpack(c.get(TRIES)?.value) ?? "").split(",").filter(Boolean).map(Number), now);
   c.set(TRIES, pack([...mine, now].join(",")), { ...opts, maxAge: LOCK_MS / 1000 });
-  if (ref) refTries.set(ref, [...recent(refTries.get(ref) ?? [], now), now]);
+  if (ref) await (await sec()).secLog({ at: now, kind: "wrong", who: await ip(), key: ref.slice(0, 40) });
 }
-export async function lookupPassed(ref: string) { (await cookies()).delete(TRIES); refTries.delete(ref); }
+export async function lookupPassed(ref: string, now = Date.now()) {
+  (await cookies()).delete(TRIES);
+  await (await sec()).secLog({ at: now, kind: "pass", who: await ip(), key: ref.slice(0, 40) });
+}
+/** A staff, victim or holder sign-in, kept with the security events (who, from which address). */
+export async function logSignIn(who: string) {
+  try {
+    const key = await ip();
+    (await import("./log")).log("info", "sign_in", { who, ip: key });
+    await (await sec()).secLog({ at: Date.now(), kind: "signin", who, key });
+  } catch { /* never block a sign-in on logging */ }
+}
 
 /** The admin can wipe the shared desk, so on the live site the admin sign-in can need a passcode (ADMIN_PASSCODE in
  *  the host's settings, 8+ characters). Without one set, the admin signs in like everyone else. */

@@ -42,9 +42,12 @@ export function LiveBell({ signedIn }: { signedIn: boolean }) {
         version.current = j.version;
       } catch { /* offline: try again next tick */ }
     };
+    // Every 2 seconds, and only while the tab is on screen: a hidden tab costs the free database nothing.
     tick();
-    const t = setInterval(tick, 1000);
-    return () => { alive = false; clearInterval(t); };
+    const t = setInterval(() => { if (!document.hidden) tick(); }, 2000);
+    const back = () => { if (!document.hidden) tick(); };
+    document.addEventListener("visibilitychange", back);
+    return () => { alive = false; clearInterval(t); document.removeEventListener("visibilitychange", back); };
   }, [router]);
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); } }, [toast]);
   useEffect(() => {

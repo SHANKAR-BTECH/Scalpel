@@ -40,7 +40,22 @@ export interface Store {
   keptUsage(): Promise<KeptUsage>;
   /** The whole database's size in bytes, or null when there is no database (memory store). */
   dbBytes(): Promise<number | null>;
+  /** Security events (sign-ins, wrong guesses, slowed-down visitors). Kept apart from the case record, newest
+   *  SECURITY_KEPT only, and never cleared by a reset. */
+  secLog(e: Omit<SecEvent, "id">): Promise<void>;
+  /** Wrong guesses for a key since `since`, counting only those after its last right answer. */
+  secWrong(key: string, since: number): Promise<number>;
+  secRecent(limit?: number): Promise<SecEvent[]>;
+  /** Every table as plain rows, for the admin's backup file. */
+  exportAll(): Promise<Backup>;
+  /** Replaces every table with a backup's rows (used by the restore script and its test). */
+  importAll(b: Backup): Promise<void>;
 }
+
+export interface SecEvent { id: number; at: number; kind: "signin" | "wrong" | "pass" | "slowed"; who: string; key: string }
+export const SECURITY_KEPT = 2_000;
+export interface Backup { format: "scalpel-backup-1"; at: number; audit: AuditEntry[]; notes: Note[]; clock: Clock | null; kept: Kept[]; security: SecEvent[] }
+
 
 const usageOf = (xs: { owner: string; bytes: number }[]): KeptUsage => {
   const byOwner: Record<string, number> = {};
@@ -86,9 +101,29 @@ export class MemoryStore implements Store {
   async keptClear() { this.kept = []; this.rev++; }
   async keptUsage() { return usageOf(this.kept); }
   async dbBytes() { return null; }
+  private sec: SecEvent[] = [];
+  async secLog(e: Omit<SecEvent, "id">) {
+    this.sec.push({ ...e, id: (this.sec.at(-1)?.id ?? 0) + 1 });
+    if (this.sec.length > SECURITY_KEPT) this.sec = this.sec.slice(-SECURITY_KEPT);
+  }
+  async secWrong(key: string, since: number) {
+    const pass = Math.max(0, ...this.sec.filter((x) => x.key === key && x.kind === "pass").map((x) => x.at));
+    return this.sec.filter((x) => x.key === key && x.kind === "wrong" && x.at > since && x.at > pass).length;
+  }
+  async secRecent(limit = 20) { return this.sec.slice(-limit).reverse(); }
+  async exportAll(): Promise<Backup> {
+    return { format: "scalpel-backup-1", at: Date.now(), audit: [...this.log], notes: [...this.ns], clock: this.clk, kept: [...this.kept], security: [...this.sec] };
+  }
+  async importAll(b: Backup) {
+    this.log = [...b.audit]; this.ns = [...b.notes]; this.clk = b.clock; this.kept = [...b.kept]; this.sec = [...b.security];
+    this.noteId = Math.max(0, ...this.ns.map((n) => n.id)); this.keptNext = Math.max(0, ...this.kept.map((k) => k.id)) + 1; this.rev++;
+  }
 }
 
-const SCHEMA = [
+/** Numbered database changes. Each runs once per database and is recorded in schema_migrations; every statement is
+ *  also safe to run twice, so two servers starting together can't break anything. Add new ones at the end only. */
+export const MIGRATIONS: { id: number; what: string; sql: string[] }[] = [
+  { id: 1, what: "First tables: the record, the bell, settings, History", sql: [
   `create table if not exists audit (seq integer primary key, at bigint not null, actor text not null, type text not null,
      case_id text not null, payload jsonb not null, prev_hash text not null unique, hash text not null)`,
   `create table if not exists notes (id serial primary key, at bigint not null, recipient text not null, text text not null,
@@ -97,6 +132,15 @@ const SCHEMA = [
   `alter table audit add column if not exists prev_case_hash text`,
   `create table if not exists kept (id serial primary key, owner text not null, case_id text not null, title text not null,
      note text not null, lines jsonb not null, from_seq integer not null, from_hash text not null, bytes integer not null, saved_at bigint not null)`,
+  ] },
+  { id: 2, what: "Security events (sign-ins, wrong guesses), kept apart from the record", sql: [
+    `create table if not exists security_events (id serial primary key, at bigint not null, kind text not null, who text not null, key text not null)`,
+    `create index if not exists security_events_key on security_events (key, kind, at)`,
+  ] },
+  { id: 3, what: "Indexes for the bell and History look-ups", sql: [
+    `create index if not exists notes_recipient on notes (recipient, id)`,
+    `create index if not exists kept_owner on kept (owner)`,
+  ] },
 ];
 const toHead = (r: Record<string, unknown>): KeptHead => ({
   id: Number(r.id), owner: String(r.owner), caseId: String(r.case_id), title: String(r.title), note: String(r.note),
@@ -116,7 +160,17 @@ export class PgStore implements Store {
   private q: Q = (text, params) => { if (!/^\s*(select|with)\b/i.test(text)) this.ver = null; return this.raw(text, params); };
   /** The log only grows (until a reset), so keep it here and fetch just the new rows: one small round trip per read. */
   private cached: AuditEntry[] = [];
-  private init() { return (this.ready ??= (async () => { for (const s of SCHEMA) await this.q(s); })()); }
+  private init() {
+    return (this.ready ??= (async () => {
+      await this.raw("create table if not exists schema_migrations (id integer primary key, what text not null, at bigint not null)");
+      const done = new Set((await this.raw("select id from schema_migrations")).map((r) => Number(r.id)));
+      for (const m of MIGRATIONS) {
+        if (done.has(m.id)) continue;
+        for (const sql of m.sql) await this.raw(sql);
+        await this.raw("insert into schema_migrations (id, what, at) values ($1, $2, $3) on conflict (id) do nothing", [m.id, m.what, Date.now()]);
+      }
+    })().catch((e) => { this.ready = null; throw e; }));
+  }
   async chain() {
     await this.init();
     const after = this.cached.length ? this.cached[this.cached.length - 1]!.seq : -1;
@@ -241,6 +295,48 @@ export class PgStore implements Store {
     await this.init();
     const r = await this.q("select pg_database_size(current_database())::bigint as n");
     return Number(r[0]?.n ?? 0);
+  }
+  async secLog(e: Omit<SecEvent, "id">) {
+    await this.init();
+    await this.raw("insert into security_events (at, kind, who, key) values ($1, $2, $3, $4)", [e.at, e.kind, e.who.slice(0, 80), e.key.slice(0, 80)]);
+    await this.raw("delete from security_events where id <= (select max(id) from security_events) - $1", [SECURITY_KEPT]);
+  }
+  async secWrong(key: string, since: number) {
+    await this.init();
+    const r = await this.raw(
+      `select count(*)::int as n from security_events where key = $1 and kind = 'wrong'
+         and at > greatest($2::bigint, coalesce((select max(at) from security_events where key = $1 and kind = 'pass'), 0))`, [key, since]);
+    return Number(r[0]?.n ?? 0);
+  }
+  async secRecent(limit = 20) {
+    await this.init();
+    return (await this.raw("select * from security_events order by id desc limit $1", [limit]))
+      .map((r) => ({ id: Number(r.id), at: Number(r.at), kind: String(r.kind) as SecEvent["kind"], who: String(r.who), key: String(r.key) }));
+  }
+  async exportAll(): Promise<Backup> {
+    await this.init();
+    const kept = await Promise.all((await this.keptList()).map((h) => this.keptGet(h.id)));
+    const clk = (await this.q("select v from kv where k = 'clock'"))[0];
+    return {
+      format: "scalpel-backup-1", at: Date.now(), audit: await this.chain(), notes: (await this.q("select * from notes order by id")).map((r) => ({ id: Number(r.id), at: Number(r.at), to: String(r.recipient), text: String(r.text), link: String(r.link), read: Boolean(r.read) })),
+      clock: clk ? ((typeof clk.v === "string" ? JSON.parse(clk.v) : clk.v) as Clock) : null,
+      kept: kept.filter((k): k is Kept => Boolean(k)), security: (await this.secRecent(SECURITY_KEPT)).reverse(),
+    };
+  }
+  async importAll(b: Backup) {
+    await this.init();
+    for (const t of ["audit", "notes", "kept", "security_events"]) await this.q(`delete from ${t}`);
+    this.cached = [];
+    for (const e of b.audit) await this.q("insert into audit (seq, at, actor, type, case_id, payload, prev_hash, prev_case_hash, hash) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+      [e.seq, e.at, e.actor, e.type, e.caseId, JSON.stringify(e.payload), e.prevHash, e.prevCaseHash ?? null, e.hash]);
+    for (const n of b.notes) await this.q("insert into notes (id, at, recipient, text, link, read) values ($1,$2,$3,$4,$5,$6)", [n.id, n.at, n.to, n.text, n.link, n.read]);
+    for (const k of b.kept) await this.q("insert into kept (id, owner, case_id, title, note, lines, from_seq, from_hash, bytes, saved_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+      [k.id, k.owner, k.caseId, k.title, k.note, JSON.stringify(k.lines), k.fromSeq, k.fromHash, k.bytes, k.savedAt]);
+    for (const x of b.security) await this.q("insert into security_events (id, at, kind, who, key) values ($1,$2,$3,$4,$5)", [x.id, x.at, x.kind, x.who, x.key]);
+    // Serial counters continue after the restored rows.
+    for (const [t, c] of [["notes", "id"], ["kept", "id"], ["security_events", "id"]]) await this.q(`select setval(pg_get_serial_sequence('${t}', '${c}'), coalesce((select max(${c}) from ${t}), 0) + 1, false)`);
+    if (b.clock) await this.setClock(b.clock);
+    await this.bump();
   }
 }
 
