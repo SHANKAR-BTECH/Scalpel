@@ -19,7 +19,7 @@
     "@react-three/fiber": "^9.8.2",
     "@scalpel/engine": "workspace:*",
     "framer-motion": "14.10.1",
-    "lucide-react": "0.460.0",
+    "lucide-react": "1.94.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
