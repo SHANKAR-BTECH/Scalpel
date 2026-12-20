@@ -42,7 +42,18 @@ export function describe(e: { type: string; actor: string; payload: unknown }): 
     case "PROOF_SIGNED": return `${who} signed the proof of the case's holds`;
     case "SEED_HOLDS": return "Four holds were waiting for the supervisor's review";
     case "CLOCK_MOVED": return `${who} moved the clock on ${count(Number(p.days) || 0, "days")}`;
-    case "LEA_CHECK": return `${who} checked a police request (${p.ref}): ${p.ok ? "it matched" : "it did not match"}`;
+    case "LEA_CHECK": return `${who} checked ${p.kind === "callback" ? "the call-back on" : p.kind === "officer" ? "the officer on" : p.kind === "number" ? "the number on" : ""} police request ${p.req ?? ""}${p.ref ? ` (${p.ref})` : ""}: ${p.ok ? "it matched" : "it did not match"}`.replace(/ {2,}/g, " ");
+    case "TRACE_LINK": return `${who} ${p.verdict === "kept" ? "kept" : p.verdict === "ruled-out" ? "ruled out" : "opened"} a link on ${p.alert}${p.reason && p.verdict !== "opened" ? `: ${p.reason}` : ""}`;
+    case "TELCO_SPOT": return `${who} spot-checked ${p.alert}: ${p.verdict}`;
+    case "TELCO_RECHECK": return `${who} re-checked ${p.alert}: ${p.outcome}`;
+    case "TELCO_BLIND": return `${who} made a blind call before seeing Scalpel's draft${p.action in ACTION_LABEL ? `: ${actLabel(p.action as TAction, Boolean(p.ceir)).toLowerCase()}` : ""}`;
+    case "TELCO_COUNT": return `${who} counted the SIMs on ${p.alert}: ${p.ok ? "matched" : "did not match"}`;
+    case "TELCO_HANDOFF": return `${who} handed ${count((p.links as unknown[] ?? []).length, "accounts")} on ${p.alert} to the bank`;
+    case "HANDOFF_REPLY": return `${who} answered Telco-A's handoff: ${p.reply === "HELD" ? `held${p.amount ? ` ${inr(p.amount)}` : ""}` : p.reply === "TOO_LATE" ? "too late, the money had left" : "not this case's payment"}`;
+    case "RULEOUT_VERDICT": return `${who} ${p.verdict === "putback" ? "put back some links Telco-A ruled out" : "agreed with Telco-A's ruled-out links"}`;
+    case "RULEOUT_REVIEW": return `${who} sent ${count((p.links as unknown[] ?? []).length, "ruled-out links")} on ${p.alert} for the bank to review`;
+    case "RULEOUT_REFUSED": return `Scalpel refused to rule out a link on ${p.alert}`;
+
     case "LEA_DECISION": return `${who} decided a police request: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;
     case "RETURN_CHECK": return `${who} checked a request to bring numbers back into service`;
     case "RETURN_DECISION": return `${who} decided a request to bring numbers back into service: ${String(p.outcome).toLowerCase().replace(/_/g, " ")}`;
