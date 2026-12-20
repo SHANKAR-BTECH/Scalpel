@@ -308,7 +308,7 @@ export function AlertDesk(p: AlertDeskProps) {
             </div>
           )}
           <div className="flex flex-wrap gap-3">
-            <select name="reason" className="input max-w-[360px]" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="desk-reason">
+            <select name="reason" aria-label="Reason for this decision" className="input max-w-[360px]" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="desk-reason">
               <option value="">Why (pick one)…</option>
               {fitting.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>

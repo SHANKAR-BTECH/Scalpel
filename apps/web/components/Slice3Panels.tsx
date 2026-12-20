@@ -63,11 +63,11 @@ export function DraftPanel({ alert, lines, pins, signed }: {
               <p>{l.text}</p>
               {l.pin ? (
                 <label className="mt-1 flex flex-wrap items-center gap-2 text-[12.5px] muted">Rests on: {label(l.pin)}
-                  <select name={`line:${l.id}`} defaultValue="keep" className="input w-auto py-1 text-[12.5px]"><option value="keep">Keep</option><option value="delete">Delete</option></select>
+                  <select name={`line:${l.id}`} aria-label="Keep or delete this line" defaultValue="keep" className="input w-auto py-1 text-[12.5px]"><option value="keep">Keep</option><option value="delete">Delete</option></select>
                 </label>
               ) : (
                 <label className="mt-1 block text-[12.5px] text-[var(--warn)]">No pin. Needs a {l.needs.join(" or ")} pin.
-                  <select name={`line:${l.id}`} defaultValue="" className="input mt-1 text-[12.5px]" data-testid="draft-choice">
+                  <select name={`line:${l.id}`} aria-label="What to do with this line" defaultValue="" className="input mt-1 text-[12.5px]" data-testid="draft-choice">
                     <option value="">Tie it to one of your pins…</option>
                     {pins.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
                     <option value="delete">Delete this line</option>

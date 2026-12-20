@@ -19,7 +19,7 @@
   --line: #ececec; --line-strong: #d9d9d9;
   --hi: #ffe14d; --hi-ink: #0d0d0d; /* the one accent */
   --accent: #0d0d0d; --accent-ink: #0d0d0d; --accent-tint: #fff6c2; --accent-line: rgba(13,13,13,.2); --on-accent: #0d0d0d;
-  --phone: #7a7a7a; --phone-tint: #f2f2f2;
+  --phone: #666666; --phone-tint: #f2f2f2;
   --good: #137a3a; --good-tint: #eaf6ee;
   --warn: #9a5800; --warn-tint: #fff4e0;
   --bad: #c4231a; --bad-tint: #fdeceb;

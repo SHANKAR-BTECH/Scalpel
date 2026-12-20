@@ -34,7 +34,7 @@ export function VerifyBox() {
         <button type="button" className="btn btn-sm" onClick={() => sample(true)} data-testid="sample-tampered">Try a tampered sample</button>
         <button type="button" className="btn btn-sm" onClick={() => sample("drop")} data-testid="sample-dropped">Try a sample with a record removed</button>
       </div>
-      <input type="file" accept="application/json,.json" data-testid="verify-file" onChange={async (e) => { const f = e.target.files?.[0]; if (f) await check(await f.text()); }} className="block text-[14px]" />
+      <input type="file" accept="application/json,.json" aria-label="Choose an evidence file to check" data-testid="verify-file" onChange={async (e) => { const f = e.target.files?.[0]; if (f) await check(await f.text()); }} className="block text-[14px]" />
       <details className="mt-3 text-[13.5px]"><summary className="link">or paste the file&apos;s text</summary>
         <textarea rows={6} className="input mt-2 mono text-[12px]" data-testid="verify-text" onChange={(e) => e.target.value.trim() && check(e.target.value)} />
       </details>
