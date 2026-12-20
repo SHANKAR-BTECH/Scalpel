@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { GUARD, allow, checkAppend, resetAllowance } from "@/lib/server/guard";
-import { MemoryStore, PgStore, useStore } from "@/lib/server/store";
+import { MemoryStore, PgStore, useStore, databaseUrl } from "@/lib/server/store";
 import { askTelco, resetDemo, DeskError } from "@/lib/server/desk";
 import { userById } from "@/lib/users";
 
@@ -48,4 +48,13 @@ describe("requests to Telco-A take only real values", () => {
     await expect(askTelco(priya, "CASE-001", "EVIL" as "IMEI", "001234567890123", "")).rejects.toThrow(/handset/);
     await expect(askTelco(priya, "CASE-001", "IMEI", "<script>alert(1)</script>", "")).rejects.toThrow(/not a handset/);
   });
+});
+
+it("Vercel previews never write to the live database unless told to", () => {
+  const u = "postgres://x@db.example/live";
+  expect(databaseUrl({ VERCEL_ENV: "production", DATABASE_URL: u })).toBe(u);
+  expect(databaseUrl({ VERCEL_ENV: "preview", DATABASE_URL: u })).toBeUndefined();
+  expect(databaseUrl({ VERCEL_ENV: "preview", POSTGRES_URL: u })).toBeUndefined();
+  expect(databaseUrl({ VERCEL_ENV: "preview", DATABASE_URL: u, PREVIEW_USES_DB: "1" })).toBe(u);
+  expect(databaseUrl({ DATABASE_URL: u })).toBe(u);
 });
