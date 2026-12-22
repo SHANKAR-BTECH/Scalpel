@@ -250,6 +250,10 @@ export async function decideAccountAction(_: Result | null, f: FormData) {
     return D.decideAccount(await me(), str(f, "account"), str(f, "choice") as "HOLD", str(f, "reason"), str(f, "note"), amt ? rupeesToPaise(amt) : null, first);
   });
 }
+export async function answerSendBackAction(_: Result | null, f: FormData) {
+  const amt = str(f, "amount").trim();
+  return run(async () => D.answerSendBack(await me(), str(f, "case"), str(f, "account"), str(f, "choice") as "HOLD", amt ? exactRupees(amt) : null, str(f, "answer")));
+}
 export async function runTraceAction(_: Result | null, f: FormData) {
   return run(async () => D.runTrace(await me(), str(f, "case")));
 }

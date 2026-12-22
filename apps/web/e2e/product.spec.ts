@@ -943,26 +943,44 @@ test("the landing page presents the product (no scripted tour), CASE-001 shows T
   await expect(p.getByTestId("not-claimed")).toContainText("does not claim it is an RBI rule");
 });
 
-test("closing: Priya proposes a return on an order, Vikram checks Scalpel's split, Meera signs the case closed", async ({ browser }) => {
-  await reset(browser, true);
+test("closing: every hold of a case goes back on an order, Vikram checks each split, and Meera signs it closed only then", async ({ browser }) => {
+  test.setTimeout(150_000);
   const priya = await as(browser, "priya");
-  await priya.goto("/holds");
-  const row = priya.getByTestId("hold-row").first();
-  await row.getByTestId("return-box").locator("summary").click();
-  await row.getByTestId("return-ref").fill("CMM/123/2026");
-  await row.getByTestId("propose-return").click();
-  await expect(priya.getByTestId("flash")).toContainText("split between", { timeout: 15_000 });
+  await traceAndSend(priya, "CASE-008");
   const vikram = await as(browser, "vikram");
-  await vikram.goto("/approvals");
-  await vikram.getByTestId("pending-item").filter({ hasText: "Return to victims" }).click();
-  await expect(vikram.getByTestId("return-split")).toContainText("CMM/123/2026");
-  await vikram.getByTestId("approve").click();
-  await expect(vikram.getByTestId("flash")).toContainText("returned to", { timeout: 15_000 });
   const meera = await as(browser, "meera");
+  await vikram.goto("/approvals");
+  const waiting = vikram.getByTestId("pending-item");
+  const holds = await waiting.count();
+  expect(holds).toBeGreaterThan(0);
+  for (let left = holds; left > 0; left--) {
+    await reviewAndApprove(vikram);
+    await expect(vikram.getByTestId("flash")).toBeVisible({ timeout: 15_000 });
+    await vikram.goto("/approvals");
+    await expect(waiting).toHaveCount(left - 1);
+  }
+  // Money still on hold: the page says why the case can't close, and offers no button.
   await meera.goto("/assure");
-  await meera.getByTestId("close-case").first().click();
+  const line = meera.locator("[data-testid=close-row][data-case=CASE-008]");
+  await expect(line).toContainText("still active");
+  await expect(line.getByTestId("close-case")).toHaveCount(0);
+  for (let n = 0; n < holds; n++) {
+    await priya.goto("/holds");
+    const row = priya.getByTestId("hold-row").filter({ has: priya.getByTestId("return-box") }).first();
+    await row.getByTestId("return-box").locator("summary").click();
+    await row.getByTestId("return-ref").fill("CMM/123/2026");
+    await row.getByTestId("propose-return").click();
+    await expect(priya.getByTestId("flash")).toContainText("split between", { timeout: 15_000 });
+    await vikram.goto("/approvals");
+    await waiting.filter({ hasText: "Return to victims" }).first().click();
+    await expect(vikram.getByTestId("return-split")).toContainText("CMM/123/2026");
+    await vikram.getByTestId("approve").click();
+    await expect(vikram.getByTestId("flash")).toContainText("returned to", { timeout: 15_000 });
+  }
+  await meera.goto("/assure");
+  await line.getByTestId("close-case").click();
   await expect(meera.getByTestId("flash")).toContainText("signed closed", { timeout: 15_000 });
-  await expect(meera.getByTestId("closed-chip").first()).toBeVisible();
+  await expect(line.getByTestId("closed-chip")).toBeVisible();
 });
 
 test("victim sees only their complaint, live: Priya's trace moves it forward", async ({ browser }) => {
@@ -1337,4 +1355,43 @@ test("History: an officer keeps finished work, it survives a reset, the team see
   await priya.goto("/history");
   await priya.getByTestId("kept-row").filter({ hasText: "Case CASE-002" }).first().getByRole("button", { name: "Delete" }).click();
   await expect(priya.getByText(/Deleted "Case CASE-002"/).first()).toBeVisible();
+});
+
+test("a hold Vikram sends back can be lowered: Priya answers his note, and he gets the new figure", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const priya = await as(browser, "priya");
+  await traceAndSend(priya, "CASE-002");
+  const vikram = await as(browser, "vikram");
+  await vikram.goto("/approvals");
+  await vikram.getByTestId("pending-item").first().click();
+  await answerBrief(vikram);
+  await vikram.getByTestId("back-code").selectOption("Amount doesn't match the trail");
+  await vikram.getByTestId("back-note").fill("One payment was for goods, please lower it");
+  await vikram.getByTestId("reject").click();
+  await expect(vikram.getByTestId("flash")).toContainText("Sent back", { timeout: 10_000 });
+  // Back on her case: his note, no plan to resend, and nothing picked for her.
+  await priya.goto("/case/CASE-002");
+  const row = priya.getByTestId("sent-back-row");
+  await expect(row).toHaveCount(1);
+  await expect(row.getByTestId("sent-back-note")).toContainText("please lower it");
+  await expect(priya.getByTestId("send-plan")).toHaveCount(0);
+  await row.getByTestId("answer-send").click();
+  await expect(row.getByTestId("answer-send-missing")).toContainText("Pick what happens");
+  await row.getByTestId("answer-HOLD").check();
+  await row.getByTestId("answer-amount").fill("5,000");
+  await row.getByTestId("answer-text").fill("Took the payment for goods out");
+  await row.getByTestId("answer-send").click();
+  await expect(priya.getByTestId("sent-back")).toHaveCount(0, { timeout: 15_000 });
+  await expect(priya.getByTestId("case-done")).toBeVisible();
+  await vikram.goto("/approvals");
+  await expect(vikram.getByTestId("pending-item").filter({ hasText: "₹5,000" })).toHaveCount(1);
+});
+
+test("a button pressed before the page has finished loading still counts", async ({ browser }) => {
+  const p = await as(browser, "priya");
+  // A slow connection: the page shows at once, its code comes 2 seconds later.
+  await p.route("**/_next/static/**/*.js", async (r) => { await new Promise((x) => setTimeout(x, 2000)); await r.continue(); });
+  await p.goto("/case/CASE-002", { waitUntil: "commit" });
+  await p.getByTestId("save-intake").click();
+  await expect(p.getByTestId("plan")).toBeVisible({ timeout: 25_000 });
 });

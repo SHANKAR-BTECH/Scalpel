@@ -19,6 +19,9 @@ export const dynamic = "force-dynamic";
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
+      {/* Loaded before anything can be pressed (see the file): it must not wait for the page's own code. */}
+      {/* eslint-disable-next-line @next/next/no-sync-scripts */}
+      <head><script src="/early.js" /></head>
       <body className="min-h-screen bg-white">
         <Motion>
         <Header />

@@ -333,7 +333,7 @@ export function checkCall(alertId: string, pins: PinRef[], action: TAction, cite
   const withGood = stillOpen(sorted.pos.filter((p) => !bad(p))), withAll = stillOpen(sorted.pos);
   const contradicted = [...stillOpen(citedPins.filter((p) => !bad(p) || IDENTITY.includes(p.kind)))].filter((t) => withGood.has(t) && !withAll.has(t));
   const turning = contradicted.length ? sorted.meanings.filter((m) => m.positive && m.against.includes(action) && m.for.length > 0) : [];
-  const instead = [...new Set(turning.flatMap((m) => m.for))].map((x) => ACTION_LABEL[x].toLowerCase());
+  const instead = [...new Set(turning.flatMap((m) => m.for))].filter((x) => (s.a.options as TAction[]).includes(x)).map((x) => ACTION_LABEL[x].toLowerCase());
   const open = turning.length ? missing.filter((t) => !contradicted.includes(t)) : missing;
   // Own words can't lift such a record: it isn't offered as a red check to overrule.
   const against = sorted.meanings.filter((m) => m.against.includes(action) && !turning.includes(m)).map((m) => {
@@ -346,7 +346,7 @@ export function checkCall(alertId: string, pins: PinRef[], action: TAction, cite
   const challenge = challengeFor(s, sorted.inScope, action);
   const problems = [
     ...(citedSet.size === 0 ? ["Tick the pins your call rests on."] : open.length ? [`The pins you ticked don't yet give it: ${open.join("; ")}.`] : []),
-    ...turning.map((m) => `The records don't support "${verb}": ${m.label} says ${m.says}. They support: ${instead.join(", ")}.`),
+    ...turning.map((m) => `The records don't support "${verb}": ${m.label} says ${m.says}. ${instead.length ? `They support: ${instead.join(", ")}.` : "Pick another step."}`),
     ...badCites.filter((l) => !turning.some((m) => m.label === l)).map((l) => `${l} argues against "${verb}", so it can't support it. Untick it.`),
     ...against.filter((x) => !x.answer).map((x) => `${x.label} says ${x.says}. To go ahead anyway, say in your own words why it doesn't change the call; a second analyst then signs it.`),
     ...challenge.filter((c) => !c.done).map((c) => `Before you record: ${c.text}`),

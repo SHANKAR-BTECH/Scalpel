@@ -229,7 +229,7 @@ function Batch({ rows, caseId, open, setOpen }: { rows: DraftRow[]; caseId: stri
   );
 }
 
-function rowText(e: Evidence) {
+export function rowText(e: Evidence) {
   switch (e.kind) {
     case "victim": return <>Paid in by victim <b>{e.from}</b></>;
     case "move": return <>From <b>{e.from}</b></>;
