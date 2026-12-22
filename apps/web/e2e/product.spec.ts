@@ -93,7 +93,7 @@ async function more(p: Page) {
   if (!(await d.evaluate((x) => (x as HTMLDetailsElement).open))) await d.locator("summary").click();
 }
 
-/** Open an account's panel (below the two groups). */
+/** Open an account's panel (beside the list). */
 async function openBox(p: Page, r: ReturnType<Page["locator"]>) {
   const acct = await r.getAttribute("data-account");
   const d = p.locator(`[data-testid=box-detail][data-account="${acct}"]`);
@@ -107,11 +107,10 @@ async function signBox(p: Page, r: ReturnType<Page["locator"]>, allInnocent = fa
   const d = await openBox(p, r);
   if (!allInnocent && (await r.getAttribute("data-group")) === "mule") {
     await d.getByTestId("role-mule").check();
-    await d.getByTestId("ledger-row").first().click();
-    await d.locator("[data-testid=reason][data-ok=yes]").first().click();
-  } else {
-    await d.getByTestId("role-innocent").check();
-    await d.getByTestId("fact").first().click();
+  } else await d.getByTestId("role-innocent").check();
+  // Where her pick is Scalpel's own read, the evidence and the reason are filled in; otherwise she gives them.
+  if (!(await d.locator("[data-cited=yes]").count())) await d.getByTestId("fact").first().click();
+  if (!(await d.locator("[data-testid=reason][data-picked=yes]").count())) {
     await d.getByTestId("reason").first().click();
     if (await d.getByTestId("call-reason").count()) await d.getByTestId("call-reason").fill("Old account with ordinary history; checked the statement");
   }
@@ -133,7 +132,7 @@ async function confirmUnopened(p: Page) {
 /** Finish a plan already on screen: sign every account, open the random check, send. */
 async function traceAndSendRest(p: Page, allInnocent = false) {
   for (let n = 0; n < 40; n++) {
-    const left = p.locator("[data-testid=plan-row][data-signed=no]");
+    const left = p.locator("[data-testid=plan-row][data-signed=no][data-emptied=no]");
     if (!(await left.count())) break;
     const acct = await left.first().getAttribute("data-account");
     await signBox(p, p.locator(`[data-testid=plan-row][data-account="${acct}"]`), allInnocent);
@@ -145,24 +144,29 @@ async function traceAndSendRest(p: Page, allInnocent = false) {
   await expect(p.getByTestId("last-change")).toContainText("Plan sent", { timeout: 30_000 });
 }
 
-/** The supervisor answers Scalpel's brief: every check it asks for, opened and answered. */
+/** The supervisor answers Scalpel's brief: every check it asks for, its evidence already open, answered on the page. */
 async function answerBrief(p: Page, verdict: (k: string) => "agree" | "disagree" = () => "agree") {
   const d = p.getByTestId("detail");
   for (const k of ["path", "amount", "income", "police"]) {
     const c = d.getByTestId(`brief-${k}`);
-    if ((await c.getAttribute("data-must")) === "yes") { await c.getByTestId(`open-${k}`).click(); await c.getByTestId(`${verdict(k)}-${k}`).check(); }
+    if ((await c.getAttribute("data-must")) === "yes") { await expect(c.getByTestId(`evidence-${k}`)).toBeVisible(); await c.getByTestId(`${verdict(k)}-${k}`).check(); }
   }
-  await d.getByTestId("save-review").click();
-  await expect(d.getByTestId("draft-decision")).toBeVisible({ timeout: 10_000 });
 }
 async function reviewAndApprove(p: Page) {
   // An unflagged carve-out row may also wait as an overrule; open the first hold.
   await p.getByTestId("pending-item").first().click();
-  await expect(p.getByTestId("approve")).toBeDisabled();
+  await expect(p.getByTestId("detail")).toHaveCount(1);
   await answerBrief(p);
-  await expect(p.getByTestId("approve")).toBeEnabled();
-  if ((await p.getByTestId("draft-decision").innerText()).includes("Send back")) await p.getByTestId("approve-note").fill("Checked again: approving as proposed.");
-  await p.getByTestId("approve").click();
+  // One button follows his answers. Where they find a problem, approving takes his own reason.
+  const back = p.getByTestId("reject");
+  if (await back.count()) {
+    await p.getByTestId("decide-other").click();
+    await p.getByTestId("approve").click();
+    await expect(p.getByTestId("approve-missing")).toContainText("why you approve it anyway");
+    await p.getByTestId("approve-note").fill("Checked again: approving as proposed.");
+  }
+  // The random pick of a clean group offers the whole group instead.
+  await p.locator("[data-testid=approve], [data-testid=spot-clean-approve]").click();
 }
 
 /** The shift lead's own call: he reads two pieces of evidence and every link the analyst ruled out, then records his
@@ -175,8 +179,9 @@ async function leadCall(ravi: Page, action: string, note: string) {
   await expect(ravi.getByTestId("trace-ai-note")).not.toContainText("suggests");
   await expect(ravi.getByTestId("link-kept")).toHaveCount(0);
   const tabs = ravi.getByTestId("evidence-pieces").locator("button");
-  // Big steps and overruled checks: he opens every piece himself.
-  for (let i = 0; i < await tabs.count(); i++) { await tabs.nth(i).click(); await expect(tabs.nth(i)).toHaveAttribute("data-opened", "yes"); }
+  // Big steps and overruled checks need every piece: one press lays them all on the page.
+  await ravi.getByTestId("open-all-evidence").click();
+  await expect(ravi.getByTestId("evidence-piece")).toHaveCount(await tabs.count());
   const piece = (await tabs.nth(0).getAttribute("data-testid"))!.replace(/^piece-/, "");
   if (await ravi.getByTestId("trace-show-all").count()) await ravi.getByTestId("trace-show-all").click();
   await ravi.getByTestId(`blind-opt-${action}`).locator("input").check();
@@ -211,8 +216,9 @@ async function raviSigns(browser: Browser, alert: string, action: string) {
     await ravi.getByTestId("need-genuine").first().click();
     await expect(ravi.getByTestId("need-genuine")).toHaveCount(n - 1, { timeout: 10_000 });
   }
-  // He signs in his own words, every time.
-  await ravi.getByTestId("signoff-why").fill("I checked the record myself and agree with this call");
+  // His own call already says why. Only where something was overruled or ruled out does he explain again.
+  if (await ravi.getByTestId("signoff-why").count()) await ravi.getByTestId("signoff-why").fill("I checked the record myself and agree with this call");
+  else await expect(ravi.getByTestId("own-reason")).toBeVisible();
   await ravi.getByTestId("signoff-sign").click();
   await expect(ravi.getByTestId("flash")).toContainText("Signed", { timeout: 10_000 });
   await expect(ravi.getByTestId("review-fingerprint")).toContainText("Fingerprint matches");
@@ -524,6 +530,8 @@ test("Priya decides who holds the money, citing the evidence; her call changes t
   await priya.getByTestId("send-plan").click();
   await expect(priya.getByTestId("send-plan-missing")).toContainText("to sign");
   await expect(priya.getByTestId("box-detail")).toBeVisible();
+  // The random check is never opened for her.
+  await expect(priya.locator("[data-testid=plan-row][data-spot=yes]").getByTestId("spot-chip")).toBeVisible();
   await priya.getByTestId("close-box").click();
   // An ordinary-looking holder: nothing is picked for her; Sign waits for her call, a citation and a reason.
   const row = priya.locator("[data-testid=plan-row][data-group=call][data-draft=HOLD]").first();
@@ -532,13 +540,22 @@ test("Priya decides who holds the money, citing the evidence; her call changes t
   await box.getByTestId("sign-call").click();
   await expect(box.getByTestId("sign-call-missing")).toContainText("who holds the money");
   await expect(box.getByTestId("roles")).toHaveAttribute("data-missing", "yes");
+  const readsInnocent = (await box.getByTestId("scalpel-read").innerText()).includes("an innocent receiver");
   await box.getByTestId("role-innocent").check();
+  if (readsInnocent) {
+    // Her pick is Scalpel's read, so its evidence and reason are in. She clears them to give her own.
+    await expect(box.getByTestId("reason-from")).toContainText("filled in");
+    await box.locator("[data-testid=fact][data-cited=yes]").click();
+    await box.getByTestId("sign-call").click();
+  }
   await expect(box.getByTestId("sign-call-missing")).toContainText("convinced you");
   await expect(box.getByTestId("ledger")).toHaveAttribute("data-missing", "yes");
   await box.getByTestId("fact").first().click();
   // A standard reason, checked against the account's record: one the data doesn't back shows why, and needs her words.
-  await expect(box.getByTestId("sign-call-missing")).toContainText("Pick a reason");
-  await expect(box.getByTestId("reasons")).toHaveAttribute("data-missing", "yes");
+  if (!readsInnocent) {
+    await expect(box.getByTestId("sign-call-missing")).toContainText("Pick a reason");
+    await expect(box.getByTestId("reasons")).toHaveAttribute("data-missing", "yes");
+  }
   await box.locator("[data-testid=reason][data-ok=no]").first().click();
   await expect(box.getByTestId("reason-fact")).toContainText("Doesn't match");
   await expect(box.getByTestId("sign-call-missing")).toContainText("doesn't match the data");
@@ -552,12 +569,17 @@ test("Priya decides who holds the money, citing the evidence; her call changes t
   await expect(mule.getByTestId("draft-chip")).toContainText("+");
   await expect(mule.getByTestId("quick-sign")).toContainText("₹");
   const mb = await openBox(priya, mule);
+  // Nothing is picked for her. Her pick matches Scalpel's read, so the payment row and the reason come with it.
+  await expect(mb.locator("[data-cited=yes]")).toHaveCount(0);
   await mb.getByTestId("role-mule").check();
+  await expect(mb.locator("[data-testid=ledger-row][data-cited=yes]")).toHaveCount(1);
+  await expect(mb.getByTestId("reason-from")).toContainText("filled in");
+  // A mule call still needs a payment row: with only a fact cited, Sign says so.
+  await mb.locator("[data-testid=ledger-row][data-cited=yes]").click();
   await mb.getByTestId("fact").first().click();
   await mb.getByTestId("sign-call").click();
   await expect(mb.getByTestId("sign-call-missing")).toContainText("payment row");
   await mb.getByTestId("ledger-row").first().click();
-  await mb.locator("[data-testid=reason][data-ok=yes]").first().click();
   await expect(mb.getByTestId("reason-fact")).not.toContainText("Doesn't match");
   await expect(mb.getByTestId("call-reason")).toHaveCount(0);
   await expect(mb.getByTestId("call-figure")).toContainText("₹");
@@ -567,11 +589,13 @@ test("Priya decides who holds the money, citing the evidence; her call changes t
   await expect(priya.getByTestId("plan-split")).toContainText("from your mule calls");
   // The small, ordinary holders: one reason, one signature; each is still signed on its own row.
   const batch = priya.getByTestId("group-batch");
+  await expect(batch.getByTestId("batch-reason")).toHaveValue(/Low mule score/);
+  await batch.getByTestId("batch-reason").fill("");
   await batch.getByTestId("batch-sign").click();
   await expect(batch.getByTestId("batch-sign-missing")).toContainText("few words");
   await batch.getByTestId("batch-reason").fill("Shops and old accounts with regular trade");
   await batch.getByTestId("batch-sign").click();
-  await expect(batch.locator("[data-testid=plan-row][data-signed=no]")).toHaveCount(0, { timeout: 30_000 });
+  await expect(batch.locator("[data-testid=plan-row][data-signed=no][data-emptied=no]")).toHaveCount(0, { timeout: 30_000 });
   await traceAndSendRest(priya);
 
   const vikram = await as(browser, "vikram");
@@ -909,9 +933,10 @@ test("Vikram works Scalpel's brief on the four demo seeds; Scalpel itself flags 
   await expect(path.getByTestId("brief-fact")).toContainText("Employer (salary)");
   // Scalpel flags the path itself (nothing is wrong on purpose). He opens it, agrees with the flag, and sends it back.
   await expect(path).toHaveAttribute("data-pass", "no");
-  await expect(vikram.getByTestId("approve")).toBeDisabled();
+  await vikram.getByTestId("approve").click();
+  await expect(vikram.getByTestId("approve-missing")).toContainText("first: Fine or Problem");
   await answerBrief(vikram);
-  await expect(vikram.getByTestId("draft-decision")).toContainText("Send back");
+  await expect(vikram.getByTestId("approve")).toHaveCount(0);
   await expect(vikram.getByTestId("back-code")).toHaveValue("Trail doesn't reach this account");
   await vikram.getByTestId("reject").click();
   await expect(vikram.locator("[data-testid=pending-item][data-seed=yes]")).toHaveCount(3, { timeout: 10_000 });
@@ -955,7 +980,7 @@ test("closing: every hold of a case goes back on an order, Vikram checks each sp
   expect(holds).toBeGreaterThan(0);
   for (let left = holds; left > 0; left--) {
     await reviewAndApprove(vikram);
-    // Stay until the approval itself has landed: leaving while "Review saved" is still on screen would cancel it.
+    // Stay until the approval has landed.
     await expect(waiting).toHaveCount(left - 1, { timeout: 15_000 });
   }
   // Money still on hold: the page says why the case can't close, and offers no button.
@@ -1058,14 +1083,13 @@ test("Priya rules a money move 'not scam money': Scalpel re-runs the trace, hold
   await expect(p.getByTestId("held-total")).toHaveText(before, { timeout: 15_000 });
 });
 
-/** Imran decides GW-1 on the one alert page: run the checks, pick the call, pick a reason, record. */
+/** Imran decides GW-1 on the one alert page: check the AI, which runs the checks, pick the call, pick a reason, record. */
 async function imranDecidesGw1(imran: Page) {
-  await imran.goto("/telco/GW-1");
-  await imran.getByTestId("run-checks").click();
+  await keepLink(imran, "GW-1");
+  // Saving his check of the AI ran the network checks too.
   await expect(imran.locator("[data-testid=auto-check][data-key=shares]")).toHaveAttribute("data-red", "yes", { timeout: 15_000 });
   await expect(imran.locator("[data-testid=auto-check][data-key=police]")).toHaveAttribute("data-red", "no");
   await expect(imran.locator("[data-testid=auto-check][data-key=shares] [data-testid=check-verdict]")).toHaveText("Stops the block");
-  await keepLink(imran, "GW-1");
   await imran.getByTestId("desk-opt-SUSPEND_TRUNK").locator("input").check();
   await imran.getByTestId("desk-reason").selectOption("Signals match the suggestion");
   await pickCite(imran);
@@ -1106,10 +1130,10 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await own.getByTestId("link-reason").fill("The payment was made before this line ever called");
   await own.getByTestId("link-rule-confirm").click();
   await expect(imran.getByTestId("link-rule-confirm-result")).toContainText("records disagree", { timeout: 10_000 });
-  // The decision form is there from the start; a click says the checks come first.
-  await imran.getByTestId("desk-decide").click();
-  await expect(imran.getByTestId("desk-decide-missing")).toContainText("Run the checks");
-  await imran.getByTestId("run-checks").click();
+  // The call opens once there is something to pick: until then one line says what opens it.
+  await expect(imran.getByTestId("desk-decide")).toHaveCount(0);
+  await expect(imran.getByTestId("checks-wait")).toContainText("Save your check of the AI");
+  await keepLink(imran, "GW-1");
   await expect(imran.getByTestId("auto-check")).toHaveCount(4, { timeout: 15_000 });
   await expect(imran.getByTestId("desk-opt-KEEP_LIVE")).toContainText("Needs: a police letter");
   // The trace is on top, drawn before he decides: who was called, who paid, what the bank can still hold.
@@ -1121,7 +1145,6 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   await expect(imran.getByTestId("graph-panel")).toHaveCount(0);
   await expect(imran.getByTestId("trace-link").first()).toHaveAttribute("data-paid", "yes");
   await expect(imran.getByTestId("trace-ai-note")).toContainText("Suspending trunk");
-  await keepLink(imran, "GW-1");
   // Blocking the whole gateway is high impact and cuts genuine lines: it goes to Ravi.
   // Each call says who else it cuts: the trunk alone spares the business lines, the route takes them down.
   await expect(imran.getByTestId("desk-opt-BLOCK_ROUTE")).toContainText("registered business line");
@@ -1180,7 +1203,8 @@ test("GW-1 on one page: the checks run by themselves, the trunk is suspended in 
   // Ravi's desk: the open floor with the analyst's progress, and his spot-checks.
   const lead = await as(browser, "ravi");
   await expect(lead.getByTestId("floor-row").first()).toContainText("pieces");
-  await expect(lead.getByTestId("lead-spots")).toBeVisible();
+  // Shown only when a call made without him needs a look (one in five is picked at random).
+  await expect(lead.getByTestId("lead-spots")).toBeAttached();
   await lead.context().close();
   // The bank hears which of its case payments followed calls on the cut line, with a 2-hour clock; Priya answers.
   await expect(imran.getByTestId("handoff-waiting").first()).toContainText("left");
@@ -1218,15 +1242,15 @@ test("Vikram reviews one clean hold in full, then approves the clean group with 
   const vikram = await as(browser, "vikram");
   await vikram.goto("/approvals");
   await expect(vikram.getByTestId("clean-group")).toBeVisible({ timeout: 12_000 });
-  await expect(vikram.getByTestId("clean-approve")).toHaveCount(0);
+  await expect(vikram.getByTestId("spot-clean-approve")).toHaveCount(0);
   // The detail panel slides from the first hold to the picked one: wait for it before reading the brief.
-  const spotName = ((await vikram.getByTestId("clean-spot").textContent()) ?? "").trim().replace(/^Review (.+) in full first$/i, "$1");
+  const spotName = ((await vikram.getByTestId("clean-spot").textContent()) ?? "").trim().replace(/^Check /i, "");
   await vikram.getByTestId("clean-spot").click();
   await expect(vikram.getByTestId("detail")).toHaveCount(1);
   await expect(vikram.getByTestId("detail")).toContainText(spotName);
   await answerBrief(vikram);
-  await vikram.getByTestId("clean-note").fill("Checked one in full; briefs and drafts agree");
-  await vikram.getByTestId("clean-approve").click();
+  await vikram.getByTestId("spot-clean-note").fill("Checked one in full; briefs and drafts agree");
+  await vikram.getByTestId("spot-clean-approve").click();
   await expect(vikram.getByTestId("flash")).toContainText("clean holds", { timeout: 30_000 });
   await vikram.goto("/");
   await expect(vikram.getByTestId("live-held")).not.toHaveText("₹0");
@@ -1364,6 +1388,8 @@ test("a hold Vikram sends back can be lowered: Priya answers his note, and he ge
   await vikram.goto("/approvals");
   await vikram.getByTestId("pending-item").first().click();
   await answerBrief(vikram);
+  // His answers may all say Fine: sending back then takes a click on the other way, and his reason.
+  if (!(await vikram.getByTestId("reject").count())) await vikram.getByTestId("decide-other").click();
   await vikram.getByTestId("back-code").selectOption("Amount doesn't match the trail");
   await vikram.getByTestId("back-note").fill("One payment was for goods, please lower it");
   await vikram.getByTestId("reject").click();

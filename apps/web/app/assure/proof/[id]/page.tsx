@@ -40,7 +40,7 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
 
       <div className="mt-4"><OfficerWork d={d} caseId={p.caseId} /></div>
       {t.decided === 0 ? (
-        <p className="card mt-5 p-5 text-[14px] muted" data-testid="proof-empty">Nothing on this case is decided yet. The proof fills in as the team decides accounts.</p>
+        <p className="card mt-5 p-5 text-[14px] muted" data-testid="proof-empty">Nothing on this case is decided yet. Priya acts next: the proof fills in once she sends her plan and Vikram approves a hold.</p>
       ) : <>
       <section className="card stats mt-5" data-testid="proof-kpis">
         {(() => {
@@ -69,41 +69,12 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
         })()}
       </div>
 
-      <section className="card mt-5 p-4" data-testid="proof-accounts">
-        <h2>Account by account</h2>
-        <p className="mt-1 text-[13px] muted">&quot;Victims&apos; money traced&quot; is Scalpel&apos;s pro-rata trace of the reported complaints only{muleCalls ? <>, after the officer&apos;s {muleCalls} mule call{muleCalls === 1 ? "" : "s"} (a mule&apos;s own money counted as spent first)</> : null}. Money with no traced victim link may still be the scammer&apos;s, or belong to victims who haven&apos;t reported yet. Red lines have a mistake the desk can check.</p>
-        <div className="mt-3 overflow-x-auto">
-          <table className="table w-full min-w-[920px] text-[13px]">
-            <thead><tr><th>Holder</th><th>Mule-score model</th><th>Police asked</th><th>Freeze as asked</th><th>Team</th><th>Victims&apos; money traced</th><th>No victim link held (asked · team)</th><th>Left free</th></tr></thead>
-            <tbody>{p.rows.map((r) => (
-              <tr key={r.account} data-testid="proof-row" data-status={r.status} data-red={r.issues.length > 0} className={r.decided ? (r.issues.length ? "bg-[var(--bad-tint,#fdecec)]" : "") : "opacity-50"}>
-                <td>{r.holder}<span className="block mono text-[11.5px] muted">{r.account}</span>{r.issues.map((x) => <span key={x} className="mt-1 flex gap-1 text-[12px] text-[var(--bad)]"><TriangleAlert size={12} className="mt-0.5 shrink-0" aria-hidden />{x}</span>)}</td>
-                <td className="text-[12.5px]">{r.band}</td>
-                <td className="whitespace-nowrap">{r.askedWhole ? <>Whole account<span className="block text-[12px] muted">{inr(r.asked)}</span></> : inr(r.asked)}</td>
-                <td className="whitespace-nowrap">{inr(r.fast)}</td>
-                <td className="whitespace-nowrap">{r.decided ? <>{inr(r.team)}<span className="block text-[12px] muted">{STATUS[r.status]}</span></> : <span className="muted">{STATUS[r.status]}</span>}</td>
-                <td className="whitespace-nowrap">{inr(r.traced)}</td>
-                <td className="whitespace-nowrap"><span className={r.overFast && r.decided ? "text-[var(--bad)]" : "muted"}>{inr(r.overFast)}</span> · <span className={r.overTeam ? "text-[var(--bad)]" : "muted"}>{r.decided ? inr(r.overTeam) : "—"}</span></td>
-                <td className="whitespace-nowrap">{r.decided ? <span className={r.accepted ? "text-[var(--warn)]" : "muted"}>{inr(r.accepted)}</span> : "—"}</td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
-      </section>
-
-      {p.phones.length > 0 && (
-        <section className="card mt-5 p-4" data-testid="proof-phones">
-          <h2>Phones on this case</h2>
-          <p className="mt-1 text-[13px] muted">A blind sweep does what Telco-A&apos;s AI suggests and blocks every SIM on the reused ID documents. The team is Imran&apos;s recorded decision.</p>
-          <table className="table mt-3 w-full text-[13px]">
-            <thead><tr><th>Alert</th><th>Blind sweep</th><th>Team</th></tr></thead>
-            <tbody>{p.phones.map((x) => (
-              <tr key={x.alert} data-testid="proof-phone"><td>{x.title} <span className="mono muted">{x.alert}</span></td>
-                <td>{x.sweep.action}<span className={`block text-[12px] ${x.sweep.genuine ? "text-[var(--bad)]" : "muted"}`}>{x.sweep.genuine} genuine line{x.sweep.genuine === 1 ? "" : "s"} cut</span></td>
-                <td>{x.team ? <>{x.team.action}<span className={`block text-[12px] ${x.team.genuine ? "text-[var(--bad)]" : "muted"}`}>{x.team.genuine} genuine line{x.team.genuine === 1 ? "" : "s"} cut</span></> : <span className="muted">Not decided yet</span>}</td>
-              </tr>
-            ))}</tbody>
-          </table>
+      {t.red > 0 && (
+        <section className="card mt-5 border-[var(--bad)] p-4" data-testid="proof-mistakes">
+          <h2>{t.red} line{t.red === 1 ? "" : "s"} with a mistake</h2>
+          <ul className="mt-2 space-y-1.5 text-[13.5px]">{p.rows.filter((r) => r.issues.length).map((r) => (
+            <li key={r.account} className="flex gap-1.5"><TriangleAlert size={14} className="mt-0.5 shrink-0 text-[var(--bad)]" aria-hidden /><span><b>{r.holder}</b> <span className="mono text-[12px] muted">{r.account}</span>: {r.issues.join(" ")}</span></li>
+          ))}</ul>
         </section>
       )}
 
@@ -142,13 +113,52 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
         ) : (
           <>
             <p className="mt-1 text-[13px] muted">Signing writes these numbers&apos; fingerprint into the tamper-evident record and the case&apos;s evidence file. {t.red ? `${t.red} line${t.red > 1 ? "s" : ""} still show a mistake; the signature records that.` : ""}</p>
-            <ActForm action={proofSignAction} hidden={{ case: p.caseId }} label="Sign the proof" testid="proof-sign-btn" className="mt-3" disabled={!allChecked || noneHeld} />
+            <ActForm action={proofSignAction} hidden={{ case: p.caseId }} label="Sign the proof" testid="proof-sign-btn" className="mt-3"
+              blocked={noneHeld ? `Every hold on this case is still with the supervisor (${waitingN}). Sign once one is placed.` : !allChecked ? `Re-check every sampled line first (${p.picks.filter((x) => !x.check).length} left).` : null} />
             {noneHeld ? <p className="mt-1 text-[12.5px] muted" data-testid="proof-waiting">Every hold on this case is still with the supervisor ({waitingN}). Sign once one is placed.</p>
               : waitingN > 0 && allChecked ? <p className="mt-1 text-[12.5px] muted" data-testid="proof-waiting">{waitingN} hold{waitingN === 1 ? " is" : "s are"} still with the supervisor: when {waitingN === 1 ? "it is" : "they are"} decided this proof changes and needs your signature again.</p>
               : !allChecked && <p className="mt-1 text-[12.5px] muted">Re-check every sampled line first.</p>}
           </>
         )}
       </section>
+      <section className="card mt-5 p-4" data-testid="proof-accounts">
+        <h2>Account by account</h2>
+        <p className="mt-1 text-[13px] muted">&quot;Victims&apos; money traced&quot; is Scalpel&apos;s pro-rata trace of the reported complaints only{muleCalls ? <>, after the officer&apos;s {muleCalls} mule call{muleCalls === 1 ? "" : "s"} (a mule&apos;s own money counted as spent first)</> : null}. Money with no traced victim link may still be the scammer&apos;s, or belong to victims who haven&apos;t reported yet. Red lines have a mistake the desk can check.</p>
+        <div className="mt-3 overflow-x-auto">
+          <table className="table w-full min-w-[920px] text-[13px]">
+            <thead><tr><th>Holder</th><th>Mule-score model</th><th>Police asked</th><th>Freeze as asked</th><th>Team</th><th>Victims&apos; money traced</th><th>No victim link held (asked · team)</th><th>Left free</th></tr></thead>
+            <tbody>{p.rows.map((r) => (
+              <tr key={r.account} data-testid="proof-row" data-status={r.status} data-red={r.issues.length > 0} className={r.decided ? (r.issues.length ? "bg-[var(--bad-tint,#fdecec)]" : "") : "opacity-50"}>
+                <td>{r.holder}<span className="block mono text-[11.5px] muted">{r.account}</span>{r.issues.map((x) => <span key={x} className="mt-1 flex gap-1 text-[12px] text-[var(--bad)]"><TriangleAlert size={12} className="mt-0.5 shrink-0" aria-hidden />{x}</span>)}</td>
+                <td className="text-[12.5px]">{r.band}</td>
+                <td className="whitespace-nowrap">{r.askedWhole ? <>Whole account<span className="block text-[12px] muted">{inr(r.asked)}</span></> : inr(r.asked)}</td>
+                <td className="whitespace-nowrap">{inr(r.fast)}</td>
+                <td className="whitespace-nowrap">{r.decided ? <>{inr(r.team)}<span className="block text-[12px] muted">{STATUS[r.status]}</span></> : <span className="muted">{STATUS[r.status]}</span>}</td>
+                <td className="whitespace-nowrap">{inr(r.traced)}</td>
+                <td className="whitespace-nowrap"><span className={r.overFast && r.decided ? "text-[var(--bad)]" : "muted"}>{inr(r.overFast)}</span> · <span className={r.overTeam ? "text-[var(--bad)]" : "muted"}>{r.decided ? inr(r.overTeam) : "—"}</span></td>
+                <td className="whitespace-nowrap">{r.decided ? <span className={r.accepted ? "text-[var(--warn)]" : "muted"}>{inr(r.accepted)}</span> : "—"}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </section>
+
+      {p.phones.length > 0 && (
+        <section className="card mt-5 p-4" data-testid="proof-phones">
+          <h2>Phones on this case</h2>
+          <p className="mt-1 text-[13px] muted">A blind sweep does what Telco-A&apos;s AI suggests and blocks every SIM on the reused ID documents. The team is Imran&apos;s recorded decision.</p>
+          <table className="table mt-3 w-full text-[13px]">
+            <thead><tr><th>Alert</th><th>Blind sweep</th><th>Team</th></tr></thead>
+            <tbody>{p.phones.map((x) => (
+              <tr key={x.alert} data-testid="proof-phone"><td>{x.title} <span className="mono muted">{x.alert}</span></td>
+                <td>{x.sweep.action}<span className={`block text-[12px] ${x.sweep.genuine ? "text-[var(--bad)]" : "muted"}`}>{x.sweep.genuine} genuine line{x.sweep.genuine === 1 ? "" : "s"} cut</span></td>
+                <td>{x.team ? <>{x.team.action}<span className={`block text-[12px] ${x.team.genuine ? "text-[var(--bad)]" : "muted"}`}>{x.team.genuine} genuine line{x.team.genuine === 1 ? "" : "s"} cut</span></> : <span className="muted">Not decided yet</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </section>
+      )}
+
       </>}
 
       <section className="card mt-5 p-4" data-testid="proof-rules">

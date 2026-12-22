@@ -54,7 +54,7 @@ export default async function Telco() {
         <p className="mt-1 max-w-[780px] muted">Big steps on Telco-A&apos;s alerts come to you for a second signature. Check the evidence on the alert, then sign it or send it back with a reason.</p>
         <section className="card mt-4 border-[var(--phone)] p-4" data-testid="to-sign">
           <h2>Waiting for your sign-off ({toSign.length})</h2>
-          {toSign.length === 0 ? <p className="mt-2 text-[14px] muted empty">Nothing waiting. When Imran asks for your signature, it shows here.</p> : (
+          {toSign.length === 0 ? <p className="mt-2 text-[14px] muted empty">Nothing waiting. Imran acts next: when he asks for your signature, it shows here.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
               {[...toSign].sort((x, y) => x.at - y.at).map((x) => <li key={x.sid}><Link className="link" href={`/telco/${x.alert}#signoff`}>{x.blind ? actLabel(x.action, x.ceir) : `A call on ${alertById(x.alert)?.title ?? x.alert}: make your own call first`} ({x.alert})</Link> <span className="muted">· asked by {who(x.by)}</span> <span className={`chip ml-1 ${d.now - x.at > 30 * 60_000 ? "chip-bad" : "chip-grey"}`} data-testid="ask-age">waiting {ago(x.at, d.now).replace(/ ago$/, "")}</span></li>)}
             </ul>
@@ -100,7 +100,7 @@ export default async function Telco() {
           const spots = spotCandidates(d);
           const todo = spots.filter((x) => !x.done);
           return (
-            <section className="card mt-5 p-4" data-testid="lead-spots">
+            <section className="card mt-5 p-4" data-testid="lead-spots" hidden={!spots.length}>
               <h2>Spot-checks ({todo.length})</h2>
               <p className="mt-1 text-[13px] muted">Calls made without your signature: every one that overruled the AI, kept links in bulk within seconds of opening them, or missed the count, and 1 in 5 of the rest. Open the alert&apos;s evidence, then agree or flag it.</p>
               {spots.length === 0 ? <p className="mt-2 text-[14px] muted empty">Nothing to spot-check yet.</p> : (
@@ -127,7 +127,7 @@ export default async function Telco() {
             </section>
           );
         })()}
-        <section className="card mt-5 p-4" data-testid="lead-signed">
+        <section className="card mt-5 p-4" data-testid="lead-signed" hidden={!mine.length}>
           <h2>Your sign-offs ({mine.length})</h2>
           {mine.length === 0 ? <p className="mt-2 text-[14px] muted">You haven&apos;t signed or sent back anything yet.</p> : (
             <ul className="mt-2 space-y-1.5 text-[14px]">
@@ -167,37 +167,28 @@ export default async function Telco() {
           </section>
         );
       })()}
-      {(() => {
-        // The shift: 06:00, 14:00 and 22:00 India time.
-        const IST = 19_800_000, H = 3_600_000, DAY = 86_400_000;
-        const ist = d.now + IST, day = Math.floor(ist / DAY) * DAY, hr = (ist - day) / H;
-        const startH = hr >= 22 ? 22 : hr >= 14 ? 14 : hr >= 6 ? 6 : -2;
-        const start = day + startH * H - IST;
-        const label = startH === 6 ? "Morning shift" : startH === 14 ? "Afternoon shift" : "Night shift";
-        const feed: FeedCall[] = list.flatMap((a) => a.calls.filter((c) => c.at <= d.now).map((c) => ({ id: c.id, at: c.at, line: a.id, alert: a.id, to: c.toName ?? c.to, shown: c.shownKind === "own" ? null : c.shown, seconds: c.seconds, paid: c.paid })))
-          .sort((x, y) => y.at - x.at).slice(0, 8);
-        const follow: FollowUp[] = [];
-        for (const h of d.handoffs) for (const cid of [...new Set(h.links.map((l) => l.caseId))]) {
-          const r = h.replies[cid];
-          follow.push(r ? { key: `${h.hid}:${cid}`, text: `${cid}: the bank replied "${r.reply === "HELD" ? "Held" : r.reply === "TOO_LATE" ? "Too late" : "Not ours"}" on ${h.alert}`, href: `/telco/${h.alert}`, due: null, tone: r.reply === "HELD" ? "good" : "warn" }
-            : { key: `${h.hid}:${cid}`, text: `${cid}: waiting for the bank to say if it held the money (${h.alert})`, href: `/telco/${h.alert}`, due: h.due, tone: "plain" });
-        }
-        for (const x of d.telcoPending.filter((y) => y.status === "sent-back" && y.by === me.id && !d.telcoByAlert.has(y.alert)))
-          follow.push({ key: x.sid, text: `Ravi sent back your call on ${x.alert}: "${x.signNote ?? ""}"`, href: `/telco/${x.alert}`, due: null, tone: "bad" });
-        for (const r of rechecks) follow.push({ key: `rc:${r.t.tid}`, text: `Re-check ${r.t.alert}: did the calls stop after your cut?`, href: `/telco/${r.t.alert}#recheck`, due: r.due, tone: r.due < d.now ? "bad" : "plain" });
-        for (const x of d.spots.filter((y) => y.verdict === "flag" && d.telco.find((t) => t.tid === y.tid)?.by === me.id)) follow.push({ key: `sp:${x.tid}`, text: `Ravi flagged your call on ${x.alert}: "${x.note}"`, href: `/telco/${x.alert}`, due: null, tone: "bad" });
-        for (const x of waiting.filter((y) => y.by === me.id)) follow.push({ key: x.sid, text: `Waiting for Ravi to sign ${x.alert}: asked ${ago(x.at, d.now)}${d.now - x.at > 30 * 60_000 ? ". Over 30 min: call him" : ""}`, href: `/telco/${x.alert}`, due: null, tone: d.now - x.at > 30 * 60_000 ? "bad" : "plain" });
-        for (const r of d.reviewLog.filter((y) => y.putBack && d.telcoByAlert.get(y.alert)?.by === me.id && !d.ruleoutReviews.some((z) => z.alert === y.alert && z.links.includes(y.link))))
-          follow.push({ key: `pb:${r.alert}:${r.link}`, text: `${who(r.by)} put back a link you ruled out on ${r.alert}: "${r.reason.replace(/^Put back by the shift lead: /, "")}"`, href: `/telco/${r.alert}`, due: null, tone: "bad" });
-        for (const r of d.ruleoutReviews.filter((y) => y.by === me.id && y.done?.verdict === "putback")) follow.push({ key: `rr:${r.rid}`, text: `Ravi put back links you ruled out on ${r.alert}: "${r.done!.note}"`, href: `/telco/${r.alert}#ruleout-review`, due: null, tone: "bad" });
-        const lea = police;
-        if (lea.length) follow.push({ key: "lea", text: `${count(lea.length, "record requests")} from the police to check`, href: "/telco/police", due: null, tone: "plain" });
-        for (const a of openAsks) follow.push({ key: a.aid, text: `Bank request on ${a.value} (${a.caseId})`, href: "#asks", due: a.at + ASK_CLOCK, tone: "plain" });
-        const replies = bankPending;
-        return <ShiftDesk now={d.now} start={start} label={label} feed={feed} follow={follow}
-          stats={{ open: open.length, atRisk: allHere(d), replies, decided: d.telco.filter((t) => t.at >= start).length }} />;
-      })()}
-      <p className="mt-3 text-[14px]" data-testid="telco-need">{open.length + openAsks.length + backOpen.length + toSign.length + police.length + rechecks.length} need you: {count(open.length, "alerts")} to decide, {count(openAsks.length, "bank requests")}, {count(backOpen.length, "numbers")} coming back, {count(rechecks.length, "re-checks")}, {count(police.length, "police requests")}{toSign.length ? `, ${count(toSign.length, "calls")} to sign off` : ""}.{" "}Waiting on the bank for {count(bankPending, "replies")}.{waiting.length - toSign.length > 0 ? ` ${count(waiting.length - toSign.length, "calls")} waiting for Ravi to sign.` : ""}</p>
+      <p className="mt-3 text-[14px]" data-testid="telco-need">{open.length + openAsks.length + backOpen.length + toSign.length + police.length + rechecks.length} need you: {count(open.length, "alerts")} to decide, {count(openAsks.length, "bank requests")}, {backOpen.length ? <a className="link" href="#returns">{count(backOpen.length, "numbers")} coming back</a> : "0 numbers coming back"}, {count(rechecks.length, "re-checks")}, {police.length ? <Link className="link" href="/telco/police">{count(police.length, "police requests")}</Link> : "0 police requests"}{toSign.length ? `, ${count(toSign.length, "calls")} to sign off` : ""}.{" "}Waiting on the bank for {count(bankPending, "replies")}.{waiting.length - toSign.length > 0 ? ` ${count(waiting.length - toSign.length, "calls")} waiting for Ravi to sign.` : ""}</p>
+      {openAsks.length > 0 && <section className="mt-5">
+        <h2>Requests from banks {openAsks.length > 0 && <span className="chip chip-blue ml-1 align-middle">{openAsks.length} new</span>}</h2>
+        <ul className="mt-2 space-y-2" id="asks" data-testid="asks">
+          {openAsks.map((a) => {
+            const t = phoneTarget(a.kind, a.value, d.now, d.checks);
+            return (
+              <li key={a.aid} className="card flex flex-wrap items-center justify-between gap-3 p-3">
+                <div className="text-[14px]"><p className="font-semibold">{t.label}</p><p className="muted text-[13px]">{userById(a.by)?.name}, SDB Bank · {a.caseId} · {ago(a.at, d.now)}</p>
+                  {(() => { const m = Math.round((a.at + ASK_CLOCK - d.now) / 60_000); return <span className={`chip mt-1 ${m < 0 ? "chip-bad" : "chip-grey"}`} data-testid="ask-clock">{m < 0 ? `Late: the 2-hour reply time ran out ${ago(a.at + ASK_CLOCK, d.now)}` : `Reply within ${m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`}`}</span>; })()}</div>
+                {(() => {
+                  const al = alertForTarget(a.value);
+                  // On an alert, the bank's request is decided there (checks, who gets hurt, Ravi's sign-off).
+                  if (al && !d.telcoByAlert.has(al.id)) return <Link href={`/telco/${al.id}`} className="btn btn-phone btn-sm" data-testid="ask-alert">Decide on alert {al.id}</Link>;
+                  return <ActForm action={telcoActAction} hidden={{ kind: a.kind, value: a.value }} label={al ? "Send the bank the decision" : t.refusal.length ? "Check and answer" : "Block"} variant="phone" size="sm" testid="ask-block" />;
+                })()}
+              </li>
+            );
+          })}
+        </ul>
+      </section>}
+
       <section className="card board mt-5" data-testid="alerts">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line-strong)] px-4 py-3">
           <h2>{count(open.length, "alerts")} to decide</h2>
@@ -251,7 +242,7 @@ export default async function Telco() {
         </Stagger>
       </section>
 
-      <section className="card board mt-7" data-testid="returns">
+      <section className="card board mt-7 scroll-mt-20" id="returns" data-testid="returns">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--line-strong)] px-4 py-3">
           <h2>Coming back to you {backOpen.length > 0 && <span className="chip chip-blue ml-1 align-middle">{backOpen.length} open</span>}</h2>
           <p className="text-[13px] muted">Your past decisions, coming back: re-verifications, appeals and customer reports</p>
@@ -273,28 +264,36 @@ export default async function Telco() {
         </ul>
       </section>
 
-      <section className="mt-7">
-        <h2>Requests from banks {openAsks.length > 0 && <span className="chip chip-blue ml-1 align-middle">{openAsks.length} new</span>}</h2>
-        {openAsks.length === 0 && <p className="mt-2 text-[14px] muted">No open requests. SDB Bank&apos;s officer can send one from any case.</p>}
-        <ul className="mt-2 space-y-2" id="asks" data-testid="asks">
-          {openAsks.map((a) => {
-            const t = phoneTarget(a.kind, a.value, d.now, d.checks);
-            return (
-              <li key={a.aid} className="card flex flex-wrap items-center justify-between gap-3 p-3">
-                <div className="text-[14px]"><p className="font-semibold">{t.label}</p><p className="muted text-[13px]">{userById(a.by)?.name}, SDB Bank · {a.caseId} · {ago(a.at, d.now)}</p>
-                  {(() => { const m = Math.round((a.at + ASK_CLOCK - d.now) / 60_000); return <span className={`chip mt-1 ${m < 0 ? "chip-bad" : "chip-grey"}`} data-testid="ask-clock">{m < 0 ? `Late: the 2-hour reply time ran out ${ago(a.at + ASK_CLOCK, d.now)}` : `Reply within ${m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`}`}</span>; })()}</div>
-                {(() => {
-                  const al = alertForTarget(a.value);
-                  // On an alert, the bank's request is decided there (checks, who gets hurt, Ravi's sign-off).
-                  if (al && !d.telcoByAlert.has(al.id)) return <Link href={`/telco/${al.id}`} className="btn btn-phone btn-sm" data-testid="ask-alert">Decide on alert {al.id}</Link>;
-                  return <ActForm action={telcoActAction} hidden={{ kind: a.kind, value: a.value }} label={al ? "Send the bank the decision" : t.refusal.length ? "Check and answer" : "Block"} variant="phone" size="sm" testid="ask-block" />;
-                })()}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-
+      {(() => {
+        // The shift: 06:00, 14:00 and 22:00 India time.
+        const IST = 19_800_000, H = 3_600_000, DAY = 86_400_000;
+        const ist = d.now + IST, day = Math.floor(ist / DAY) * DAY, hr = (ist - day) / H;
+        const startH = hr >= 22 ? 22 : hr >= 14 ? 14 : hr >= 6 ? 6 : -2;
+        const start = day + startH * H - IST;
+        const label = startH === 6 ? "Morning shift" : startH === 14 ? "Afternoon shift" : "Night shift";
+        const feed: FeedCall[] = list.flatMap((a) => a.calls.filter((c) => c.at <= d.now).map((c) => ({ id: c.id, at: c.at, line: a.id, alert: a.id, to: c.toName ?? c.to, shown: c.shownKind === "own" ? null : c.shown, seconds: c.seconds, paid: c.paid })))
+          .sort((x, y) => y.at - x.at).slice(0, 8);
+        const follow: FollowUp[] = [];
+        for (const h of d.handoffs) for (const cid of [...new Set(h.links.map((l) => l.caseId))]) {
+          const r = h.replies[cid];
+          follow.push(r ? { key: `${h.hid}:${cid}`, text: `${cid}: the bank replied "${r.reply === "HELD" ? "Held" : r.reply === "TOO_LATE" ? "Too late" : "Not ours"}" on ${h.alert}`, href: `/telco/${h.alert}`, due: null, tone: r.reply === "HELD" ? "good" : "warn" }
+            : { key: `${h.hid}:${cid}`, text: `${cid}: waiting for the bank to say if it held the money (${h.alert})`, href: `/telco/${h.alert}`, due: h.due, tone: "plain" });
+        }
+        for (const x of d.telcoPending.filter((y) => y.status === "sent-back" && y.by === me.id && !d.telcoByAlert.has(y.alert)))
+          follow.push({ key: x.sid, text: `Ravi sent back your call on ${x.alert}: "${x.signNote ?? ""}"`, href: `/telco/${x.alert}`, due: null, tone: "bad" });
+        for (const r of rechecks) follow.push({ key: `rc:${r.t.tid}`, text: `Re-check ${r.t.alert}: did the calls stop after your cut?`, href: `/telco/${r.t.alert}#recheck`, due: r.due, tone: r.due < d.now ? "bad" : "plain" });
+        for (const x of d.spots.filter((y) => y.verdict === "flag" && d.telco.find((t) => t.tid === y.tid)?.by === me.id)) follow.push({ key: `sp:${x.tid}`, text: `Ravi flagged your call on ${x.alert}: "${x.note}"`, href: `/telco/${x.alert}`, due: null, tone: "bad" });
+        for (const x of waiting.filter((y) => y.by === me.id)) follow.push({ key: x.sid, text: `Waiting for Ravi to sign ${x.alert}: asked ${ago(x.at, d.now)}${d.now - x.at > 30 * 60_000 ? ". Over 30 min: call him" : ""}`, href: `/telco/${x.alert}`, due: null, tone: d.now - x.at > 30 * 60_000 ? "bad" : "plain" });
+        for (const r of d.reviewLog.filter((y) => y.putBack && d.telcoByAlert.get(y.alert)?.by === me.id && !d.ruleoutReviews.some((z) => z.alert === y.alert && z.links.includes(y.link))))
+          follow.push({ key: `pb:${r.alert}:${r.link}`, text: `${who(r.by)} put back a link you ruled out on ${r.alert}: "${r.reason.replace(/^Put back by the shift lead: /, "")}"`, href: `/telco/${r.alert}`, due: null, tone: "bad" });
+        for (const r of d.ruleoutReviews.filter((y) => y.by === me.id && y.done?.verdict === "putback")) follow.push({ key: `rr:${r.rid}`, text: `Ravi put back links you ruled out on ${r.alert}: "${r.done!.note}"`, href: `/telco/${r.alert}#ruleout-review`, due: null, tone: "bad" });
+        const lea = police;
+        if (lea.length) follow.push({ key: "lea", text: `${count(lea.length, "record requests")} from the police to check`, href: "/telco/police", due: null, tone: "plain" });
+        for (const a of openAsks) follow.push({ key: a.aid, text: `Bank request on ${a.value} (${a.caseId})`, href: "#asks", due: a.at + ASK_CLOCK, tone: "plain" });
+        const replies = bankPending;
+        return <ShiftDesk now={d.now} start={start} label={label} feed={feed} follow={follow}
+          stats={{ open: open.length, atRisk: allHere(d), replies, decided: d.telco.filter((t) => t.at >= start).length }} />;
+      })()}
       <section className="mt-7 grid gap-5 lg:grid-cols-2">
         <div className="card p-4">
           <h2>Block a number the victim saw?</h2>

@@ -14,13 +14,16 @@ import { userById } from "@/lib/users";
 import { LearningPanel } from "@/components/LearningPanel";
 import { learningView, catchesOf, topUpOf, upstreamOf } from "@/lib/server/coworker";
 import { alertById, ACTION_LABEL, actLabel } from "@/lib/server/telco";
-import { GROUP_LABEL, ROLE_LABEL, type Decision } from "@/lib/server/desk";
+import { GROUP_LABEL, ROLE_LABEL, quickSigned, type Decision } from "@/lib/server/desk";
 import { returnById, outcomeLabel, returnRecordOutcome } from "@/lib/server/returns";
 
 const GROUP: Record<string, string> = { small_shop: "Small shops", salaried: "Salaried", gig_worker: "Gig workers", student: "Students", pensioner: "Pensioners", homemaker: "Homemakers", other: "Others" };
 
 /** Did the person go with the AI? Against Scalpel's draft when there was one (choice and amount), else its suggestion. */
 const withAi = (x: Decision) => x.draft ? x.draft.choice === x.choice && (x.choice !== "HOLD" || x.draft.amount === x.amount || topUpOf(x) !== null || upstreamOf(x) !== null) : x.agreed;
+
+/** A row she signed from the list, or together with the small group, without opening the account itself. */
+const unopened = (x: Decision) => x.reviewed === "unopened" || quickSigned(x.holderCall);
 
 export default async function Assure() {
   await requireUser("auditor");
@@ -37,9 +40,32 @@ export default async function Assure() {
   const overdue = active.filter((r) => r.clocks.some((c) => c.state === "EXPIRED")).length;
   const verified = policy.sources.filter((s) => s.verified).length;
   const cases = m.cases.map((c) => ({ c, n: d.chain.filter((e) => e.caseId === c.id).length })).filter((x) => x.n > 0);
+  // Her work, first: cases with a placed hold whose proof isn't signed as it stands now, and cases ready to close.
+  const toSign = m.cases.map((c) => { const sg = d.proofSigned.get(c.id); return { c, held: d.holds.filter((h) => h.caseId === c.id && h.hold.state === "ACTIVE").length, signed: Boolean(sg && sg.hash === caseProof(d, c.id)?.hash), again: Boolean(sg) }; }).filter((x) => x.held > 0 && !x.signed);
+  const toClose = m.cases.filter((c) => d.holds.some((h) => h.caseId === c.id) && !d.closed.get(c.id) && !closeBlockers(d, c.id).length);
   return (
     <div>
       <h1>Is every hold the right size, on time, and on the record?</h1>
+
+      <section className="card mt-5 p-4" data-testid="needs-you">
+        <h2>Needs you</h2>
+        {toSign.length + toClose.length === 0 ? <p className="mt-1 text-[13.5px] muted">{active.length || d.holds.length ? "Nothing to sign right now." : "Nothing to sign yet. A case comes here once Vikram approves its first hold."}</p> : (
+          <ul className="mt-2 divide-y divide-[var(--line)] text-[14px]">
+            {toSign.map((x) => (
+              <li key={x.c.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                <span><span className="mono">{x.c.id}</span> <span className="muted">· {x.c.title} · {count(x.held, "holds")} placed{x.again ? " · changed since you signed" : ""}</span></span>
+                <Link className="btn btn-primary btn-sm" href={`/assure/proof/${x.c.id}`} data-testid="sign-next">{x.again ? "Check and sign again" : "Check and sign"}</Link>
+              </li>
+            ))}
+            {toClose.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                <span><span className="mono">{c.id}</span> <span className="muted">· every hold is returned or released</span></span>
+                <a className="btn btn-sm" href="#closing">Close the case</a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="card stats mt-5" data-testid="kpis">
         <div className="stat"><p className="label">Active holds</p><p className="money text-[24px]">{active.length}</p><p className="text-[12.5px] muted">{inr(active.reduce((s, h) => s + h.hold.amount, 0))} held</p></div>
@@ -79,7 +105,7 @@ export default async function Assure() {
       </section>
 
       {m.cases.some((c) => d.holds.some((h) => h.caseId === c.id)) && (
-        <section className="mt-6 card p-4" data-testid="closing">
+        <section className="mt-6 card scroll-mt-20 p-4" id="closing" data-testid="closing">
           <h2>Closing cases</h2>
           <p className="mt-1 text-[13.5px] muted">A case ends when every hold is returned to victims (on an order) or released to the holder. Sign it closed and the totals go into the record.</p>
           <ul className="mt-3 divide-y divide-[var(--line)] text-[13.5px]">
@@ -102,17 +128,69 @@ export default async function Assure() {
         </section>
       )}
 
+      <section className="mt-6 grid gap-4 lg:grid-cols-2">
+        <div className="card p-4" data-testid="chain">
+          <h2>Tamper check</h2>
+          <p className="mt-1 text-[13.5px] muted">Every action is written with a fingerprint (SHA-256) of the one before it. Changing any old record breaks every fingerprint after it.</p>
+          <p className={`mt-3 chip ${chainOk.ok ? "chip-good" : "chip-bad"}`}>{chainOk.ok ? `All ${d.chain.length} records intact` : `Broken at record ${chainOk.brokenAt}: ${chainOk.reason}`}</p>
+          <ActForm action={tamperAction} label="Run a tamper test" variant="ghost" size="sm" testid="tamper-test" className="mt-3" />
+          <p className="mt-1 text-[12px] muted">Changes one old record in a copy and checks that the fingerprints catch it.</p>
+          {d.chain.length > 0 && <p className="mt-2 break-all mono text-[11.5px] muted">Latest fingerprint {d.chain.at(-1)!.hash}</p>}
+        </div>
+        <div className="card p-4">
+          <h2>Rules in force</h2>
+          <p className="mt-1 text-[14px]">{policy.title}</p>
+          <p className="mt-1 text-[13px] muted">Version <span className="mono">{policy.id}</span> · from {day(Date.parse(policy.effective_from))} · status <span className="chip chip-warn">{policy.status}</span></p>
+          <p className="mt-2 text-[13px] muted">{verified} of {policy.sources.length} legal sources checked against the original text. RBI&apos;s bank-hold rules are a draft that would apply from 1 April 2027, so holds resting on them are marked amber.</p>
+        </div>
+      </section>
+
+      <section className="mt-6 grid gap-4 lg:grid-cols-[1fr_1fr]">
+        <div className="card p-4">
+          <h2>Evidence files</h2>
+          <p className="mt-1 text-[13.5px] muted">Every record for one case, with its fingerprints. Anyone can check it on the Verify page.</p>
+          {cases.length === 0 && <p className="mt-3 text-[13.5px] muted">No case has any action yet.</p>}
+          <ul className="mt-3 divide-y divide-[var(--line)]" data-testid="evidence-list">
+            {cases.map(({ c, n }) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[14px]">
+                <span><span className="mono">{c.id}</span> · {c.scamType} · {count(n, "records")}</span>
+                <a className="btn btn-ghost btn-sm" href={`/api/evidence/${c.id}`} data-testid={`evidence-${c.id}`}>Download</a>
+              </li>
+            ))}
+          </ul>
+          {m.cases.length > cases.length && <p className="mt-2 text-[12.5px] muted">{m.cases.filter((c) => !cases.some((x) => x.c.id === c.id)).map((c) => c.id).join(", ")}: nothing recorded yet, so no file.</p>}
+          <a className="btn btn-ghost btn-sm mt-3" href="/api/holds-csv">Download holds register (CSV)</a>
+        </div>
+        <div className="card p-4">
+          <h2>Who carries the holds</h2>
+          <p className="mt-1 text-[13.5px] muted">Above 1.00× would mean innocent money is caught.</p>
+          <table className="table mt-2">
+            <thead><tr><th>Group</th><th>Accounts</th><th>Held</th><th>Ratio</th></tr></thead>
+            <tbody>
+              {Object.entries(f.byGroup).map(([g, s]) => (
+                <tr key={g}><td>{GROUP[g] ?? g}</td><td>{s.accounts}</td><td className="money">{inr(s.held)}</td><td>{typeof s.freezeRatio === "number" ? `${s.freezeRatio.toFixed(2)}×` : "—"}</td></tr>
+              ))}
+              {heldRows.length === 0 && <tr><td colSpan={4} className="muted">No holds yet.</td></tr>}
+            </tbody>
+          </table>
+          <p className="mt-2 text-[12.5px] muted">Victims&apos; money still unheld across all cases: <b data-testid="unheld">{inr(left.notHeld)}</b> of {inr(left.here)} ({pct(left.notHeld / Math.max(1, left.here))}), counted account by account{left.calls ? ` with the officer's ${count(left.calls, "mule calls")}` : ""}.</p>
+        </div>
+      </section>
+
+      <div className="fold-group mt-6">
+        <details className="fold" data-testid="fold-bank">
+          <summary>People and the AI at the bank <span className="fold-hint">· every decision, who signed without opening, mistakes caught</span></summary>
       {(() => {
         // Who agreed without looking: rows the officer sent unopened; brief answers the supervisor gave on checks whose
         // evidence he never opened; holds approved in a group (the picked hold had his full review).
         const people = new Map<string, { total: number; blind: number; what: string }>();
         const add = (by: string, total: number, blind: number, what: string) => { const k = `${by}|${what}`; const x = people.get(k) ?? { total: 0, blind: 0, what }; x.total += total; x.blind += blind; people.set(k, x); };
-        for (const x of d.decisions.filter((y) => y.draft && !y.by.startsWith("system"))) add(x.by, 1, x.reviewed === "unopened" ? 1 : 0, "plan rows sent without opening");
+        for (const x of d.decisions.filter((y) => y.draft && !y.by.startsWith("system"))) add(x.by, 1, unopened(x) ? 1 : 0, "accounts signed from the list or in a group, without opening them");
         // Demo-seed work is setup, not a person: it stays out of these numbers.
         const human = (by: string | undefined) => Boolean(by) && !by!.startsWith("system");
         for (const f of [...d.findings.values()].filter((y) => human(y.by))) {
           const answered = Object.entries(f.answers).filter(([, a]) => a.verdict).map(([k]) => k);
-          add(f.by, answered.length, answered.filter((k) => !f.viewed.includes(k)).length, "brief answers without opening the evidence");
+          add(f.by, answered.length, answered.filter((k) => !f.viewed.includes(k) && !f.shown.includes(k)).length, "brief answers with the evidence never on screen");
         }
         for (const p of d.proposals.filter((y) => y.review?.batch && human(y.decidedBy))) add(p.decidedBy ?? "", 1, 1, "holds approved in a group");
         const list = [...people.entries()].map(([k, x]) => [k.split("|")[0]!, x] as const).filter(([by, x]) => by && x.total > 0);
@@ -120,7 +198,7 @@ export default async function Assure() {
         return (
           <section className="mt-6 card p-4" data-testid="blind-rate">
             <h2>Agreed without looking</h2>
-            <p className="mt-1 text-[13.5px] muted">How often each person went along without opening the evidence. One-click agreeing is fast; it shows up here.</p>
+            <p className="mt-1 text-[13.5px] muted">How often each person signed or answered without the evidence in front of them. Quick signing is allowed; it shows up here.</p>
             <table className="table mt-3 w-full text-[13.5px]">
               <thead><tr><th>Person</th><th>What counts</th><th className="text-right">Without looking</th></tr></thead>
               <tbody>{list.map(([by, x]) => (
@@ -136,7 +214,7 @@ export default async function Assure() {
       <section className="mt-6 card p-4" data-testid="ledger">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2>Person and AI: every decision</h2>
-          {people.length > 0 && <p className="text-[13px] muted">{count(people.length, "decisions")} · <span data-testid="agreed-opened">{people.filter((x) => withAi(x) && x.reviewed !== "unopened").length} agreed after looking</span> · <span data-testid="as-drafted">{people.filter((x) => withAi(x) && x.reviewed === "unopened").length} sent as drafted without opening</span> · <span data-testid="overruled">{people.filter((x) => !withAi(x)).length} changed the draft</span> · <span data-testid="changed-after-ai">{people.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>}
+          {people.length > 0 && <p className="text-[13px] muted">{count(people.length, "decisions")} · <span data-testid="agreed-opened">{people.filter((x) => withAi(x) && !unopened(x)).length} agreed with the account open</span> · <span data-testid="as-drafted">{people.filter((x) => withAi(x) && unopened(x)).length} signed without opening</span> · <span data-testid="overruled">{people.filter((x) => !withAi(x)).length} changed the draft</span> · <span data-testid="changed-after-ai">{people.filter((x) => x.changedAfterAi).length} changed after seeing the AI</span></p>}
         </div>
         {setup > 0 && <p className="mt-1 text-[12.5px] muted" data-testid="setup-note">{count(setup, "decisions")} made by the system, not a person, {setup === 1 ? "is" : "are"} left out.</p>}
         {(() => {
@@ -169,7 +247,7 @@ export default async function Assure() {
           <>
             <ul className="mt-3 flex flex-wrap gap-2">
               {REASONS.map((r) => ({ r, n: people.filter((x) => x.reason === r && x.reviewed !== "unopened" && x.reviewed !== "agree").length })).filter((x) => x.n).map((x) => <li key={x.r} className="chip chip-grey">{x.r}: {x.n}</li>)}
-              {people.some((x) => x.reviewed === "unopened") && <li className="chip chip-warn">Sent as Scalpel drafted, not opened: {people.filter((x) => x.reviewed === "unopened").length}</li>}
+              {people.some((x) => x.holderCall?.kept) && <li className="chip chip-grey" data-testid="kept-wording">Scalpel&apos;s evidence and reason kept as filled in: {people.filter((x) => x.holderCall?.kept).length}</li>}
             </ul>
             <div className="mt-3 overflow-x-auto">
               <table className="table">
@@ -182,7 +260,7 @@ export default async function Assure() {
                       <td>{x.draft ? <>Draft: {CHOICE_LABEL[x.draft.choice]}{x.draft.amount !== null ? ` ${inr(x.draft.amount)}` : ""}</> : <>{CHOICE_LABEL[x.ai.suggest]} <span className="muted">({Math.round(x.ai.confidence * 100)}%)</span></>}</td>
                       <td><span className={`chip ${withAi(x) ? "chip-good" : "chip-warn"}`}>{CHOICE_LABEL[x.choice]}</span>{x.choice === "HOLD" && x.amount !== null ? <> <span className="money" data-testid="ledger-sent">{inr(x.amount)}</span>{x.draft?.amount != null && x.amount !== x.draft.amount ? <span className="muted"> ({x.amount > x.draft.amount ? "+" : "−"}{inr(Math.abs(x.amount - x.draft.amount))}{topUpOf(x) !== null || upstreamOf(x) !== null ? " from mule calls" : " on the draft"})</span> : null}</> : null} <span className="muted">by {userById(x.by)?.name ?? x.by}</span></td>
                       <td>{x.reviewed === "unopened" ? <span className="text-[var(--warn)]">Not opened: sent as Scalpel drafted</span>
-                        : x.reviewed === "agree" ? <span data-testid="ledger-agree">Agreed with the draft, after opening it{x.note.startsWith("Agreed with Scalpel's draft: ") ? <span className="muted">: {x.note.slice("Agreed with Scalpel's draft: ".length)}</span> : null}</span>
+                        : x.reviewed === "agree" ? <span data-testid="ledger-agree">{unopened(x) ? `Agreed with the draft, ${x.holderCall!.how === "list" ? "signed from the list" : "signed with the small group"}` : x.holderCall?.how === "panel" ? "Agreed with the draft, with the account open" : "Agreed with the draft"}{x.note.startsWith("Agreed with Scalpel's draft: ") ? <span className="muted">: {x.note.slice("Agreed with Scalpel's draft: ".length)}</span> : null}</span>
                         : <>{withAi(x) ? "" : "Changed: "}{x.reason}{x.note ? <span className="muted">: {x.note}</span> : null}</>}</td>
                       <td>{x.signoff ? (x.signoff.approved ? <span className="text-[var(--good)]">agreed</span> : <span className="text-[var(--bad)]">sent back: {x.signoff.note}</span>) : x.needsSignoff || x.pid ? <span className="muted">waiting</span> : <span className="muted">not needed</span>}{(() => {
                         const rv = x.pid ? d.proposals.find((q) => q.pid === x.pid)?.review : undefined;
@@ -205,7 +283,7 @@ export default async function Assure() {
         // Scalpel as co-worker: its drafts and briefs next to what people did with them, and the mistakes they caught.
         const decs = d.decisions.filter((x) => x.draft);
         const changed = decs.filter((x) => x.changedAfterAi).length;
-        const unopened = decs.filter((x) => x.reviewed === "unopened").length;
+        const quick = decs.filter(unopened).length;
         const cc = catchesOf(d);
         const pWrong = cc.officer.wrong, pCaught = cc.officer.caught, vWrong = cc.supervisor.wrong, vCaught = cc.supervisor.caught;
         const wrong = pWrong + vWrong, caught = pCaught + vCaught;
@@ -218,7 +296,7 @@ export default async function Assure() {
             </div>
             <dl className="mt-3 grid gap-3 text-[14px] sm:grid-cols-4">
               <div><dt className="label">Officer: drafts changed</dt><dd className="money text-[20px]" data-testid="cw-changed">{changed} of {decs.length}</dd></div>
-              <div><dt className="label">Officer: sent unopened</dt><dd className="money text-[20px]" data-testid="cw-unopened">{unopened}</dd></div>
+              <div><dt className="label">Officer: signed without opening</dt><dd className="money text-[20px]" data-testid="cw-unopened">{quick} of {decs.length}</dd></div>
               <div><dt className="label">Officer: plans with a draft mistake caught</dt><dd className={`money text-[20px] ${pWrong > pCaught ? "text-[var(--bad)]" : ""}`} data-testid="cw-p-caught">{pCaught} of {pWrong}</dd></div>
               <div><dt className="label">Supervisor: brief mistakes caught</dt><dd className={`money text-[20px] ${vWrong > vCaught ? "text-[var(--bad)]" : ""}`} data-testid="cw-v-caught">{vCaught} of {vWrong}</dd></div>
             </dl>
@@ -263,7 +341,9 @@ export default async function Assure() {
           </section>
         );
       })()}
-
+        </details>
+        <details className="fold" data-testid="fold-telco">
+          <summary>Telco-A&apos;s record <span className="fold-hint">· {count(d.telco.length, "alert decisions")}, linked SIMs, police requests, past decisions coming back</span></summary>
       <section className="mt-6 card p-4" data-testid="telco-ledger">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2>Telco-A analyst and its AI</h2>
@@ -349,55 +429,8 @@ export default async function Assure() {
           </div>
         )}
       </section>
-
-      <section className="mt-6 grid gap-4 lg:grid-cols-2">
-        <div className="card p-4" data-testid="chain">
-          <h2>Tamper check</h2>
-          <p className="mt-1 text-[13.5px] muted">Every action is written with a fingerprint (SHA-256) of the one before it. Changing any old record breaks every fingerprint after it.</p>
-          <p className={`mt-3 chip ${chainOk.ok ? "chip-good" : "chip-bad"}`}>{chainOk.ok ? `All ${d.chain.length} records intact` : `Broken at record ${chainOk.brokenAt}: ${chainOk.reason}`}</p>
-          <ActForm action={tamperAction} label="Run a tamper test" variant="ghost" size="sm" testid="tamper-test" className="mt-3" />
-          <p className="mt-1 text-[12px] muted">Changes one old record in a copy and checks that the fingerprints catch it.</p>
-          {d.chain.length > 0 && <p className="mt-2 break-all mono text-[11.5px] muted">Latest fingerprint {d.chain.at(-1)!.hash}</p>}
-        </div>
-        <div className="card p-4">
-          <h2>Rules in force</h2>
-          <p className="mt-1 text-[14px]">{policy.title}</p>
-          <p className="mt-1 text-[13px] muted">Version <span className="mono">{policy.id}</span> · from {day(Date.parse(policy.effective_from))} · status <span className="chip chip-warn">{policy.status}</span></p>
-          <p className="mt-2 text-[13px] muted">{verified} of {policy.sources.length} legal sources checked against the original text. RBI&apos;s bank-hold rules are a draft that would apply from 1 April 2027, so holds resting on them are marked amber.</p>
-        </div>
-      </section>
-
-      <section className="mt-6 grid gap-4 lg:grid-cols-[1fr_1fr]">
-        <div className="card p-4">
-          <h2>Evidence files</h2>
-          <p className="mt-1 text-[13.5px] muted">Every record for one case, with its fingerprints. Anyone can check it on the Verify page.</p>
-          {cases.length === 0 && <p className="mt-3 text-[13.5px] muted">No case has any action yet.</p>}
-          <ul className="mt-3 divide-y divide-[var(--line)]" data-testid="evidence-list">
-            {cases.map(({ c, n }) => (
-              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[14px]">
-                <span><span className="mono">{c.id}</span> · {c.scamType} · {count(n, "records")}</span>
-                <a className="btn btn-ghost btn-sm" href={`/api/evidence/${c.id}`} data-testid={`evidence-${c.id}`}>Download</a>
-              </li>
-            ))}
-          </ul>
-          {m.cases.length > cases.length && <p className="mt-2 text-[12.5px] muted">{m.cases.filter((c) => !cases.some((x) => x.c.id === c.id)).map((c) => c.id).join(", ")}: nothing recorded yet, so no file.</p>}
-          <a className="btn btn-ghost btn-sm mt-3" href="/api/holds-csv">Download holds register (CSV)</a>
-        </div>
-        <div className="card p-4">
-          <h2>Who carries the holds</h2>
-          <p className="mt-1 text-[13.5px] muted">Above 1.00× would mean innocent money is caught.</p>
-          <table className="table mt-2">
-            <thead><tr><th>Group</th><th>Accounts</th><th>Held</th><th>Ratio</th></tr></thead>
-            <tbody>
-              {Object.entries(f.byGroup).map(([g, s]) => (
-                <tr key={g}><td>{GROUP[g] ?? g}</td><td>{s.accounts}</td><td className="money">{inr(s.held)}</td><td>{typeof s.freezeRatio === "number" ? `${s.freezeRatio.toFixed(2)}×` : "—"}</td></tr>
-              ))}
-              {heldRows.length === 0 && <tr><td colSpan={4} className="muted">No holds yet.</td></tr>}
-            </tbody>
-          </table>
-          <p className="mt-2 text-[12.5px] muted">Victims&apos; money still unheld across all cases: <b data-testid="unheld">{inr(left.notHeld)}</b> of {inr(left.here)} ({pct(left.notHeld / Math.max(1, left.here))}), counted account by account{left.calls ? ` with the officer's ${count(left.calls, "mule calls")}` : ""}.</p>
-        </div>
-      </section>
+        </details>
+      </div>
     </div>
   );
 }

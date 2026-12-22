@@ -29,7 +29,7 @@ import { cleanFindings, findsProblem, recordView, recordProblem, trapOrder, TRAP
 import { sisters, protectedReason, shopAbuse, shopDocCount, blast, genuineInBar } from "./telcogroup";
 import { alertEvidence, countAnswer, pieceKeys, PIECE_TITLE, type PieceKey } from "./telcoevidence";
 import { caseProof, pickAnswer, MATCH } from "./proof";
-import { movedPast, draftPlan, AGREE_REASONS, vikramBrief, aiWrong, BRIEF_KEYS, lessonsOf, type BriefKey } from "./coworker";
+import { movedPast, draftPlan, topUpOf, upstreamOf, BATCH_UNDER, AGREE_REASONS, vikramBrief, aiWrong, BRIEF_KEYS, lessonsOf, type BriefKey } from "./coworker";
 import { norm as tnorm, T, I } from "./telcodata";
 import { returnSplit, ORDER_KINDS, POLICE_RESTORE_BELOW, type OrderKind, type SplitLine } from "./closing";
 const REVIEW_LABEL: Record<string, string> = { path: "money path", amount: "amount", police: "police request", impact: "holder impact" };
@@ -63,7 +63,7 @@ export interface Proposal {
 /** Vikram's locked findings on a hold: the latest lock, and how many times he changed them after the assistant spoke. */
 export interface LockedFindings { pid: string; by: string; at: number; findings: Findings; version: number; revisedAfter: number; answers: Record<string, { verdict: string; note: string }>; aiWrong: string[]; caught: string[];
   /** Scalpel's pass/flag on each check as he saw it when he answered, so a later lesson never changes what his answers meant. */
-  passAt: Record<string, boolean> | null; viewed: string[]; seconds: number }
+  passAt: Record<string, boolean> | null; viewed: string[]; shown: string[]; seconds: number }
 export interface HoldRow { hold: Hold; ref: string; caseId: string; requestId: string; clocks: ClockView[]; reply?: { text: string; fileName: string; at: number }; grmUploaded: boolean; placedBy: string; approvedBy: string;
   returned?: { at: number; by: string; order: { kind: OrderKind; ref: string }; split: SplitLine[] } }
 export interface CaseClosed { caseId: string; by: string; at: number; returned: number; released: number; holds: number; hash: string }
@@ -219,7 +219,14 @@ export interface HolderCall { role: HolderRole; cited: string[]; reason: string;
   /** Her standard reason (an id from reasons.ts, or "other") and its check against the account's record when signed. */
   pick?: string; check?: { label: string; ok: boolean | null; fact: string } | null;
   /** The figure on the account when she signed (paise) and Scalpel's fair-share draft then: a later call that moves it reopens it. */
-  amount: number; draft: number; scalpel: HolderRole | null; by: string; at: number }
+  amount: number; draft: number; scalpel: HolderRole | null; by: string; at: number;
+  /** How she signed it: in the open account, from the list in one click, or with the small group. */
+  how?: "panel" | "list" | "group";
+  /** Scalpel filled in the cited rows and the reason (her pick was its own read) and she kept them as they were. */
+  kept?: boolean }
+
+/** Signed from the list or with the small group: the account itself was not opened for it. (Older records don't say how.) */
+export const quickSigned = (c: HolderCall | null | undefined) => c?.how === "list" || c?.how === "group" || (Boolean(c) && !c!.how && c!.cited[0] === "batch");
 
 export interface Desk {
   now: number; chain: AuditEntry[];
@@ -339,7 +346,7 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         break;
       case "REVIEW_FINDINGS": {
         const prev = findings.get(p.pid);
-        findings.set(p.pid, { pid: p.pid, by: e.actor, at: e.at, findings: p.findings, version: (prev?.version ?? 0) + 1, revisedAfter: (prev?.revisedAfter ?? 0) + (prev ? 1 : 0), answers: p.answers ?? {}, aiWrong: p.aiWrong ?? [], caught: p.caught ?? [], passAt: p.passAt ?? null, viewed: Array.isArray(p.viewed) ? p.viewed : [], seconds: Number(p.seconds) || 0 });
+        findings.set(p.pid, { pid: p.pid, by: e.actor, at: e.at, findings: p.findings, version: (prev?.version ?? 0) + 1, revisedAfter: (prev?.revisedAfter ?? 0) + (prev ? 1 : 0), answers: p.answers ?? {}, aiWrong: p.aiWrong ?? [], caught: p.caught ?? [], passAt: p.passAt ?? null, viewed: Array.isArray(p.viewed) ? p.viewed : [], shown: Array.isArray(p.shown) ? p.shown : [], seconds: Number(p.seconds) || 0 });
         break;
       }
       case "SEED_HOLDS":
@@ -749,18 +756,31 @@ const REF_TAKEN = "Another hold took this reference at the same moment. Please t
 /** The supervisor's decision. Two approvals at the same moment would work out the same hold reference (the number the
  *  holder signs in with), so the one that lands second is worked out again on the longer record. */
 export async function decide(...args: Parameters<typeof decideOnce>): Promise<ActionResult> {
+  return retryRef(() => decideOnce(...args));
+}
+async function retryRef<T>(fn: () => Promise<T>): Promise<T> {
   for (let n = 0; ; n++) {
-    try { return await decideOnce(...args); }
+    try { return await fn(); }
     catch (e) { if (n >= 8 || !(e instanceof DeskError) || e.message !== REF_TAKEN) throw e; }
   }
 }
-async function decideOnce(u: User, pid: string, approved: boolean, note: string, review: ReviewInput = { checks: [], spot: null, seconds: 0, code: "" }, batch: { size: number; spot: string } | null = null): Promise<ActionResult> {
-  must(u.role === "supervisor", "Only the supervisor approves.");
+type EntryDraft = Omit<AuditEntry, "seq" | "prevHash" | "hash">;
+/** The chain as it will stand once these entries are written (their hashes are worked out at the real write). */
+const withDrafts = (chain: AuditEntry[], drafts: EntryDraft[]): AuditEntry[] => [...chain, ...drafts.map((x, i) => ({ ...x, seq: chain.length + 1 + i, prevHash: "", hash: "" }) as AuditEntry)];
+
+async function decideOnce(u: User, pid: string, approved: boolean, note: string, review: ReviewInput = { checks: [], spot: null, seconds: 0, code: "" }, batch: { size: number; spot: string } | null = null, first: EntryDraft[] = []): Promise<ActionResult> {
   const s = await store();
   const now = await demoNow(s);
+  const x = decideDrafts(u, pid, approved, note, review, batch, withDrafts(await s.chain(), first), now);
+  await s.append([...first, ...x.drafts], (c) => x.check(c));
+  await s.notify(x.notes.map((n) => ({ ...n, at: now })));
+  return { message: x.msg };
+}
+/** Everything one decision writes, worked out against the chain it is given; nothing is stored here. */
+function decideDrafts(u: User, pid: string, approved: boolean, note: string, review: ReviewInput, batch: { size: number; spot: string } | null, chain: AuditEntry[], now: number) {
+  must(u.role === "supervisor", "Only the supervisor approves.");
   let msg = "", newRef: string | null = null;
   const notes: { to: string; text: string; link: string }[] = [];
-  const chain = await s.chain();
   const pre = fold(chain, now).proposals.find((p) => p.pid === pid);
   must(pre, "Unknown proposal.");
   must(pre.by !== u.id, "You proposed this yourself. Someone else must approve it (two-person rule).");
@@ -826,13 +846,11 @@ async function decideOnce(u: User, pid: string, approved: boolean, note: string,
     notes.push({ to: pre.by, text: `${u.name} sent back your ${pre.kind === "HOLD" ? "hold" : pre.kind === "RETURN" ? "return to victims" : "release"} on ${holderName(v.a)}${why ? `: "${why}"` : ""}`, link: `/case/${pre.caseId}` });
     msg = "Sent back. The officer has been told.";
   }
-  await s.append(drafts, (c) => {
+  return { drafts, notes, msg, check: (c: AuditEntry[]) => {
     const p = fold(c, now).proposals.find((x) => x.pid === pid);
     must(p && p.status === "pending", "Someone already decided this proposal.");
     must(!newRef || !refsOf(c).has(newRef), REF_TAKEN);
-  });
-  await s.notify(notes.map((n) => ({ ...n, at: now })));
-  return { message: msg };
+  } };
 }
 
 export async function decideAccount(u: User, account: string, choice: Choice, reason: string, note: string, amount: number | null = null, first: { choice: Choice; amount: number | null } | null = null, extra: { [k: string]: Json } = {}, quiet = false, onCase: string | null = null): Promise<ActionResult> {
@@ -1038,7 +1056,7 @@ const ROLE_REASON: Record<HolderRole, string> = { mule: REASONS[0], innocent: RE
 
 /** Her call on who holds the money in one account, signed with the rows and facts she cites. A "mule" call makes the
  *  trace count that holder's own money as spent first, so the whole case re-traces; the answer says what moved. */
-export async function callHolder(u: User, caseId: string, account: string, role: string, cited: string[], reason: string, review: number | null, finding: string, pick = ""): Promise<ActionResult> {
+export async function callHolder(u: User, caseId: string, account: string, role: string, cited: string[], reason: string, review: number | null, finding: string, pick = "", via: { how?: "panel" | "list"; kept?: boolean; expect?: number | null } = {}): Promise<ActionResult> {
   must(u.role === "officer", "Only the fraud officer works a case.");
   const { userById } = await import("@/lib/users");
   const s = await store();
@@ -1073,7 +1091,7 @@ export async function callHolder(u: User, caseId: string, account: string, role:
     must(Boolean(std) || r === "mule" || why.length >= 5, pick === "other" ? "Say your reason in a few words." : "Pick a reason, or say in a few words why.");
     must(!row.read || row.read === r || std?.ok === true || why.length >= 5, "You are going against Scalpel's read: pick a reason the data backs, or say why.");
     if (r === "unsure") must(review !== null && Number.isFinite(review) && review > now && review <= now + 30 * DAY, "Pick a review date within 30 days.");
-    calls[account] = { role: r, cited: cites, reason: std ? `${std.label}${why ? `: ${why}` : ""}` : why, pick: pick || undefined, check: std ? { label: std.label, ok: std.ok, fact: std.fact } : null, review: r === "unsure" ? review : null, finding: finding.trim().slice(0, 300), amount: 0, draft: row.draft, scalpel: row.read, by: u.id, at: now };
+    calls[account] = { role: r, cited: cites, reason: std ? `${std.label}${why ? `: ${why}` : ""}` : why, pick: pick || undefined, check: std ? { label: std.label, ok: std.ok, fact: std.fact } : null, review: r === "unsure" ? review : null, finding: finding.trim().slice(0, 300), amount: 0, draft: row.draft, scalpel: row.read, by: u.id, at: now, how: via.how === "list" ? "list" : "panel", kept: Boolean(via.kept) && row.read === r };
     message = "";
   }
   // Re-trace with her calls, and sign the figure as it now stands.
@@ -1082,6 +1100,8 @@ export async function callHolder(u: User, caseId: string, account: string, role:
   const now1 = after.find((x) => x.account === account);
   if (calls[account]) {
     calls[account]!.amount = now1?.amount ?? 0;
+    // The button showed a figure: if it has moved since the page was drawn, she sees the new one before she signs.
+    must(via.expect == null || !movedPast(via.expect, now1?.amount ?? 0), `The figure on ${row.name} has moved to ${inr(now1?.amount ?? 0)} since this page was drawn. Look at it again, then sign.`);
     if (!calls[account]!.finding) calls[account]!.finding = `${ROLE_LABEL[calls[account]!.role]}: ${now1?.choice === "HOLD" ? `hold ${inr(now1.amount)}` : now1?.choice === "SEND_BACK" ? "send the police request back" : "no hold"}.`;
     message = `${row.name}: ${ROLE_LABEL[calls[account]!.role].toLowerCase()}. ${now1?.choice === "HOLD" ? `Hold ${inr(now1.amount)}` : now1?.choice === "SEND_BACK" ? "The police request goes back to them" : "No hold"}${now1 && now1.amount !== row.draft ? ` (Scalpel's fair-share draft was ${inr(row.draft)})` : ""}.`;
   }
@@ -1096,6 +1116,32 @@ export async function callHolder(u: User, caseId: string, account: string, role:
   await s.append([{ at: now, actor: u.id, type: "HOLDER_CALL", caseId, payload: { caseId, version, account, call: (calls[account] ?? null) as unknown as Json, hash: trailHash(pins, {}), reached } }],
     (ch) => must((fold(ch, now).trails.get(caseId)?.version ?? 0) === version - 1, "Someone changed this trail at the same time. Reload and try again."));
   return { message: message.trim() };
+}
+
+/** "Sign again": the same call at the figure as it stands now, for a row another call moved. The server keeps the rows
+ *  and the reason that still hold; anything that no longer does sends her back to the open account. */
+export async function resignHolder(u: User, caseId: string, account: string, expect: number): Promise<ActionResult> {
+  const s = await store();
+  const now = await demoNow(s);
+  const d = fold(await s.chain(), now);
+  const { userById } = await import("@/lib/users");
+  const old = d.trails.get(caseId)?.calls?.[account];
+  must(old, "There is no call to sign again.");
+  const row = draftPlan(d, caseId, (id) => userById(id)?.name ?? id).find((r) => r.account === account);
+  must(row, "That account isn't on this case's draft.");
+  if (old.how === "group") {
+    // Signed with the small group: it stays there while it is still small; past that it needs her own look.
+    must(row.group === "batch", `${row.name} is no longer a small, ordinary holder. Open it and make your own call.`);
+    must(!movedPast(expect, row.amount), `The figure on ${row.name} has moved to ${inr(row.amount)} since this page was drawn. Look at it again, then sign.`);
+    return callBatch(u, caseId, [account], old.reason);
+  }
+  const ids = new Set([...row.ledger.map((e) => e.id), ...row.facts.filter((f) => !f.disproved).map((f) => f.id)]);
+  const cited = old.cited.filter((x) => ids.has(x));
+  must(cited.length > 0, `What you cited on ${row.name} is no longer on its statement. Open it and look again.`);
+  const std = old.pick && old.pick !== "other" ? row.reasons[old.role].find((x) => x.id === old.pick) ?? null : null;
+  must((std?.ok ?? null) === (old.check?.ok ?? null), `Your reason on ${row.name} no longer fits the record. Open it and look again.`);
+  const words = std && old.reason.startsWith(std.label) ? old.reason.slice(std.label.length).replace(/^: /, "") : old.reason;
+  return callHolder(u, caseId, account, old.role, cited, words, old.review, "", old.pick ?? "", { how: old.how === "list" ? "list" : "panel", kept: old.kept, expect });
 }
 
 /** She opened an account on the plan. Recorded once per account, so the random check can be proven later. */
@@ -1132,7 +1178,7 @@ export async function callBatch(u: User, caseId: string, accounts: string[], rea
   const calls: Record<string, HolderCall> = { ...tr.calls };
   for (const r of batch) {
     calls[r.account] = { role: "innocent", cited: ["batch"], reason: why, review: null, finding: `Innocent receiver (signed with ${batch.length - 1} other small holders): ${r.choice === "HOLD" ? `hold ${inr(r.amount)}` : r.choice === "SEND_BACK" ? "send the police request back" : "no hold"}.`,
-      amount: r.amount, draft: r.draft, scalpel: r.read, by: u.id, at: now };
+      amount: r.amount, draft: r.draft, scalpel: r.read, by: u.id, at: now, how: "group" };
   }
   // Innocent calls never change the counting rule, so no figure moves: one entry per account, same trail version.
   const mules = Object.entries(calls).filter(([, c]) => c.role === "mule").map(([a]) => a);
@@ -1590,6 +1636,22 @@ export async function crossCheck(u: User, alertId: string, picks: Record<string,
   const left = x.keys.filter((k) => !d2.linkReviews.get(a.id)?.get(k)).length;
   return { message: left ? `1 miss: check ${left} more rows.` : x.misses.length >= 2 ? `The AI missed ${x.misses.length}: judge the other links in the full record.` : "Cross-check saved." };
 }
+/** Saving the cross-check, and then the checks run on their own once no row is left for him. A press he made, so the
+ *  record says who ran them; if they can't run now, his answers stay saved and the page keeps its button. */
+export async function crossCheckThenRun(u: User, alertId: string, picks: Record<string, string>, words: Record<string, string>, codes: Record<string, string> = {}): Promise<ActionResult> {
+  const r = await crossCheck(u, alertId, picks, words, codes);
+  const s = await store();
+  const d = fold(await s.chain(), await demoNow(s));
+  if (rowsLeft(d, alertById(alertId)!, u.id) || d.traces.get(alertId)?.pins.some((p) => p.kind === "police")) return r;
+  try { await runAlertChecks(u, alertId); } catch { return r; }
+  return { message: `${r.message} The checks ran too: see them below, then make your call.` };
+}
+/** Rows of the cross-check that still wait for his answer. */
+export function rowsLeft(d: Desk, a: NonNullable<ReturnType<typeof alertById>>, uid: string): number {
+  const revs = d.linkReviews.get(a.id);
+  const doubts = paidHereOf(a).filter((l) => !aiRuleCheck(a, l).pass && !revs?.get(l.key)).length;
+  return crossSample(a, uid, revs).keys.filter((k) => !revs?.get(k)).length + doubts;
+}
 /** The AI-rule keeps for every paid link still without a verdict, once his blind sample passed and the doubts are set. */
 export function acceptRestDrafts(d: Desk, a: NonNullable<ReturnType<typeof alertById>>, uid: string, now: number): Omit<AuditEntry, "seq" | "prevHash" | "hash">[] {
   const revs = d.linkReviews.get(a.id);
@@ -1807,6 +1869,8 @@ export async function telcoSignoff(u: User, sid: string, approved: boolean, note
   // He makes his own call before he sees the analyst's, and signs in his own words every time.
   must(x.blind?.by === u.id, "Record your own call on this alert first, before you see the analyst's.");
   const { ownWords } = await import("./tracecheck");
+  // Nothing to add when his own call, made before he saw the analyst's, already says why.
+  if (approved && !note.trim() && await signsOnOwnReason(fold(await s.chain(), now), x)) note = `Same as my own call: ${x.blind.note}`;
   must(!approved || ownWords(note.trim().slice(0, 500)), "Say in your own words why you sign it (at least 6 words).");
   // The sign-off covers the trace he saw: if the trace or the link reviews changed since the ask, it is refused.
   const okKeys = new Set<string>();
@@ -1948,6 +2012,29 @@ export async function openEvidence(u: User, alertId: string, piece: string): Pro
   if (myPieces(d, a.id, u.id).has(piece)) return { message: "" };
   await s.append([{ at: now, actor: u.id, type: "EVIDENCE_OPENED", caseId: a.cases[0] ?? "TELCO", payload: { alert: a.id, piece } }]);
   return { message: "" };
+}
+
+/** The shift lead lays every piece of the evidence on his page in one press. Each is logged, marked as opened together. */
+export async function openAllEvidence(u: User, alertId: string): Promise<ActionResult> {
+  must(u.role === "telco", "Only Telco-A staff read call records.");
+  const a = alertById(alertId);
+  must(a, "Unknown alert.");
+  const s = await store();
+  const now = await demoNow(s);
+  const mine = myPieces(fold(await s.chain(), now), a.id, u.id);
+  const drafts = pieceKeys(a).filter((k) => !mine.has(k)).map((piece): EntryDraft => ({ at: now, actor: u.id, type: "EVIDENCE_OPENED", caseId: a.cases[0] ?? "TELCO", payload: { alert: a.id, piece, together: true } }));
+  if (drafts.length) await s.append(drafts);
+  return { message: "" };
+}
+
+/** His own call matched the analyst's and there is nothing more to explain: no red check overruled, no paid link ruled
+ *  out, no locked count, and not a whole-gateway block over the AI's trunk. His own reason then stands for the signature. */
+export async function signsOnOwnReason(d: Desk, x: TelcoPending): Promise<boolean> {
+  const a = alertById(x.alert);
+  if (!a || !x.blind || !blindSame(x) || x.why.some((w) => w.startsWith("Overrules")) || countLocked(d, a.id, x.by)) return false;
+  if (x.action === "BLOCK_ROUTE" && a.ai.suggest === "SUSPEND_TRUNK") return false;
+  const { alertTrace } = await import("./telcotrace");
+  return !alertTrace(d, a).links.some((l) => l.paid && !l.alsoOn && l.review?.verdict === "ruled-out");
 }
 
 /** His own count of one figure from the evidence. It must match Telco-A's records; every try stays in the record. */
@@ -2479,9 +2566,14 @@ export function briefFor(d: Desk, pid: string) {
   const step = hr.path[0] ?? null;
   // A row where the officer changed Scalpel's draft is where person and AI disagree: Vikram is asked to check it.
   const dec = d.decisions.find((x) => x.pid === pid);
-  const changed = Boolean(dec?.draft && (dec.draft.choice !== dec.choice || (dec.choice === "HOLD" && dec.draft.amount !== dec.amount)));
+  const moved = Boolean(dec?.draft && (dec.draft.choice !== dec.choice || (dec.choice === "HOLD" && dec.draft.amount !== dec.amount)));
+  // A mule call's top-up is about the amount alone; a change she made herself, or a reason the data doesn't back, asks
+  // for the money path too.
+  const changed = dec?.holderCall?.check?.ok === false ? "both" as const : !moved ? null : dec && (topUpOf(dec) !== null || upstreamOf(dec) !== null) ? "amount" as const : "both" as const;
   return { rec, checks: vikramBrief(pid, rec, step && { from: step.from, to: step.to, amount: step.amount, id: step.id }, { issuer: hr.police.issuer, asked: hr.police.asked }, hr.impact.left, lessonsOf(d), changed) };
 }
+
+export const sentBackBefore = (d: Desk, p: { account: string; pid: string }) => d.proposals.some((x) => x.account === p.account && x.pid !== p.pid && x.kind === "HOLD" && x.status === "rejected");
 
 /** Holds the supervisor may approve together: Scalpel's brief flags nothing, the officer sent Scalpel's draft unchanged,
  *  and it is not a demo seed (those are checked one by one). One of them, picked at random, gets his full review first. */
@@ -2489,6 +2581,12 @@ export function cleanGroup(d: Desk, uid: string): { pids: string[]; spot: string
   const pids = d.proposals.filter((p) => p.kind === "HOLD" && p.status === "pending" && p.by !== uid && !p.seed).filter((p) => {
     const b = briefFor(d, p.pid);
     const dec = d.decisions.find((x) => x.pid === p.pid);
+    // A hold he sent back before is never waved through with others: he reads her answer.
+    if (d.decisions.some((x) => x.account === p.account && x.signoff && !x.signoff.approved) || sentBackBefore(d, p)) return false;
+    // A small holder she signed in her group, whose figure only moved because of a mule call upstream, still counts as
+    // clean when every check passes: the amount is under Rs 10,000 and still within the victims' money here.
+    if (b && dec?.topUp === "upstream" && dec.holderCall?.how === "group" && p.amount < BATCH_UNDER)
+      return b.checks.every((c) => c.pass) && dec.reviewed === "agree" && !dec.flagged && !dec.draftWrong;
     // Clean means: she opened the row and agreed, Scalpel didn't flag it, its draft leaned on nothing known to be
     // wrong, the draft went through unchanged, and the brief passes every check.
     return Boolean(b && b.checks.every((c) => c.pass && (!c.must || c.spot)) && dec?.draft && dec.reviewed === "agree" && !dec.flagged && !dec.draftWrong
@@ -2501,10 +2599,15 @@ export function cleanGroup(d: Desk, uid: string): { pids: string[]; spot: string
 
 /** Approve the clean group with one note, once his full review of the picked hold found nothing wrong. Each hold is
  *  still its own approval on the record, against his name, marked as approved in a group. */
-export async function approveClean(u: User, pids: string[], note: string): Promise<ActionResult> {
+export async function approveClean(u: User, pids: string[], note: string, first: EntryDraft[] = []): Promise<ActionResult> {
+  return retryRef(() => approveCleanOnce(u, pids, note, first));
+}
+async function approveCleanOnce(u: User, pids: string[], note: string, first: EntryDraft[]): Promise<ActionResult> {
   must(u.role === "supervisor", "Only the supervisor approves.");
   const s = await store();
-  const d = fold(await s.chain(), await demoNow(s));
+  const now = await demoNow(s);
+  const start = withDrafts(await s.chain(), first);
+  const d = fold(start, now);
   const g = cleanGroup(d, u.id);
   must(g.spot, "There is no group of clean holds to approve together.");
   must(pids.length === g.pids.length && [...pids].sort().every((p, i) => p === g.pids[i]), "The group changed since you opened it. Look at it again.");
@@ -2513,23 +2616,51 @@ export async function approveClean(u: User, pids: string[], note: string): Promi
   must(lf && lf.by === u.id, `Review the hold Scalpel picked at random (${spotName}) in full first.`);
   must(!findsProblem(lf.findings), `Your review of ${spotName} found a problem. Decide the holds one by one.`);
   must(note.trim().length >= 5, "Write one short note for the group (Meera sees it).");
-  let n = 0;
+  // One write for the whole group: either every hold is approved or none is.
+  const drafts: EntryDraft[] = [...first], notes: { to: string; text: string; link: string }[] = [], checks: ((c: AuditEntry[]) => void)[] = [];
+  let chain = start;
   for (const pid of g.pids) {
     // The picked hold carries his real review time (from the brief he answered); the others are group approvals.
-    await decide(u, pid, true, note.trim(), { checks: [], spot: null, seconds: pid === g.spot ? lf.seconds : 0, code: "" }, pid === g.spot ? null : { size: g.pids.length, spot: g.spot });
-    n++;
+    const x = decideDrafts(u, pid, true, note.trim(), { checks: [], spot: null, seconds: pid === g.spot ? lf.seconds : 0, code: "" }, pid === g.spot ? null : { size: g.pids.length, spot: g.spot }, chain, now);
+    drafts.push(...x.drafts); notes.push(...x.notes); checks.push(x.check);
+    chain = withDrafts(chain, x.drafts);
   }
+  await s.append(drafts, (c) => checks.forEach((f) => f(c)));
+  await s.notify(notes.map((x) => ({ ...x, at: now })));
+  const n = g.pids.length;
   return { message: `Approved ${n} clean holds. Each is on the record as your approval, with your full review of ${spotName}.` };
 }
 
 /** Vikram answers Scalpel's brief: Agree or Disagree on each flagged check and on the one passed check picked at
  *  random (he may answer the others too). His answers become his findings, and the record keeps where Scalpel was
  *  wrong on this hold and whether he caught it. */
-export async function reviewBrief(u: User, pid: string, raw: Record<string, { verdict?: string; note?: string }>, seen: { viewed?: string[]; seconds?: number } = {}): Promise<ActionResult> {
-  must(u.role === "supervisor", "Only the supervisor reviews a hold.");
+type BriefAnswers = Record<string, { verdict?: string; note?: string; /** Pass or flag as his page showed it. */ pass?: boolean }>;
+interface Seen { /** Evidence he opened himself. */ viewed?: string[]; /** Evidence that was already open and was on his screen. */ shown?: string[]; seconds?: number }
+export async function reviewBrief(u: User, pid: string, raw: BriefAnswers, seen: Seen = {}): Promise<ActionResult> {
+  const s = await store();
+  const now = await demoNow(s);
+  const x = reviewDraft(u, fold(await s.chain(), now), now, pid, raw, seen);
+  await s.append([x.draft], x.check);
+  return { message: x.problem ? "Review saved. Your answers say this hold has a problem: Scalpel has drafted a send-back note." : "Review saved. Your answers say the hold checks out: Scalpel has drafted an approval note." };
+}
+
+/** One press: his answers and his decision, written together (both or neither). On the hold picked from a clean group,
+ *  approving it approves the group. */
+export async function reviewAndDecide(u: User, pid: string, approved: boolean, raw: BriefAnswers, seen: Seen, note: string, code = "", group: string[] | null = null): Promise<ActionResult> {
   const s = await store();
   const now = await demoNow(s);
   const d = fold(await s.chain(), now);
+  const x = reviewDraft(u, d, now, pid, raw, seen);
+  // The same answers as his saved review are not written twice (that would read as "answers changed").
+  const prev = d.findings.get(pid);
+  const same = prev?.by === u.id && BRIEF_KEYS.every((k) => (prev.answers[k]?.verdict ?? "") === x.answers[k]!.verdict && (prev.answers[k]?.note ?? "") === x.answers[k]!.note);
+  const first = same ? [] : [x.draft];
+  if (group && approved) return approveClean(u, group, note, first);
+  return decide(u, pid, approved, note, { checks: [], spot: null, seconds: seen.seconds ?? 0, code }, null, first);
+}
+
+function reviewDraft(u: User, d: Desk, now: number, pid: string, raw: BriefAnswers, seen: Seen) {
+  must(u.role === "supervisor", "Only the supervisor reviews a hold.");
   const p = d.proposals.find((x) => x.pid === pid);
   must(p && p.kind === "HOLD" && p.status === "pending", "This hold is not waiting for review.");
   must(p.by !== u.id, "You proposed this yourself. Someone else must review it.");
@@ -2541,6 +2672,9 @@ export async function reviewBrief(u: User, pid: string, raw: Record<string, { ve
     const verdict = a.verdict === "agree" || a.verdict === "disagree" ? a.verdict : "";
     ans[k] = { verdict, note: String(a.note ?? "").trim().slice(0, 300) };
   }
+  // His answer means what it meant on his screen: if a check turned since the page was drawn, he looks again.
+  const turned = b.checks.filter((c) => raw[c.key]?.pass !== undefined && raw[c.key]!.pass !== c.pass);
+  must(!turned.length, `Scalpel's check on ${turned.map((c) => c.title.toLowerCase()).join(", ")} changed while this page was open. Look at it again.`);
   const left = b.checks.filter((c) => c.must && !ans[c.key]!.verdict);
   must(!left.length, `Answer ${left.map((c) => c.title.toLowerCase()).join(", ")} first: Scalpel asked for your eye there.`);
   const ok = (k: BriefKey) => { const c = b.checks.find((x) => x.key === k)!; return c.pass ? ans[k]!.verdict !== "disagree" : ans[k]!.verdict === "disagree"; };
@@ -2552,10 +2686,10 @@ export async function reviewBrief(u: User, pid: string, raw: Record<string, { ve
   const wrong = aiWrong(b.rec, lessonsOf(d));
   const caught = wrong.filter((k) => ans[k]!.verdict === "disagree");
   const prev = d.findings.get(pid);
-  await s.append([{ at: now, actor: u.id, type: "REVIEW_FINDINGS", caseId: p.caseId, payload: { pid, findings: f as unknown as Json, answers: ans as unknown as Json, aiWrong: wrong, caught, afterAssistant: Boolean(prev),
-    passAt: Object.fromEntries(b.checks.map((c) => [c.key, c.pass])), viewed: (seen.viewed ?? []).filter((k) => (BRIEF_KEYS as readonly string[]).includes(k)), seconds: Math.max(0, Math.min(36_000, Math.round(seen.seconds ?? 0))) } }],
-    (c) => must((fold(c, now).findings.get(pid)?.version ?? 0) === (prev?.version ?? 0), "Someone saved a review at the same time. Reload and try again."));
-  return { message: findsProblem(f) ? "Review saved. Your answers say this hold has a problem: Scalpel has drafted a send-back note." : "Review saved. Your answers say the hold checks out: Scalpel has drafted an approval note." };
+  const known = (l: string[] | undefined) => (l ?? []).filter((k) => (BRIEF_KEYS as readonly string[]).includes(k));
+  const draft: EntryDraft = { at: now, actor: u.id, type: "REVIEW_FINDINGS", caseId: p.caseId, payload: { pid, findings: f as unknown as Json, answers: ans as unknown as Json, aiWrong: wrong, caught, afterAssistant: Boolean(prev),
+    passAt: Object.fromEntries(b.checks.map((c) => [c.key, c.pass])), viewed: known(seen.viewed), shown: known(seen.shown), seconds: Math.max(0, Math.min(36_000, Math.round(seen.seconds ?? 0))) } };
+  return { draft, answers: ans, problem: findsProblem(f), check: (c: AuditEntry[]) => must((fold(c, now).findings.get(pid)?.version ?? 0) === (prev?.version ?? 0), "Someone saved a review at the same time. Reload and try again.") };
 }
 
 export async function saveTrail(u: User, caseId: string, rawPins: unknown, rawHolds: unknown, note: string): Promise<ActionResult & { version: number }> {

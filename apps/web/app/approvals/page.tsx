@@ -1,7 +1,7 @@
 import { DeadlinesDue, holdsDue } from "@/components/DeadlinesDue";
 import Link from "next/link";
 import { requireUser } from "@/lib/server/auth";
-import { desk, briefFor, cleanGroup, ROLE_LABEL } from "@/lib/server/desk";
+import { desk, briefFor, cleanGroup, quickSigned, sentBackBefore, ROLE_LABEL } from "@/lib/server/desk";
 import { answersFor } from "@/lib/server/ask";
 import { learningView, lessonsOf, LEARN_AFTER, topUpOf, upstreamOf } from "@/lib/server/coworker";
 import { LearningPanel } from "@/components/LearningPanel";
@@ -40,9 +40,9 @@ export default async function Approvals() {
     const topUp = own ?? (up !== null && up > 0 ? up : null);
     return { by: userById(x.by)?.name ?? x.by, draft: x.draft ? say(x.draft.choice, x.draft.amount) : null, final: say(x.choice, x.amount), topUp, upstream: own === null && topUp !== null,
       changed: own === null && up === null && (x.changedAfterAi || Boolean(x.draft && (x.draft.choice !== x.choice || x.draft.amount !== x.amount))),
-      reviewed: x.reviewed, reason: x.reason, note: x.note || null,
+      reviewed: x.reviewed === "agree" && quickSigned(x.holderCall) ? "unopened" : x.reviewed, reason: x.reason, note: x.note || null,
       call: x.holderCall ? { role: ROLE_LABEL[x.holderCall.role], scalpel: x.holderCall.scalpel ? ROLE_LABEL[x.holderCall.scalpel as "mule"] : null, cited: x.holderCall.cited.map((c) => c.startsWith("fact:clue:") ? c.slice(10) : c.startsWith("fact:") ? c.slice(5) : c),
-        why: x.holderCall.reason || null, review: x.holderCall.review ? when(x.holderCall.review) : null, overdue: Boolean(x.holderCall.review && x.holderCall.review < d.now), fair: x.holderCall.draft,
+        why: x.holderCall.reason || null, review: x.holderCall.review ? when(x.holderCall.review) : null, overdue: Boolean(x.holderCall.review && x.holderCall.review < d.now), fair: x.holderCall.draft, how: x.holderCall.how === "list" ? "Signed from the list, without opening the account." : quickSigned(x.holderCall) ? "Signed with the small group, without opening the account." : null,
         mismatch: x.holderCall.check?.ok === false ? x.holderCall.check.fact : null } : null };
   };
   // What the officer did with Scalpel's draft, as one more answer for Vikram's Ask Scalpel (first, so it wins ties).
@@ -76,7 +76,7 @@ export default async function Approvals() {
         traced: inr(v.traced), withinTraced: p.amount <= v.traced, rules: p.kind === "HOLD" ? suggestion(v).text : null,
         score: v.a.score ? `${Math.round(v.a.score.muleScore * 100)}/100: ${muleClues(v, d.now).join(" · ")}` : null,
         officerChoice: null, reason: x?.reason ?? null, note: (x ? x.note : p.note) || null,
-        review: p.kind === "HOLD" ? hideTrap(holdReview(d, p.pid)) : null, seed: Boolean(p.seed),
+        backBefore: p.kind === "HOLD" && sentBackBefore(d, p), review: p.kind === "HOLD" ? hideTrap(holdReview(d, p.pid)) : null, seed: Boolean(p.seed),
         split: p.kind === "RETURN" ? (p.split ?? []).map((l) => ({ name: l.name, complaint: l.complaint, amount: inr(l.amount) })) : null, order: p.order ? p.order.ref : null,
         brief: p.kind === "HOLD" ? briefOf(p.pid) : null, ask: p.kind === "HOLD" ? [officerAnswer(priyaOf(p.pid)), ...answersFor(v, p.caseId, { choice: "HOLD", amount: p.amount }, { now: d.now, lessons: { ...lessonsOf(d), after: LEARN_AFTER }, brief: true, ...(() => { const ai = aiView(v, d.now, d.fri.get(v.phone?.msisdn ?? "")?.band); return { network: (ai.network ?? []).map((x) => x.label), clues: ai.clues, clash: ai.clash, sure: ai.confidence, unsure: ai.clash ? [ai.clash] : [] }; })() })] : null, saved: p.kind === "HOLD" ? savedOf(p.pid) : null, priya: p.kind === "HOLD" ? priyaOf(p.pid) : null,
       };
@@ -84,25 +84,28 @@ export default async function Approvals() {
   ];
   const g = cleanGroup(d, u.id);
   const nameOf = (pid: string) => holderName(m.accounts.get(d.proposals.find((p) => p.pid === pid)!.account)!.a);
-  const spotLf = g.spot ? d.findings.get(g.spot) : undefined;
   const clean = g.spot ? {
     pids: g.pids, spot: g.spot, spotName: nameOf(g.spot),
-    state: !spotLf || spotLf.by !== u.id ? "todo" as const : findsProblem(spotLf.findings) ? "problem" as const : "ok" as const,
     total: inr(g.pids.reduce((t, pid) => t + d.proposals.find((p) => p.pid === pid)!.amount, 0)),
-    unopened: g.pids.filter((pid) => decOf(pid)?.reviewed === "unopened").length,
   } : null;
+  // What needs him most comes first: a flag, a reason the data doesn't back, or a hold he sent back before. Then the
+  // other holds by amount, then releases, returns, overrules and the sample holds, and the clean group last.
+  const rank = (i: ApprovalItem) => i.pid && g.pids.includes(i.pid) ? (i.pid === g.spot ? 3 : 4)
+    : i.kind !== "HOLD" || i.seed ? 2
+    : i.backBefore || i.priya?.call?.mismatch || i.brief?.some((c) => !c.pass) ? 0 : 1;
+  items.sort((a, b) => rank(a) - rank(b) || (b.amount ?? 0) - (a.amount ?? 0));
   return (
     <div>
       <h1>{items.length ? `${items.length} waiting for you` : holdsDue(d).length ? "Nothing to approve" : "Nothing waiting"}</h1>
-      <p className="mt-1 max-w-[760px] muted">Nothing is held until you approve it. Answer the checks Scalpel flags on each brief, then decide.</p>
+      <p className="mt-1 max-w-[760px] muted">Nothing is held until you approve it. Answer the checks that need you, then approve or send back.</p>
       <DeadlinesDue d={d} />
-      <div className="mt-4"><LearningPanel view={learningView(d)} compact /></div>
       {(() => {
         const cs = [...new Set(items.map((x) => x.caseId).filter(Boolean))] as string[];
         const show = cs.filter((c) => d.intakes.has(c) || d.handovers.has(c));
         return show.length ? <div className="mt-4 space-y-2">{show.map((c) => <OfficerWork key={c} d={d} caseId={c} open={false} />)}</div> : null;
       })()}
-      <div className="mt-5" data-testid="pending-list">{items.length > 0 ? <ApprovalBoard items={items} clean={clean} /> : <p className="sheet p-4 text-[14px] muted">When the officer proposes a hold or overrules the AI, it lands here.</p>}</div>
+      <div className="mt-5" data-testid="pending-list">{items.length > 0 ? <ApprovalBoard items={items} clean={clean} /> : <p className="sheet p-4 text-[14px] muted">Priya acts next: when she sends a plan or a release, it lands here.</p>}</div>
+      <div className="mt-6"><LearningPanel view={learningView(d)} compact /></div>
       {done.length > 0 && (
         <section className="mt-10 max-w-[760px]">
           <h2>Recently decided</h2>

@@ -399,7 +399,7 @@ const truth = (k: BriefKey, r: BriefRecord) => (k === "path" ? r.pathOk : k === 
 /** Checks where Scalpel's pass/flag is wrong on this hold. Server only: never sent to the page. */
 export const aiWrong = (r: BriefRecord, L: Lessons): BriefKey[] => BRIEF_KEYS.filter((k) => aiPass(k, r, L) !== truth(k, r));
 
-export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; to: string; amount: number; id: string } | null, police: { issuer: string; asked: string }, left: number, L: Lessons, changed = false): BriefCheck[] {
+export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; to: string; amount: number; id: string } | null, police: { issuer: string; asked: string }, left: number, L: Lessons, changed: "amount" | "both" | null = null): BriefCheck[] {
   const fact: Record<BriefKey, string> = {
     path: step ? `First step: ${step.from} → ${step.to}, ${inr(step.amount)} (${step.id})` : "No pinned payment leads into this account.",
     amount: `Hold ${inr(r.hold)} · victims' money here ${inr(r.traced)}${r.fair != null && r.fair !== r.traced ? (r.upstream ? ` (Scalpel's fair share ${inr(r.fair)} ${r.traced >= r.fair ? "+" : "−"} ${inr(Math.abs(shownDiff(r.traced, r.fair)))} from mule calls upstream)` : ` (own money spent first; fair share ${inr(r.fair)})`) : ""}`,
@@ -416,7 +416,7 @@ export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; t
   if (r.defect && truth("police", r)) says.police[0] = `The bank may hold on its own grounds; the request itself has a defect (${r.defect}).`;
   // A request for the whole account is flagged in plain words: the hold stays at the victims' money traced here.
   if (/whole account/.test(police.asked)) { says.police[0] += ` It asks for the whole account: the hold covers only the ${inr(r.traced)} of victims' money traced here.`; says.police[1] += " It also asks for the whole account."; }
-  const checks = BRIEF_KEYS.map((k) => { const pass = aiPass(k, r, L); return { key: k, title: BRIEF_TITLE[k], pass, says: says[k][pass ? 0 : 1], fact: fact[k], must: !pass || (changed && (k === "path" || k === "amount")), spot: false }; });
+  const checks = BRIEF_KEYS.map((k) => { const pass = aiPass(k, r, L); return { key: k, title: BRIEF_TITLE[k], pass, says: says[k][pass ? 0 : 1], fact: fact[k], must: !pass || (changed !== null && k === "amount") || (changed === "both" && k === "path"), spot: false }; });
   const passed = checks.filter((c) => c.pass);
   if (passed.length) {
     const k = parseInt(createHash("sha256").update(`brief:${pid}`).digest("hex").slice(0, 8), 16) % passed.length;

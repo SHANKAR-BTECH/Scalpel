@@ -2,14 +2,15 @@
 import { AskScalpel, type AskAnswer } from "./AskScalpel";
 /**
  * The supervisor's review of one hold, with Scalpel as co-worker. Scalpel's brief comes first: four checks, each
- * passed or flagged, each with its key fact on one line and the evidence one click away. He answers Agree or
- * Disagree on every flagged check and on one passed check picked at random (he can answer any other). Scalpel then
- * drafts the decision note from his answers; he edits it and decides. Going against his own answers needs a reason.
+ * passed or flagged, each with its key fact on one line. The checks that need him (flagged ones, one passed check
+ * picked at random, and the amount when a mule call moved it) have their evidence open; he answers Fine or Problem.
+ * His answers pick the one button, Approve or Send back, with a drafted note; it saves his review and the decision
+ * together. Going the other way needs his own written reason.
  */
 import { useEffect, useRef, useState } from "react";
-import { Bot, Check, ChevronDown, Shuffle, TriangleAlert } from "lucide-react";
+import { Bot, Check, ChevronDown, Circle, Shuffle, TriangleAlert } from "lucide-react";
 import { ActForm } from "./ActForm";
-import { approveCleanAction, decideAction, reviewBriefAction } from "@/app/actions";
+import { reviewDecideAction } from "@/app/actions";
 import type { HoldReview as Review } from "@/lib/server/review";
 import type { BriefCheck, BriefKey } from "@/lib/server/coworker";
 import type { Findings } from "@/lib/server/findings";
@@ -26,44 +27,71 @@ export interface PriyaWork { by: string; draft: string | null; final: string; ch
   /** The top-up comes from mule calls on other accounts upstream, not a call on this one. */
   upstream?: boolean; reviewed: string | null; reason: string; note: string | null;
   /** Her call on who holds the money: what she cited, Scalpel's own read, and a review date for "can't tell yet". */
-  call?: { role: string; scalpel: string | null; cited: string[]; why: string | null; review: string | null; overdue: boolean; fair: number;
+  call?: { role: string; scalpel: string | null; cited: string[]; why: string | null; review: string | null; overdue: boolean; fair: number; how?: string | null;
     /** Her standard reason didn't match the account's record: the fact that disagrees. */
     mismatch?: string | null } | null }
 
 export function HoldReview({ pid, r, brief, saved, priya, ask, group = null }: { pid: string; r: Review; brief: BriefCheck[]; saved: SavedReview | null; priya: PriyaWork | null; ask?: AskAnswer[] | null;
-  /** This hold is the clean group's picked one: once his saved review finds nothing wrong, approving here approves the group. */
+  /** This hold is the clean group's picked one: when his answers find nothing wrong, approving here approves the group. */
   group?: { pids: string[] } | null }) {
-  // Flagged checks show their evidence from the start, so he reads before he answers. Nothing is locked.
-  const [open, setOpen] = useState<Set<string>>(() => new Set(brief.filter((c) => !c.pass).map((c) => c.key)));
-  const [seen, setSeen] = useState<Set<string>>(() => new Set(brief.filter((c) => !c.pass).map((c) => c.key)));
+  // The checks that need him show their evidence from the start, so he reads before he answers.
+  const must = brief.filter((c) => c.must);
+  const [open, setOpen] = useState<Set<string>>(() => new Set(must.map((c) => c.key)));
+  // Kept apart on the record: evidence he opened himself, and evidence that was open already and came on his screen.
+  const [viewed, setViewed] = useState<string[]>([]);
+  const [shown, setShown] = useState<string[]>([]);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!root.current || typeof IntersectionObserver === "undefined") return;
+    const o = new IntersectionObserver((es) => es.forEach((e) => {
+      const k = (e.target as HTMLElement).dataset.evidence!;
+      if (e.isIntersecting) setShown((x) => (x.includes(k) ? x : [...x, k]));
+    }), { threshold: 0.3 });
+    root.current.querySelectorAll("[data-evidence]").forEach((el) => o.observe(el));
+    return () => o.disconnect();
+  }, []);
   const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(brief.map((c) => [c.key, saved?.answers[c.key]?.verdict ?? ""])));
-  useEffect(() => { if (saved) setV(Object.fromEntries(brief.map((c) => [c.key, saved.answers[c.key]?.verdict ?? ""]))); }, [saved, brief]);
+  const [notes, setNotes] = useState<Record<string, string>>(() => Object.fromEntries(brief.map((c) => [c.key, saved?.answers[c.key]?.note ?? ""])));
   const t0 = useRef(Date.now());
   const [secs, setSecs] = useState(0);
   useEffect(() => { const t = setInterval(() => setSecs(Math.round((Date.now() - t0.current) / 1000)), 1000); return () => clearInterval(t); }, []);
-  const left = brief.filter((c) => c.must && !v[c.key]);
-  // Unsaved changes: decide opens again once they are saved.
-  const dirty = saved ? brief.some((c) => (saved.answers[c.key]?.verdict ?? "") !== (v[c.key] ?? "")) : brief.some((c) => v[c.key]);
-  // His answers, read against Scalpel's pass/flag as he saw it when he answered (a later lesson never changes them).
-  const passOf = (c: BriefCheck) => saved?.passAt?.[c.key] ?? c.pass;
-  const problems = saved ? brief.filter((c) => (passOf(c) ? saved.answers[c.key]?.verdict === "disagree" : saved.answers[c.key]?.verdict !== "disagree")) : [];
+  // On the record an answer agrees or disagrees with Scalpel; on screen it is always Fine or Problem.
+  const fineIs = (c: BriefCheck) => (c.pass ? "agree" : "disagree"), problemIs = (c: BriefCheck) => (c.pass ? "disagree" : "agree");
+  const left = must.filter((c) => !v[c.key]);
+  const problems = brief.filter((c) => v[c.key] === problemIs(c));
+  const names = (l: BriefCheck[]) => l.map((c) => c.title.toLowerCase()).join(", ");
+  const answered = brief.filter((c) => v[c.key]), rest = brief.filter((c) => !v[c.key]);
+  const waits = left.length ? `Answer ${names(left)} first: Fine or Problem.` : null;
+  // His answers decide the main button; the other way is one small link and needs his own written reason.
+  const [flip, setFlip] = useState(false);
+  const [flag, setFlag] = useState(false);
+  const back = problems.length > 0 !== flip;
+  const key = problems.map((c) => c.key).join("+");
+  useEffect(() => setFlip(false), [key]);
+  const all = group && !problems.length ? group.pids : null;
+  const [code, setCode] = useState("");
   const draftCode = problems[0] ? CODE_OF[problems[0].key] : "";
-  const draftNote = problems.length ? `Scalpel's draft: ${problems.map((c) => c.fact).join(" ")}` : "Checked with Scalpel's brief: path, amount, income and police request hold.";
-  const [code, setCode] = useState(draftCode);
   useEffect(() => setCode(draftCode), [draftCode]);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => setNote(null), [key, flip]);
+  const drafted = flip ? "" : problems.length ? problems.map((c) => c.fact).join(" ") : `Checked ${names(answered)}: fine.`;
+  const words = note ?? drafted;
+  const fields: Record<string, string | number> = { pid, viewed: viewed.join(","), shown: shown.join(","), seconds: secs };
+  for (const c of brief) { fields[`v_${c.key}`] = v[c.key] ?? ""; fields[`n_${c.key}`] = v[c.key] === problemIs(c) ? notes[c.key] ?? "" : ""; fields[`was_${c.key}`] = c.pass ? "pass" : "flag"; }
+  const reasonLeft = flip && words.trim().length < 10 ? (back ? "You found no problem: say why it goes back (at least 10 letters)." : "Your answers found a problem: say why you approve it anyway (at least 10 letters).") : null;
 
   return (
-    <div className="mt-4 space-y-3" data-testid="hold-review">
+    <div ref={root} className="mt-4 space-y-3" data-testid="hold-review">
       {priya && (
         <div className={`rounded-xl px-3 py-2.5 text-[13.5px] ${priya.changed ? "bg-[var(--warn-tint)]" : "bg-[var(--surface-2,#f7f8fa)]"}`} data-testid="priya-strip">
           <p className="label">{priya.by}&apos;s work</p>
           {priya.draft ? (
             <p className="mt-0.5">{priya.topUp ? <span data-testid="top-up">Scalpel&apos;s fair share <b>{priya.draft.replace(/^hold /, "")}</b> + <b>{inr(priya.topUp)}</b> {priya.upstream ? "from mule calls upstream" : `from the mule call ${priya.by} signed`}.</span>
               : priya.changed ? <>Scalpel drafted <b>{priya.draft}</b>; {priya.by} changed it to <b>{priya.final}</b>. Why: {priya.reason}{priya.note ? ` (“${priya.note}”)` : ""}.</>
-              : <>Scalpel drafted <b>{priya.draft}</b>; {priya.by} {priya.reviewed === "agree" ? "reviewed it and agreed" : priya.reviewed === "unopened" ? "sent it as drafted without opening it" : "kept it"}.{priya.note ? ` “${priya.note}”` : ""}</>}</p>
+              : <>Scalpel drafted <b>{priya.draft}</b>; {priya.by} {priya.reviewed === "agree" ? "reviewed it and agreed" : priya.reviewed === "unopened" ? "sent it as drafted" : "kept it"}.{priya.note ? ` “${priya.note}”` : ""}</>}</p>
           ) : <p className="mt-0.5">{priya.by} proposed <b>{priya.final}</b>. {priya.reason}{priya.note ? ` (“${priya.note}”)` : ""}</p>}
           {priya.call && (
-            <p className="mt-1" data-testid="priya-call">Her call: <b>{priya.call.role}</b>{priya.call.scalpel && priya.call.scalpel !== priya.call.role ? ` (Scalpel read ${priya.call.scalpel.toLowerCase()})` : ""}. Cited: {priya.call.cited.join(", ")}.{priya.call.why ? ` Why: ${priya.call.why}.` : ""}
+            <p className="mt-1" data-testid="priya-call">Her call: <b>{priya.call.role}</b>{priya.call.scalpel && priya.call.scalpel !== priya.call.role ? ` (Scalpel read ${priya.call.scalpel.toLowerCase()})` : ""}. Cited: {priya.call.cited.join(", ")}.{priya.call.why ? ` Why: ${priya.call.why}.` : ""}{priya.call.how ? ` ${priya.call.how}` : ""}
               {priya.call.mismatch && <span className="block font-semibold text-[var(--bad)]" data-testid="reason-mismatch">Priya&apos;s reason doesn&apos;t match the data: {priya.call.mismatch}.</span>}
               {priya.call.review && <span className={priya.call.overdue ? " font-semibold text-[var(--bad)]" : ""}> Review by {priya.call.review}{priya.call.overdue ? " (overdue)" : ""}.</span>}</p>
           )}
@@ -71,74 +99,66 @@ export function HoldReview({ pid, r, brief, saved, priya, ask, group = null }: {
       )}
 
       <div className="rounded-2xl border border-[var(--line)]">
-        <p className="flex items-center gap-1.5 border-b border-[var(--line)] px-3 py-2 label"><Bot size={13} aria-hidden />Scalpel&apos;s review brief: {brief.filter((c) => !c.pass).length ? `${brief.filter((c) => !c.pass).length} flagged` : "nothing flagged"}, {brief.filter((c) => c.must).length} for you to answer</p>
-        <ActForm action={reviewBriefAction} hidden={{ pid }} label={saved ? "Save my changed answers" : "Save my review"} testid="save-review" disabled={left.length > 0 || (Boolean(saved) && !dirty)} className="space-y-0">
-          <input type="hidden" name="viewed" value={[...seen].join(",")} />
-          <input type="hidden" name="seconds" value={secs} />
-          {brief.map((c) => {
-            const isOpen = open.has(c.key);
-            return (
-              <div key={c.key} className="border-b border-[var(--line)] px-3 py-2.5" data-testid={`brief-${c.key}`} data-pass={c.pass ? "yes" : "no"} data-must={c.must ? "yes" : "no"}>
-                <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
-                  <span className={`mt-0.5 ${c.pass ? "text-[var(--good)]" : "text-[var(--warn)]"}`}>{c.pass ? <Check size={16} aria-hidden /> : <TriangleAlert size={16} aria-hidden />}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="font-semibold">{c.title}</span>
-                    {c.must && !c.spot && <span className="chip chip-warn ml-2">Needs your answer</span>}
-                    {c.spot && <span className="chip chip-blue ml-2 inline-flex items-center gap-1" data-testid="brief-spot"><Shuffle size={11} aria-hidden />Random check</span>}
-                    <span className="block text-[13.5px]">{c.says}</span>
-                    <span className="block text-[12.5px] muted" data-testid="brief-fact">{c.fact}</span>
-                  </span>
-                  <button type="button" className="btn btn-sm" onClick={() => { setOpen((o) => { const n = new Set(o); if (isOpen) n.delete(c.key); else n.add(c.key); return n; }); setSeen((s) => new Set(s).add(c.key)); }} aria-expanded={isOpen} data-testid={`open-${c.key}`}>
-                    {isOpen ? "Hide evidence" : "Open evidence"} <ChevronDown size={14} className={`inline transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
-                  </button>
-                </div>
-                {isOpen && (
-                  <div className="mt-2 rounded-xl border border-[var(--line)] px-3 py-3 text-[13.5px]">
-                    {VIEW[c.key] === "path" && <PathView r={r} />}
-                    {VIEW[c.key] === "amount" && <StatementView r={r} />}
-                    {VIEW[c.key] === "police" && <PoliceView r={r} />}
-                    {VIEW[c.key] === "impact" && <ImpactView r={r} />}
-                  </div>
-                )}
-                <div className="mt-2 flex flex-wrap items-center gap-3 pl-7 text-[13px]">
-                  <label className="inline-flex items-center gap-1.5"><input type="radio" name={`v_${c.key}`} value="agree" checked={v[c.key] === "agree"} onChange={() => setV((x) => ({ ...x, [c.key]: "agree" }))} data-testid={`agree-${c.key}`} />{c.pass ? "Yes, it's fine" : "Yes, that's a problem"}</label>
-                  <label className="inline-flex items-center gap-1.5"><input type="radio" name={`v_${c.key}`} value="disagree" checked={v[c.key] === "disagree"} onChange={() => setV((x) => ({ ...x, [c.key]: "disagree" }))} data-testid={`disagree-${c.key}`} />{c.pass ? "No, there's a problem" : "No, it's fine"}</label>
-                  {v[c.key] === "disagree" && <input name={`n_${c.key}`} className="input flex-1 py-1.5" placeholder="What did you see? (optional)" defaultValue={saved?.answers[c.key]?.note ?? ""} data-testid={`note-${c.key}`} />}
-                </div>
+        <p className="flex items-center gap-1.5 px-3 py-2 label"><Bot size={13} aria-hidden />Scalpel&apos;s review brief: {brief.filter((c) => !c.pass).length ? `${brief.filter((c) => !c.pass).length} flagged` : "nothing flagged"}, {must.length} for you to answer</p>
+        {[...must, ...brief.filter((c) => !c.must)].map((c) => {
+          const isOpen = open.has(c.key), ans = v[c.key];
+          return (
+            <div key={c.key} className="border-t border-[var(--line)] px-3 py-2.5" data-testid={`brief-${c.key}`} data-pass={c.pass ? "yes" : "no"} data-must={c.must ? "yes" : "no"}>
+              <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+                {/* A check that waits for him never wears a tick: the tick is his, or Scalpel's on a check it settled. */}
+                <span className={`mt-0.5 ${ans === problemIs(c) || (!ans && !c.pass) ? "text-[var(--warn)]" : ans || !c.must ? "text-[var(--good)]" : "text-[var(--muted)]"}`}>{ans === problemIs(c) || (!ans && !c.pass) ? <TriangleAlert size={16} aria-hidden /> : ans || !c.must ? <Check size={16} aria-hidden /> : <Circle size={16} aria-hidden />}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="font-semibold">{c.title}</span>
+                  {!c.pass && <span className="chip chip-warn ml-2">Flagged</span>}
+                  {c.spot && <span className="chip chip-blue ml-2 inline-flex items-center gap-1" data-testid="brief-spot"><Shuffle size={11} aria-hidden />Random check</span>}
+                  <span className="block text-[13.5px]">{c.says}</span>
+                  <span className="block text-[12.5px] muted" data-testid="brief-fact">{c.fact}</span>
+                </span>
+                <button type="button" className="btn btn-sm" onClick={() => { setOpen((o) => { const n = new Set(o); if (isOpen) n.delete(c.key); else n.add(c.key); return n; }); if (!isOpen) setViewed((x) => (x.includes(c.key) ? x : [...x, c.key])); }} aria-expanded={isOpen} data-testid={`open-${c.key}`}>
+                  {isOpen ? "Hide evidence" : "Open evidence"} <ChevronDown size={14} className={`inline transition-transform ${isOpen ? "rotate-180" : ""}`} aria-hidden />
+                </button>
               </div>
-            );
-          })}
-          <div className="px-3 pt-3">{left.length > 0 && <p className="text-[12.5px] muted" data-testid="answers-left">Answer {left.map((c) => c.title.toLowerCase()).join(", ")} to save.</p>}</div>
-        </ActForm>
+              {isOpen && (
+                <div className="mt-2 rounded-xl border border-[var(--line)] px-3 py-3 text-[13.5px]" data-evidence={c.must ? c.key : undefined} data-testid={`evidence-${c.key}`}>
+                  {VIEW[c.key] === "path" && <PathView r={r} />}
+                  {VIEW[c.key] === "amount" && <StatementView r={r} />}
+                  {VIEW[c.key] === "police" && <PoliceView r={r} />}
+                  {VIEW[c.key] === "impact" && <ImpactView r={r} />}
+                </div>
+              )}
+              {(c.must || isOpen || ans) && (
+                <div className={`mt-2 flex flex-wrap items-center gap-2 text-[13px] ${flag && c.must && !ans ? "w-fit rounded-lg ring-2 ring-[var(--bad)]" : ""}`}>
+                  {([["Fine", fineIs(c)], ["Problem", problemIs(c)]] as const).map(([say, val]) => (
+                    <label key={say} className={`inline-flex cursor-pointer items-center gap-1.5 rounded border px-3 py-1.5 ${ans === val ? "border-[var(--fg)] bg-[var(--hi)] font-semibold" : "border-[var(--line-strong)] bg-white"}`}>
+                      <input type="radio" name={`answer-${pid}-${c.key}`} checked={ans === val} onChange={() => setV((x) => ({ ...x, [c.key]: val }))} data-testid={`${val}-${c.key}`} />{say}
+                    </label>
+                  ))}
+                  {ans === problemIs(c) && <input className="input flex-1 py-1.5" aria-label={`What you saw on ${c.title.toLowerCase()}`} placeholder="What did you see? (optional)" value={notes[c.key] ?? ""} onChange={(e) => setNotes((x) => ({ ...x, [c.key]: e.target.value }))} data-testid={`note-${c.key}`} />}
+                </div>
+              )}
+            </div>
+          );
+        })}
         {saved && saved.revised > 0 && <p className="px-3 pb-3 text-[12.5px]"><span className="chip chip-warn" data-testid="revised-chip">answers changed {saved.revised}×</span></p>}
       </div>
       {ask && ask.length > 0 && <AskScalpel answers={ask} testid="vikram-ask" />}
 
-      <div className="space-y-3 border-t border-[var(--line)] pt-4" data-testid="decide-area">
-        {!saved || dirty ? <p className="text-[13px] muted" data-testid="decide-locked">{saved ? "Save your changed answers, then decide." : "Answer the checks and save your review; then approve or send back."}</p> : (
-          <p className="rounded-xl bg-[var(--phone-tint)] px-3 py-2 text-[13.5px]" data-testid="draft-decision">
-            <span className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />Scalpel&apos;s draft decision, from your answers</span>
-            {problems.length ? <>Send back: {problems.map((c) => c.title.toLowerCase()).join(", ")}. Approving it anyway needs your written reason (Meera sees it).</> : <>Approve: every check holds on your answers.</>}
-          </p>
-        )}
-        <div className="flex flex-wrap items-start gap-3">
-          {group && saved && !dirty && !problems.length ? (
-            <ActForm action={approveCleanAction} hidden={{ pids: group.pids.join(",") }} label={`Approve all ${group.pids.length}`} testid="spot-clean-approve" pendingLabel="Approving…" className="flex flex-wrap items-center gap-2">
-              <input name="note" className="input w-72 py-2" data-testid="spot-clean-note" placeholder="One note for all of them (Meera sees it)" />
-            </ActForm>
-          ) : (
-          <ActForm action={decideAction} hidden={{ pid, approve: "yes", seconds: secs }} label="Approve" testid="approve" disabled={!saved || dirty} className="flex flex-wrap items-center gap-2">
-            <input key={`a-${saved?.revised}-${problems.length}`} name="note" defaultValue={saved && !problems.length ? draftNote : ""} placeholder={problems.length ? "Why approve anyway? (needed)" : "Note"} className="input w-72 py-2" data-testid="approve-note" />
-          </ActForm>
+      <div className="space-y-2 border-t border-[var(--line)] pt-4" data-testid="decide-area">
+        <p className="text-[13px]" data-testid="checked-line">{answered.length ? <>You checked: <b>{names(answered)}</b>.</> : "You have checked nothing yet."}{rest.length > 0 && <span className="muted"> Not checked by you: {names(rest)}.</span>}</p>
+        <ActForm key={back ? "back" : "approve"} action={reviewDecideAction} hidden={{ ...fields, approve: back ? "no" : "yes", code: back ? code : "", group: !back && all ? all.join(",") : "", note: words }}
+          label={back ? "Send back" : all ? `Approve all ${all.length}` : `Approve ${inr(r.sum.hold)}`} variant={back ? "danger" : "primary"} testid={back ? "reject" : all ? "spot-clean-approve" : "approve"} pendingLabel={back ? "Sending back…" : "Approving…"}
+          blocked={waits ?? (back && !code ? "Pick why you are sending it back." : reasonLeft)} onBlocked={() => setFlag(true)} className="space-y-2">
+          {!waits && (
+            <div className="flex flex-wrap gap-2">
+              {back && <select className="input max-w-[300px] py-2" value={code} onChange={(e) => setCode(e.target.value)} data-testid="back-code" aria-label="Why send it back">
+                <option value="">Why send it back?</option>
+                {CODES.map((x) => <option key={x}>{x}</option>)}
+              </select>}
+              <input className="input min-w-[260px] flex-1 py-2" aria-label={back ? "Note to the officer" : "Note"} value={words} onChange={(e) => setNote(e.target.value)} placeholder={flip ? "Your reason (Meera sees it)" : back ? "Note to the officer" : "Note (Meera sees it)"} data-testid={back ? "back-note" : all ? "spot-clean-note" : "approve-note"} />
+            </div>
           )}
-          <ActForm action={decideAction} hidden={{ pid, approve: "no", seconds: secs, code }} label="Send back" variant="danger" testid="reject" disabled={!saved || dirty} className="grid min-w-[300px] flex-1 gap-2">
-            <select className="input py-2" value={code} onChange={(e) => setCode(e.target.value)} data-testid="back-code" aria-label="Why send it back">
-              <option value="">Why send it back?</option>
-              {CODES.map((x) => <option key={x}>{x}</option>)}
-            </select>
-            <input key={`b-${saved?.revised}-${problems.length}`} name="note" defaultValue={problems.length ? draftNote : ""} placeholder="Note to Priya" className="input py-2" data-testid="back-note" />
-          </ActForm>
-        </div>
+        </ActForm>
+        {!waits && <button type="button" className="text-[13px] underline underline-offset-2" onClick={() => setFlip((x) => !x)} data-testid="decide-other">{flip ? "Go back" : back ? "Approve it anyway" : "Send it back instead"}</button>}
       </div>
       <p className="text-[12px] muted">Time on this hold: <span className="timer">{secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`}</span>. Compliance sees Scalpel&apos;s brief, your answers and any changes.</p>
     </div>

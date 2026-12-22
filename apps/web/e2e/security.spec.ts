@@ -89,7 +89,7 @@ test("sign-in never follows a path to another site", async ({ page }) => {
     await page.evaluate((v) => { const f = document.querySelector('[data-testid="login-priya"]')!.closest("form")!; const i = document.createElement("input"); i.type = "hidden"; i.name = "next"; i.value = v; f.appendChild(i); }, next);
     await page.getByTestId("login-priya").click();
     await page.waitForURL((u) => !u.pathname.startsWith("/login"));
-    expect(new URL(page.url()).host).toBe("localhost:4173");
+    expect(new URL(page.url()).host).toBe(`localhost:${process.env.E2E_PORT ?? 4173}`);
     await page.context().clearCookies();
   }
 });
