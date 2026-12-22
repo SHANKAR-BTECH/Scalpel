@@ -955,9 +955,8 @@ test("closing: every hold of a case goes back on an order, Vikram checks each sp
   expect(holds).toBeGreaterThan(0);
   for (let left = holds; left > 0; left--) {
     await reviewAndApprove(vikram);
-    await expect(vikram.getByTestId("flash")).toBeVisible({ timeout: 15_000 });
-    await vikram.goto("/approvals");
-    await expect(waiting).toHaveCount(left - 1);
+    // Stay until the approval itself has landed: leaving while "Review saved" is still on screen would cancel it.
+    await expect(waiting).toHaveCount(left - 1, { timeout: 15_000 });
   }
   // Money still on hold: the page says why the case can't close, and offers no button.
   await meera.goto("/assure");
