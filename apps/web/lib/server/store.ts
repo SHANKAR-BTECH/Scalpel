@@ -8,6 +8,7 @@
  */
 import { appendEntry, type AuditEntry, type Json } from "@scalpel/engine";
 import { checkAppend, GUARD } from "./guard";
+import { DeskError } from "./validate";
 
 export interface Note { id: number; at: number; to: string; text: string; link: string; read: boolean }
 export interface Clock { offsetMs: number; startedAt: number }
@@ -72,7 +73,14 @@ export class MemoryStore implements Store {
   private clk: Clock | null = null;
   private rev = 0;
   async chain() { return [...this.log]; }
-  async append(drafts: Draft[], check?: (chain: AuditEntry[]) => void) {
+  // One append at a time, as the database's lock does: hashing is async, so two at once would share a parent entry.
+  private queue: Promise<unknown> = Promise.resolve();
+  append(drafts: Draft[], check?: (chain: AuditEntry[]) => void): Promise<AuditEntry[]> {
+    const run = this.queue.then(() => this.appendNow(drafts, check));
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+  private async appendNow(drafts: Draft[], check?: (chain: AuditEntry[]) => void) {
     check?.(this.log);
     checkAppend(this.log.length, drafts.map((d) => d.payload));
     const out: AuditEntry[] = [];
@@ -208,7 +216,7 @@ export class PgStore implements Store {
         if (!/duplicate|unique/i.test(String(err))) throw err;
       }
     }
-    throw new Error("Too many people acted at once. Please try again.");
+    throw new DeskError("Too many people acted at once. Please try again.");
   }
   async notify(notes: Omit<Note, "id" | "read">[]) {
     await this.init();

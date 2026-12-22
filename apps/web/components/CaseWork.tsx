@@ -8,6 +8,7 @@ import type { Choice } from "@/lib/server/judge";
 import type { DraftRow } from "@/lib/server/coworker";
 import { useStill } from "./useStill";
 import { TrailGraph } from "./TrailGraph";
+import { SentBack } from "./SentBack";
 import { HolderWork, LastLine, useLast } from "./HolderWork";
 import { ActForm } from "./ActForm";
 import { cutArrowAction } from "@/app/actions";
@@ -39,7 +40,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
   // The account whose panel is open below (clicked in the groups or on the graph).
   const [focus, setFocus] = useState<string | null>(null);
   // Arrows can be ruled out (or put back) only until the plan is sent: after that the trail is fixed.
-  const canCut = trail?.source === "scalpel" && canDecide && done.length === 0;
+  const canCut = trail?.source === "scalpel" && canDecide && done.length === 0 && !rows.some((r) => r.returned);
   const key = trail ? `scalpel-traced:${caseId}` : "";
 
   const play = async () => {
@@ -131,7 +132,8 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
         </div>
       </section>
 
-      {rows.length > 0 && canDecide && <HolderWork last={last} caseId={caseId} rows={rows} cuts={cuts} now={now} open={focus} setOpen={(id) => { setFocus(id); if (id) setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ block: "nearest" }), 60); }} />}
+      {rows.some((r) => r.returned) && canDecide && <SentBack caseId={caseId} rows={rows.filter((r) => r.returned)} />}
+      {rows.length > 0 && canDecide && !rows.some((r) => r.returned) && <HolderWork last={last} caseId={caseId} rows={rows} cuts={cuts} now={now} open={focus} setOpen={(id) => { setFocus(id); if (id) setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ block: "nearest" }), 60); }} />}
       {rows.length > 0 && !canDecide && <p className="panel p-4 text-[14px] muted">The fraud officer is reviewing Scalpel&apos;s draft for {count(rows.length, "accounts")}.</p>}
       {rows.length === 0 && done.length > 0 && (
         <div className="panel p-4" data-testid="case-done">

@@ -3,7 +3,8 @@ import { traceIt } from "./intake";
 import { beforeEach, describe, expect, it } from "vitest";
 import { verifyChain } from "@scalpel/engine";
 import { MemoryStore, useStore } from "@/lib/server/store";
-import { closeCase, decide, desk, lockFindings, proposeHold, proposeReturn, runTrace, DeskError } from "@/lib/server/desk";
+import { closeCase, decide, decideAccount, desk, lockFindings, proposeHold, proposeReturn, runTrace, signoff, DeskError } from "@/lib/server/desk";
+import { draftPlan } from "@/lib/server/coworker";
 import { model, W } from "@/lib/server/world";
 import { userById } from "@/lib/users";
 import { steps, victimStatus, VICTIM_COMPLAINT } from "@/lib/server/victim";
@@ -70,6 +71,10 @@ describe("victim status from the live record", () => {
     expect(s.held).toBe(0);
 
     await expect(closeCase(priya, "CASE-001")).rejects.toThrow(DeskError);
+    // The other accounts of the case come first: settled by Priya, signed off by Vikram where they need it.
+    await expect(closeCase(meera, "CASE-001")).rejects.toThrow(/still to decide/);
+    for (const r of draftPlan(await desk(), "CASE-001", (x) => x).filter((x) => !x.emptied)) await decideAccount(priya, r.account, "NO_HOLD", "Other", "Settled for this test");
+    for (const x of (await desk()).decisions.filter((y) => y.caseId === "CASE-001" && y.open && y.needsSignoff && !y.signoff && !y.pid)) await signoff(vikram, x.did, true, "");
     await closeCase(meera, "CASE-001");
     await expect(closeCase(meera, "CASE-001")).rejects.toThrow(/Already/);
     d = await desk();

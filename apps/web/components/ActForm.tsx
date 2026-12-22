@@ -32,8 +32,15 @@ export function ActForm({ action, children, label, variant = "primary", size, cl
   const [miss, setMiss] = useState<string | null>(null);
   useEffect(() => { setMiss((m) => (m && blocked ? blocked : null)); }, [blocked]);
   useEffect(() => { if (state) { setShown(state); const t = setTimeout(() => setShown(null), 7000); return () => clearTimeout(t); } }, [state]);
+  // A press made before this code loaded was held by public/early.js: send it now, once, with the same checks.
+  const [live, setLive] = useState(false);
+  useEffect(() => { setLive(true); }, []);
+  useEffect(() => {
+    const f = form.current;
+    if (live && f?.hasAttribute("data-early")) { f.removeAttribute("data-early"); f.requestSubmit(); }
+  }, [live]);
   return (
-    <form data-outcome={pending ? undefined : miss ? "error" : shown ? (shown.ok ? "ok" : "error") : undefined} ref={form} autoComplete="off" className={className} onSubmit={(e) => {
+    <form data-act={live ? "on" : "wait"} data-outcome={pending ? undefined : miss ? "error" : shown ? (shown.ok ? "ok" : "error") : undefined} ref={form} autoComplete="off" className={className} onSubmit={(e) => {
       // Submit without React's automatic form reset, so typed values stay if the answer is "try again".
       e.preventDefault();
       // A second press while it is saving does nothing (the button is busy, never greyed out).

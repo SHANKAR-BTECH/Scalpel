@@ -49,3 +49,10 @@ jobs:
       - run: pnpm --filter web build
       - run: pnpm --filter web exec playwright install --with-deps chromium
       - run: pnpm --filter web e2e
+      # A failed browser test leaves a snapshot of the page as it stood: keep it, so a rare failure can be explained.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-browser-tests-${{ github.run_id }}-${{ github.run_attempt }}
+          path: apps/web/test-results
+          retention-days: 7

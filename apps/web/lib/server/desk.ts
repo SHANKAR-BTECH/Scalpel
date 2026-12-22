@@ -713,6 +713,14 @@ export function closeBlockers(d: Desk, caseId: string): string[] {
   if (live) out.push(`${live} ${live === 1 ? "hold is" : "holds are"} still active: return or release ${live === 1 ? "it" : "them"} first.`);
   const waiting = d.proposals.filter((p) => p.caseId === caseId && p.status === "pending").length;
   if (waiting) out.push(`${waiting} ${waiting === 1 ? "proposal is" : "proposals are"} still waiting for the supervisor.`);
+  // Work the officer or the supervisor still owes: a case isn't over because its first holds were settled.
+  if (rows.length) {
+    if (!d.trails.has(caseId)) out.push("The officer hasn't traced this case yet.");
+    const open = draftPlan(d, caseId, (x) => x).filter((r) => !r.emptied).length;
+    if (open) out.push(`${count(open, "accounts")} still to decide: the officer hasn't settled ${open === 1 ? "it" : "them"} yet.`);
+    const calls = d.decisions.filter((x) => x.caseId === caseId && x.open && x.needsSignoff && !x.signoff && !x.pid).length;
+    if (calls) out.push(`${count(calls, "calls")} still ${calls === 1 ? "waits" : "wait"} for the supervisor's sign-off.`);
+  }
   if (d.closed.has(caseId)) out.push("Already signed closed.");
   return out;
 }
@@ -736,11 +744,21 @@ export async function closeCase(u: User, caseId: string): Promise<ActionResult> 
 
 export interface ReviewInput { checks: string[]; spot: number | null; seconds: number; code: string }
 
-export async function decide(u: User, pid: string, approved: boolean, note: string, review: ReviewInput = { checks: [], spot: null, seconds: 0, code: "" }, batch: { size: number; spot: string } | null = null): Promise<ActionResult> {
+const refsOf = (c: AuditEntry[]) => new Set(c.filter((e) => e.type === "HOLD_PLACED").map((e) => String((e.payload as { ref?: string }).ref ?? "")));
+const REF_TAKEN = "Another hold took this reference at the same moment. Please try again.";
+/** The supervisor's decision. Two approvals at the same moment would work out the same hold reference (the number the
+ *  holder signs in with), so the one that lands second is worked out again on the longer record. */
+export async function decide(...args: Parameters<typeof decideOnce>): Promise<ActionResult> {
+  for (let n = 0; ; n++) {
+    try { return await decideOnce(...args); }
+    catch (e) { if (n >= 8 || !(e instanceof DeskError) || e.message !== REF_TAKEN) throw e; }
+  }
+}
+async function decideOnce(u: User, pid: string, approved: boolean, note: string, review: ReviewInput = { checks: [], spot: null, seconds: 0, code: "" }, batch: { size: number; spot: string } | null = null): Promise<ActionResult> {
   must(u.role === "supervisor", "Only the supervisor approves.");
   const s = await store();
   const now = await demoNow(s);
-  let msg = "";
+  let msg = "", newRef: string | null = null;
   const notes: { to: string; text: string; link: string }[] = [];
   const chain = await s.chain();
   const pre = fold(chain, now).proposals.find((p) => p.pid === pid);
@@ -780,8 +798,11 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
   const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [{ at: now, actor: u.id, type: "DECIDE", caseId: pre.caseId, payload: { pid, approved, note: why, ...(rv ? { review: rv } : {}) } }];
   if (approved && pre.kind === "HOLD") {
     const holdId = id("HOLD");
-    const seq = chain.length + 1;
+    const used = refsOf(chain);
+    let seq = chain.length + 1;
+    while (used.has(holdRef(seq))) seq++;
     const ref = holdRef(seq);
+    newRef = ref;
     drafts.push({ at: now, actor: u.id, type: "HOLD_PLACED", caseId: pre.caseId, payload: { pid, holdId, ref, account: pre.account, amount: pre.amount, requestId: v.request.id } });
     drafts.push({ at: now, actor: "system", type: "NOTICE_SENT", caseId: pre.caseId, payload: { holdId, ref, channel: "SMS and email" } });
     notes.push({ to: `holder:${ref}`, text: `SDB Bank: ${inr(pre.amount)} in your account is on hold because of a police request linked to a fraud complaint.${restIsFree(model().accounts.get(pre.account)!.balance, pre.amount) ? " The rest of your money is free to use." : ""} Reference ${ref}. Reply at the SDB Bank hold page.`, link: "/portal/status" });
@@ -808,6 +829,7 @@ export async function decide(u: User, pid: string, approved: boolean, note: stri
   await s.append(drafts, (c) => {
     const p = fold(c, now).proposals.find((x) => x.pid === pid);
     must(p && p.status === "pending", "Someone already decided this proposal.");
+    must(!newRef || !refsOf(c).has(newRef), REF_TAKEN);
   });
   await s.notify(notes.map((n) => ({ ...n, at: now })));
   return { message: msg };
@@ -1131,6 +1153,9 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
   const tr = d.trails.get(caseId);
   const rows = draftPlan(d, caseId, (id) => userById(id)?.name ?? id);
   must(rows.length > 0, "Nothing left to decide on this case.");
+  // A call the supervisor sent back is answered one by one (answerSendBack), never resent unchanged with a plan.
+  const back = rows.filter((r) => r.returned);
+  must(!back.length, `Answer the supervisor's note on ${back.map((r) => r.name).join(", ")} first.`);
   const calls = tr?.calls ?? {};
   const unsigned = rows.filter((r) => !calls[r.account] && !r.emptied);
   must(!unsigned.length, `Sign ${unsigned.map((r) => r.name).join(", ")} first.`);
@@ -1173,6 +1198,33 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
   return { message: `Plan sent: ${decided} account${decided === 1 ? "" : "s"} decided, ${holds} hold${holds === 1 ? "" : "s"} with Vikram.` };
 }
 
+/** The supervisor sent a call back: she answers it. Her calls and arrows stay as the plan recorded them; what she can
+ *  change is what happens to this account (a smaller or equal hold, no hold, or the request back to the police),
+ *  always with her answer in words. A new hold goes to the supervisor again. */
+export async function answerSendBack(u: User, caseId: string, account: string, choice: Choice, amount: number | null, answer: string): Promise<ActionResult> {
+  must(u.role === "officer", "Only the fraud officer decides on accounts.");
+  const { userById } = await import("@/lib/users");
+  const s = await store();
+  const d = fold(await s.chain(), await demoNow(s));
+  const prev = d.returned.get(account);
+  must(prev && prev.caseId === caseId && prev.signoff, "This account wasn't sent back.");
+  const text = answer.trim().slice(0, 400);
+  const boss = userById(prev.signoff.by)?.name.split(" ")[0] ?? "the supervisor";
+  must(text.length >= 10, `Answer ${boss}'s note in a few words (at least 10 letters).`);
+  must(choice !== "HOLD" || amount !== null, "Type the amount to hold.");
+  const r = draftPlan(d, caseId, (x) => userById(x)?.name ?? x).find((x) => x.account === account);
+  must(r, "That account isn't on this case's plan.");
+  const c = prev.holderCall as { role?: string } | null;
+  const above = choice === "HOLD" && amount! > r.draft;
+  const same = choice === r.choice && (choice !== "HOLD" || amount === r.amount);
+  const res = await decideAccount(u, account, choice, "Other", `Answer to ${boss}'s send-back: ${text}`, choice === "HOLD" ? amount : null, { choice, amount: choice === "HOLD" ? amount : null },
+    { draft: { choice: r.choice, amount: r.choice === "HOLD" ? r.draft : null }, draftAmount: r.draft, topUp: above ? (c?.role === "mule" ? "own" : "upstream") : null, reviewed: same ? "agree" : "change", holderCall: (prev.holderCall ?? null) as Json, method: c?.role === "mule" ? "own money first" : "fair share" }, false, caseId);
+  // A hold or an overrule already rings his bell; a plain "no hold" answers his note, so he hears that too.
+  const now = fold(await s.chain(), await demoNow(s)).decisionByAccount.get(account);
+  if (!now?.pid && !now?.needsSignoff) await s.notify([{ at: await demoNow(s), to: prev.signoff.by, link: `/case/${caseId}`, text: `${u.name} answered your note on ${r.name} (${caseId}): ${CHOICE_LABEL[choice].toLowerCase()}. "${text}"` }]);
+  return res;
+}
+
 export async function signoff(u: User, did: string, approved: boolean, note: string): Promise<ActionResult> {
   must(u.role === "supervisor", "Only the supervisor signs off.");
   const s = await store();
@@ -1196,7 +1248,7 @@ export async function uploadGrievance(u: User, holdId: string): Promise<ActionRe
   const now = await demoNow(s);
   const row = fold(await s.chain(), now).holds.find((h) => h.hold.id === holdId);
   must(row && row.reply && !row.grmUploaded && row.hold.state === "ACTIVE", "Nothing to upload for this hold.");
-  await s.append([{ at: now, actor: u.id, type: "GRM_UPLOADED", caseId: row.caseId, payload: { holdId, ref: row.ref } }]);
+  await s.append([{ at: now, actor: u.id, type: "GRM_UPLOADED", caseId: row.caseId, payload: { holdId, ref: row.ref } }], (c) => must(!fold(c, now).holds.find((h) => h.hold.id === holdId)?.grmUploaded, "Already sent to the police."));
   await s.notify([{ at: now, to: `holder:${row.ref}`, text: `Your explanation for ${row.ref} has been sent to the investigating police officer, who has 15 days to decide.`, link: "/portal/status" }]);
   return { message: `Explanation for ${row.ref} sent to the police grievance module. The officer's 15-day clock has started.` };
 }
@@ -1208,7 +1260,7 @@ export async function holderReply(ref: string, text: string, fileName: string): 
   must(row && row.hold.state === "ACTIVE", "This hold is not active.");
   must(!row.reply, "You have already sent an explanation.");
   must(text.trim().length >= 10, "Please write a few words about the payment.");
-  await s.append([{ at: now, actor: `holder:${ref}`, type: "REPLY_RECEIVED", caseId: row.caseId, payload: { holdId: row.hold.id, ref, text: text.trim().slice(0, 2000), fileName: fileName.slice(0, 120) } }]);
+  await s.append([{ at: now, actor: `holder:${ref}`, type: "REPLY_RECEIVED", caseId: row.caseId, payload: { holdId: row.hold.id, ref, text: text.trim().slice(0, 2000), fileName: fileName.slice(0, 120) } }], (c) => must(!fold(c, now).holds.find((h) => h.ref === ref)?.reply, "You have already sent an explanation."));
   await s.notify([{ at: now, to: "priya", text: `The holder of ${ref} sent an explanation${fileName ? ` with ${fileName}` : ""}. Upload it to the police grievance module within 7 days.`, link: "/holds" }]);
   return { message: "Thank you. Your explanation reached the bank's fraud officer." };
 }
@@ -2151,7 +2203,8 @@ export async function telcoRecheck(u: User, tid: string, outcome: string, note: 
   if (outcome === "linked") must(follow.length, "No new alert points back to this line yet. Watch another day instead.");
   const { ownWords } = await import("./tracecheck");
   if (outcome === "extended") must(ownWords(note), "Say in your own words what you are watching for (at least 6 words).");
-  await s.append([{ at: now, actor: u.id, type: "TELCO_RECHECK", caseId: a.cases[0] ?? "TELCO", payload: { tid, alert: a.id, outcome, note: (outcome === "linked" ? `Came back on ${follow.map((x) => x.id).join(", ")}. ` : "") + note.trim().slice(0, 300) } }]);
+  await s.append([{ at: now, actor: u.id, type: "TELCO_RECHECK", caseId: a.cases[0] ?? "TELCO", payload: { tid, alert: a.id, outcome, note: (outcome === "linked" ? `Came back on ${follow.map((x) => x.id).join(", ")}. ` : "") + note.trim().slice(0, 300) } }],
+    (c) => must(rechecksDue(fold(c, now)).some((x) => x.t.tid === tid && x.due === r.due), "Someone already re-checked this call."));
   return { message: outcome === "stopped" ? `Re-checked ${a.title}: no calls since the cut.` : outcome === "linked" ? `Re-checked ${a.title}: linked to ${follow.map((x) => x.id).join(", ")}.` : `Watching ${a.title} for another day.` };
 }
 
@@ -2168,7 +2221,8 @@ export async function handoffReply(u: User, hid: string, caseId: string, reply: 
   // "Held" is a statement Telco-A relies on: it names the money placed on this case, and is refused with none.
   const amount = d.holds.filter((x) => x.caseId === caseId && x.hold.state === "ACTIVE").reduce((t, x) => t + x.hold.amount, 0);
   must(reply !== "HELD" || amount > 0, "Nothing on this case is held yet. Answer once a hold is placed, or say the money had left.");
-  await s.append([{ at: now, actor: u.id, type: "HANDOFF_REPLY", caseId, payload: { hid, caseId, reply, late: now > h.due, ...(reply === "HELD" ? { amount } : {}) } }]);
+  await s.append([{ at: now, actor: u.id, type: "HANDOFF_REPLY", caseId, payload: { hid, caseId, reply, late: now > h.due, ...(reply === "HELD" ? { amount } : {}) } }],
+    (c) => must(!fold(c, now).handoffs.find((x) => x.hid === hid)?.replies[caseId], "Already answered."));
   const said = handoffSaid({ reply: reply as HandoffReply, amount: reply === "HELD" ? amount : undefined });
   await s.notify([{ at: now, to: h.by, text: `SDB Bank on ${caseId}: ${said}${now > h.due ? " (after the 2-hour clock)" : ""}.`, link: `/telco/${h.alert}` }]);
   return { message: `Sent to Telco-A: ${said}.` };
