@@ -4,7 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { headline, model, holderName } from "@/lib/server/world";
-import { caseMoney, allHere, heldOnCase } from "@/lib/server/money";
+import { caseMoney, caseLeft, allHere, heldOnCase } from "@/lib/server/money";
 import { ago, inr, inrShort, count } from "@/lib/format";
 import { SortSelect } from "@/components/SortSelect";
 import { DeadlinesDue } from "@/components/DeadlinesDue";
@@ -12,18 +12,20 @@ import { clockLeft } from "@/lib/format";
 
 const SORTS = {
   leaving: { label: "Live cases first, most money at risk per minute", fn: (_a: S, _b: S) => 0 },
-  money: { label: "Most victims' money not yet held", fn: (a: S, b: S) => b.open - a.open },
+  money: { label: "Most victims' money still to decide", fn: (a: S, b: S) => b.open - a.open },
   urgent: { label: "Most urgent (money × victims ÷ minutes)", fn: (a: S, b: S) => b.priority - a.priority },
   newest: { label: "Newest complaint", fn: (a: S, b: S) => b.lastReportAt - a.lastReportAt },
   victims: { label: "Most victims", fn: (a: S, b: S) => b.complaints.length - a.complaints.length },
   fastest: { label: "Money moves fastest", fn: (a: S, b: S) => a.minutesToCashOut - b.minutesToCashOut },
 } as const;
-type S = ReturnType<typeof model>["cases"][number] & { here: number; lastMoveAt: number | null; holding: string[]; held: number; open: number };
+type S = ReturnType<typeof model>["cases"][number] & { here: number; lastMoveAt: number | null; holding: string[]; held: number; open: number; waiting: number; free: number; worked: boolean };
 /** A case is "live" while its last ticket is under a day old: only then is "passes money on in ~N min" a real clock. */
 const LIVE_MS = 86_400_000;
 
-/** Golden hour first: live cases by money per minute, then the rest by money still here. */
+/** Golden hour first: live cases by money per minute, then the rest by money still to decide. A case with nothing left
+ *  for the officer to decide drops below every case that still needs her, live or not. */
 const atRiskFirst = (now: number) => (a: S, b: S) => {
+  if ((a.open > 0) !== (b.open > 0)) return a.open > 0 ? -1 : 1;
   const la = now - a.lastReportAt < LIVE_MS, lb = now - b.lastReportAt < LIVE_MS;
   if (la !== lb) return la ? -1 : 1;
   if (la) return b.open / Math.max(1, b.minutesToCashOut) - a.open / Math.max(1, a.minutesToCashOut);
@@ -37,9 +39,12 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   const m = model();
   const d = await desk();
   // Every figure here comes from the same calculation as the case page (lib/server/money.ts).
-  // Money already held is no longer leaving: the queue ranks on what is still here and not yet held.
+  // The queue ranks on the money in accounts nobody has decided yet: held money isn't leaving, and money she decided
+  // to leave free is not work.
   const cases: S[] = m.cases.map((c) => { const mo = caseMoney(d, c.id); const here = mo?.here ?? c.catchable; const heldAmt = heldOnCase(d, c.id, mo?.holding ?? []).amount;
-    return { ...c, here, lastMoveAt: mo?.lastMoveAt ?? null, holding: mo?.holding ?? [], held: heldAmt, open: Math.max(0, here - heldAmt) }; }).sort(key === "leaving" ? atRiskFirst(d.now) : SORTS[key].fn);
+    const left = caseLeft(d, c.id) ?? { notHeld: here, toDecide: here, waiting: 0 };
+    return { ...c, here, lastMoveAt: mo?.lastMoveAt ?? null, holding: mo?.holding ?? [], held: heldAmt, open: left.toDecide, waiting: left.waiting, free: Math.max(0, left.notHeld - left.toDecide - left.waiting),
+      worked: d.decisions.some((x) => x.caseId === c.id) || d.holds.some((x) => x.caseId === c.id) }; }).sort(key === "leaving" ? atRiskFirst(d.now) : SORTS[key].fn);
   const held = (c: S) => heldOnCase(d, c.id, c.holding).accounts;
   const hl = headline();
   const total = allHere(d);
@@ -50,7 +55,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1>{count(cases.length, "cases")} from {hl.complaints} complaints</h1>
-          <p className="mt-1 muted" data-testid="inbox-how">Tickets reach the bank on their own from the cybercrime portal (1930 helpline and cybercrime.gov.in). Scalpel groups tickets that paid the same accounts into one case and puts the most money at risk first. {inrShort(total)} of victims' money is still sitting in accounts at this bank.</p>
+          <p className="mt-1 muted" data-testid="inbox-how">Tickets reach the bank on their own from the cybercrime portal (1930 helpline and cybercrime.gov.in). Scalpel groups tickets that paid the same accounts into one case and puts cases with work left first, live ones on top. {inrShort(total)} of victims' money is still sitting in accounts at this bank.</p>
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor="sort" className="whitespace-nowrap text-[13px] muted">Sort by</label>
@@ -75,14 +80,17 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
           const live = d.now - c.lastReportAt < LIVE_MS;
           const soon = live && c.minutesToCashOut <= 60;
           return (
-            <Link key={c.id} href={`/case/${c.id}`} className={`card group block p-4 transition-shadow hover:shadow-md ${i === 0 && key === "leaving" ? "ring-2 ring-[var(--warn)]" : ""}`} data-testid="case-row" data-case={c.id}>
+            <Link key={c.id} href={`/case/${c.id}`} className={`card group block p-4 transition-shadow hover:shadow-md ${i === 0 && key === "leaving" && c.open > 0 ? "ring-2 ring-[var(--warn)]" : ""}`} data-testid="case-row" data-case={c.id}>
               <span className="flex items-center justify-between gap-2">
                 <span className="min-w-0"><span className="font-semibold">{c.scamType}</span> <span className="mono text-[12px] muted">{c.id}</span></span>
                 <ChevronRight size={16} className="shrink-0 text-[var(--muted)] transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden />
               </span>
               <span className="mt-3 block text-[12px] muted">Money still here</span>
               <span className="money block text-[26px] leading-tight text-[var(--accent-ink)]" data-testid="case-here">{inr(c.here)}</span>
-              {c.held > 0 && <span className="block text-[12.5px]" data-testid="case-open">{c.open > 0 ? <><b>{inr(c.open)}</b> not yet held</> : "All of it held"}</span>}
+              {c.worked && <span className="block text-[12.5px]" data-testid="case-open">{c.open >= 100 ? <><b>{inr(c.open)}</b> still to decide</>
+                : c.waiting >= 100 ? <><b>{inr(c.waiting)}</b> waits for the supervisor</>
+                : c.free >= 100 ? <>All decided · <b>{inr(c.free)}</b> left free</>
+                : c.held > 0 ? "All of it held" : "All decided"}</span>}
               <span className={`mt-2 inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-medium ${soon ? "bg-[var(--warn-tint)] text-[var(--warn-ink,#8a5a00)]" : "bg-[var(--surface-2,#f7f8fa)]"}`} data-testid="case-leaves">{live ? `Accounts pass money on in ~${c.minutesToCashOut} min` : c.lastMoveAt ? `Money last moved ${ago(c.lastMoveAt, d.now)}` : `Accounts usually pass money on in ~${c.minutesToCashOut} min`}</span>
               <span className="mt-3 block text-[13px] muted">{count(c.complaints.length, "victims")} · last ticket {ago(c.lastReportAt, d.now)}</span>
               <span className="mt-2 flex flex-wrap gap-1.5">

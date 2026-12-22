@@ -5,9 +5,9 @@ import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/server/auth";
 import { headline, model, W } from "@/lib/server/world";
 import { desk } from "@/lib/server/desk";
-import { allHere, holdBasis } from "@/lib/server/money";
+import { allHere, allLeft, holdBasis } from "@/lib/server/money";
 import { CountUp } from "@/components/CountUp";
-import { inr } from "@/lib/format";
+import { count, inr, inrShort } from "@/lib/format";
 import { Orbit } from "@/components/Orbit";
 
 export default async function Home() {
@@ -25,6 +25,8 @@ export default async function Home() {
   const spared = placed.reduce((t, x) => t + Math.max(0, (x.v.request.asksWholeAccount ? x.v.balance : Math.min(x.v.balance, x.v.request.amountRequested ?? 0)) - x.held), 0);
   const rig = W.rigs.reduce((a, b) => (b.sims.length > a.sims.length ? b : a));
   const { reported, catchable } = h;
+  // Holds are sized with the officer's mule calls, so the figure they compare with is shown beside the fair-share one.
+  const left = allLeft(d);
   return (
     <div className="landing">
       <section className="hero">
@@ -49,7 +51,7 @@ export default async function Home() {
                 <div><dt className="label">Fraud complaints</dt><dd className="money text-[30px]"><CountUp delay={0} value={h.complaints} /></dd></div>
                 <div><dt className="label">Linked into cases</dt><dd className="money text-[30px]"><CountUp delay={80} value={h.cases} /></dd></div>
                 <div><dt className="label">Victims reported</dt><dd className="money text-[30px]"><CountUp delay={160} value={reported} format="inrShort" /></dd></div>
-                <div><dt className="label">Victims&apos; money here</dt><dd className="money text-[30px]"><CountUp delay={240} value={catchable} format="inrShort" /></dd></div>
+                <div><dt className="label">Victims&apos; money here</dt><dd className="money text-[30px]"><CountUp delay={240} value={catchable} format="inrShort" /></dd>{left.calls > 0 && <dd className="text-[12px] muted" data-testid="live-with-calls">{inrShort(left.here)} with the officer&apos;s {count(left.calls, "mule calls")}</dd>}</div>
               </dl>
               <div className="held-grid" data-testid="live-headline">
                 <div><span className="ratio" aria-hidden style={{background: held + spared ? `conic-gradient(var(--ink) ${100 * held / (held + spared)}%,var(--good) 0)` : "var(--line)"}} /><p className="label">Victims&apos; money held</p><p className="money text-[22px]" data-testid="live-held"><CountUp delay={320} value={held} format="inr" /></p></div>

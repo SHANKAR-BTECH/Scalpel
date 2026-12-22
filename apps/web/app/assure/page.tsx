@@ -3,8 +3,8 @@ import { caseProof } from "@/lib/server/proof";
 import { fairnessReport, verifyChain } from "@scalpel/engine";
 import { requireUser } from "@/lib/server/auth";
 import { desk, closeBlockers } from "@/lib/server/desk";
-import { headline, model, policyNow } from "@/lib/server/world";
-import { allHere, caseMoney, holdBasis } from "@/lib/server/money";
+import { model, policyNow } from "@/lib/server/world";
+import { allLeft, caseMoney, holdBasis } from "@/lib/server/money";
 import { inr, pct, ago, count, day } from "@/lib/format";
 import { ActForm } from "@/components/ActForm";
 import { tamperAction, closeCaseAction } from "@/app/actions";
@@ -32,7 +32,7 @@ export default async function Assure() {
   // Every held account: the amount held against the victims' money the hold was sized on (the officer's live trace,
   // with her holder calls), the same figure as the hold check, Vikram's brief and the proof page.
   const heldRows = active.map((h) => ({ account: h.hold.account, held: h.hold.amount, traced: holdBasis(d, h.caseId, h.hold.account).traced, group: m.accounts.get(h.hold.account)!.a.holder.group }));
-  const hl = headline(new Map(heldRows.map((r) => [r.account, r.held])), allHere(d), new Map(heldRows.map((r) => [r.account, r.traced])));
+  const left = allLeft(d);
   const f = fairnessReport(heldRows);
   const overdue = active.filter((r) => r.clocks.some((c) => c.state === "EXPIRED")).length;
   const verified = policy.sources.filter((s) => s.verified).length;
@@ -395,7 +395,7 @@ export default async function Assure() {
               {heldRows.length === 0 && <tr><td colSpan={4} className="muted">No holds yet.</td></tr>}
             </tbody>
           </table>
-          <p className="mt-2 text-[12.5px] muted">Victims&apos; money still unheld across all cases: {inr(hl.unheld)} of {inr(hl.catchable)} ({pct(hl.unheld / Math.max(1, hl.catchable))}).</p>
+          <p className="mt-2 text-[12.5px] muted">Victims&apos; money still unheld across all cases: <b data-testid="unheld">{inr(left.notHeld)}</b> of {inr(left.here)} ({pct(left.notHeld / Math.max(1, left.here))}), counted account by account{left.calls ? ` with the officer's ${count(left.calls, "mule calls")}` : ""}.</p>
         </div>
       </section>
     </div>

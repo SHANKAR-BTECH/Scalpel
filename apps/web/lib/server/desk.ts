@@ -1142,7 +1142,7 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
   must(!spot || opened.has(spot.account), `Open ${spot?.name} first: Scalpel picked it for a random check.`);
   const warnings = (extra.warnings ?? []).map((w) => String(w).slice(0, 300)).slice(0, 10);
   must(!warnings.length || (extra.override ?? "").trim().length >= 5, "Scalpel's check before sending found something: write a short note on why you send anyway.");
-  let holds = 0;
+  let holds = 0, decided = 0;
   for (const r of rows) {
     const c = calls[r.account]!;
     if (!c) continue;
@@ -1161,6 +1161,7 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
     await decideAccount(u, r.account, r.choice, ROLE_REASON[c.role], note, r.choice === "HOLD" ? r.amount : null, topUp || upstream ? { choice: r.choice, amount: r.amount } : draft,
       { draft, topUp: upstream ? "upstream" : topUp ? "own" : null, reviewed: (c.scalpel && c.scalpel !== c.role) || (r.choice === "HOLD" && r.amount !== draft.amount && !topUp && !upstream) ? "change" : "agree", flagged: (r.flag !== null && !(r.model?.disagree && r.flag.startsWith(r.model.disagree))) || c.check?.ok === false, spot: r.spot, draftWrong: false, caught: false,
         holderCall: c as unknown as Json, method: c.role === "mule" ? "own money first" : "fair share", draftAmount: r.draft }, true, caseId);
+    decided++;
     if (r.choice === "HOLD") holds++;
   }
   const text = (extra.handover ?? "").trim().slice(0, 1500);
@@ -1169,7 +1170,7 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
   const signoffs = rows.filter((r) => { const dd = after.decisionByAccount.get(r.account); return Boolean(dd?.needsSignoff && !dd.pid); }).length;
   if (holds || signoffs) await s.notify([{ at: await demoNow(s), to: "vikram", link: "/approvals",
     text: `${u.name} sent the plan for ${caseId}: ${[holds && `${holds} hold${holds === 1 ? "" : "s"} to approve`, signoffs && `${signoffs} call${signoffs === 1 ? "" : "s"} to sign off`].filter(Boolean).join(" and ")}.` }]);
-  return { message: `Plan sent: ${rows.length} account${rows.length === 1 ? "" : "s"} decided, ${holds} hold${holds === 1 ? "" : "s"} with Vikram.` };
+  return { message: `Plan sent: ${decided} account${decided === 1 ? "" : "s"} decided, ${holds} hold${holds === 1 ? "" : "s"} with Vikram.` };
 }
 
 export async function signoff(u: User, did: string, approved: boolean, note: string): Promise<ActionResult> {
