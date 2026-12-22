@@ -98,4 +98,45 @@ describe("Telco-A: fewer presses, same record", () => {
     expect(myPieces(d, a.id, ravi.id).size).toBe(pieceKeys(a).length);
     expect(d.chain.filter((e) => e.type === "EVIDENCE_OPENED").every((e) => (e.payload as { together?: boolean }).together === true)).toBe(true);
   });
+  it("logs only the records that don't fit as read together, and one no-tie press as one press", async () => {
+    const { readShown, crossSample, paidHereOf, aiRuleCheck } = await import("@/lib/server/desk");
+    const { alertEvidence } = await import("@/lib/server/telcoevidence");
+    const a = alertById("RIG-1")!, odd = [...new Set(alertEvidence(a).exceptions.map((x) => x.piece as string).filter((k) => k !== "checks"))];
+    const other = pieceKeys(a).filter((k) => !odd.includes(k));
+    await expect(readShown(ravi, a.id, odd)).rejects.toThrow(/analyst/);
+    await readShown(imran, a.id, [...odd, ...other, "nonsense"]);
+    let d = await desk();
+    expect([...myPieces(d, a.id, imran.id).keys()].sort()).toEqual([...odd].sort());
+    expect(d.chain.filter((e) => e.type === "EVIDENCE_OPENED").every((e) => (e.payload as { together?: boolean }).together)).toBe(true);
+    const doubts = paidHereOf(a).filter((l) => !aiRuleCheck(a, l).pass).map((l) => l.key);
+    expect(doubts.length).toBeGreaterThan(1);
+    const picks = Object.fromEntries([...crossSample(a, imran.id).keys.map((k) => [k, "match"]), ...doubts.map((k) => [k, "notie"])]);
+    await crossCheckThenRun(imran, a.id, picks, {}, {}, { together: true });
+    d = await desk();
+    for (const k of doubts) expect(d.linkReviews.get(a.id)!.get(k)!.reason).toContain(`Set in one press for ${doubts.length} people`);
+  });
+  it("one answer to several red checks reaches the shift lead once, naming every check", async () => {
+    const { readShown, runAlertChecks, telcoDecide } = await import("@/lib/server/desk");
+    const { checkCall } = await import("@/lib/server/tracecheck");
+    const a = alertById("BIZ-1")!;
+    await readShown(imran, a.id, pieceKeys(a));
+    await runAlertChecks(imran, a.id);
+    const pins = (await desk()).traces.get(a.id)!.pins;
+    const { checkTrace } = await import("@/lib/server/tracecheck");
+    const cite = checkTrace(a.id, pins).pins.filter((m) => !m.against.includes("BAR_IMEI")).map((m) => m.key);
+    const reds = checkCall(a.id, pins, "BAR_IMEI", cite, {}).against;
+    expect(reds.length).toBeGreaterThan(1);
+    const words = "The company told us these SIMs were stolen last week";
+    await telcoDecide(imran, a.id, "BAR_IMEI", "Signals match the suggestion", "", false, { cite, answers: Object.fromEntries(reds.map((x) => [x.key, words])) });
+    const why = (await desk()).telcoPending.find((x) => x.alert === a.id)!.why.filter((w) => w.startsWith("Overrules"));
+    expect(why).toHaveLength(1);
+    for (const x of reds) expect(why[0]).toContain(x.label);
+  });
+  it("one press looks up every number on a police request, each logged on its own", async () => {
+    const { leaNumbers } = await import("@/lib/server/desk");
+    const { leaRequests } = await import("@/lib/server/lea");
+    const r = leaRequests().find((x) => x.numbers.length > 1)!;
+    await leaNumbers(imran, r.id);
+    expect((await desk()).leaChecks.filter((x) => x.req === r.id && x.kind === "number").map((x) => x.ref).sort()).toEqual([...r.numbers].sort());
+  });
 });

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ChevronLeft, Bot, Mail } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk, LEA_REASONS_FOR } from "@/lib/server/desk";
-import { leaById, leaPreRead, leaDay, LEA_MAX_DAYS } from "@/lib/server/lea";
+import { leaById, leaRequests, leaPreRead, leaDay, LEA_MAX_DAYS } from "@/lib/server/lea";
 import { ActForm } from "@/components/ActForm";
 import { LeaDecideForm } from "@/components/LeaDecideForm";
 import { leaOfficerAction, leaCallbackAction, leaNumberAction } from "@/app/actions";
@@ -23,6 +23,7 @@ export default async function PoliceRequest({ params }: { params: Promise<{ id: 
   const officer = [...checks].reverse().find((x) => x.kind === "officer");
   const callback = checks.find((x) => x.kind === "callback");
   const numberCheck = (n: string) => [...checks].reverse().find((x) => x.kind === "number" && x.ref === n);
+  const nextReq = leaRequests().filter((x) => !d.leaByReq.has(x.id)).sort((x, y) => y.receivedAt - x.receivedAt)[0];
   const days = Math.round((r.to - r.from) / 86_400_000);
   return (
     <div>
@@ -62,6 +63,7 @@ export default async function PoliceRequest({ params }: { params: Promise<{ id: 
             </div>
             <div className="mt-4 border-t border-[var(--line)] pt-3">
               <p className="font-medium">3 · Does each number belong to the case?</p>
+              {!lead && !done && r.numbers.filter((n) => !numberCheck(n)).length > 1 && <ActForm action={leaNumberAction} hidden={{ req: r.id, number: "all" }} label={`Look up all ${r.numbers.filter((n) => !numberCheck(n)).length} numbers`} variant="ghost" size="sm" testid="lea-number-all" className="mt-2" />}
               <ul className="mt-2 space-y-2 text-[13.5px]">
                 {r.numbers.map((n) => {
                   const c = numberCheck(n);
@@ -95,6 +97,7 @@ export default async function PoliceRequest({ params }: { params: Promise<{ id: 
             <h2>Your answer</h2>
             {done ? (
               <div className="mt-3 text-[13.5px]" data-testid="lea-done">
+                {!lead && nextReq && <Link href={`/telco/police/${nextReq.id}`} className="btn btn-phone btn-sm mb-3" data-testid="lea-next">Next request: {nextReq.officer}</Link>}
                 <p className="font-semibold">{OUT[done.outcome]}</p>
                 <p className="mt-1 muted">{done.reason}{done.note ? `: ${done.note}` : ""}</p>
                 {done.numbers.length > 0 && <p className="mt-1">{done.numbers.join(", ")} · {leaDay(done.from)} to {leaDay(done.to)}</p>}

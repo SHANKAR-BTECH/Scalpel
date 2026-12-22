@@ -275,12 +275,9 @@ async function pickCite(p: Page) {
 
 /** Opens each record that doesn't fit the alert (the only ones he must open). */
 async function readEvidence(p: Page) {
-  const rows = p.getByTestId("exception");
-  for (let i = 0; i < await rows.count(); i++) {
-    const d = rows.nth(i).locator("details");
-    if (!(await d.getAttribute("open"))) await rows.nth(i).getByTestId("open-piece").click();
-  }
-  await p.waitForTimeout(400);
+  // They lie open on the page; his save (or running the checks) says he read them. A button is left only when neither is.
+  if (await p.getByTestId("evidence-read").count()) await p.getByTestId("evidence-read").click();
+  await expect(p.locator("[data-testid=exception][data-read=no]")).toHaveCount(await p.getByTestId("run-checks").count() ? await p.locator("[data-testid=exception][data-read=no]").count() : 0, { timeout: 15_000 });
 }
 
 async function reset(browser: Browser, seeds: boolean) {

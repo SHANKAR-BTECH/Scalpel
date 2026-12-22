@@ -1587,7 +1587,7 @@ export function crossSample(a: AlertSource, uid: string, revs?: Map<string, Link
 }
 /** The cross-check in one save: each sample row is Match or No match (he never sees the AI's answer first), each
  *  doubt is Tie (his words) or No tie. Every row must be set; the rows were shown inline, so they count as opened. */
-export async function crossCheck(u: User, alertId: string, picks: Record<string, string>, words: Record<string, string>, codes: Record<string, string> = {}): Promise<ActionResult> {
+export async function crossCheck(u: User, alertId: string, picks: Record<string, string>, words: Record<string, string>, codes: Record<string, string> = {}, together = false): Promise<ActionResult> {
   must(u.role === "telco" && !isLead(u), "The trace is the analyst's: the shift lead reads it and signs or sends back the call.");
   const a = alertById(alertId);
   must(a, "Unknown alert.");
@@ -1607,6 +1607,9 @@ export async function crossCheck(u: User, alertId: string, picks: Record<string,
   must(!unset.length, `Set every row first: ${unset.map((k) => by(k).who).join(", ")}.`);
   const { ownWords } = await import("./tracecheck");
   const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [];
+  // "No tie" pressed once for every doubt: the record says so on each of them.
+  const noTies = doubts.filter((k) => picks[k] === "notie").length;
+  const oncePress = together && noTies > 1;
   for (const k of todo) {
     const l = by(k), pick = picks[k]!, w = (words[k] ?? "").trim();
     const caseId = l.caseId ?? a.cases[0] ?? "TELCO";
@@ -1626,7 +1629,7 @@ export async function crossCheck(u: User, alertId: string, picks: Record<string,
     } else {
       const clash = ruleoutCheck(a, l, "NO_TIE");
       must(!clash, `${l.who}: ${clash}`);
-      drafts.push({ at: now, actor: u.id, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "ruled-out", openedAt: now, code: "NO_TIE", reason: `Paid ${l.mins} min after the call: no tie to this line under the AI's own rule.` } });
+      drafts.push({ at: now, actor: u.id, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "ruled-out", openedAt: now, code: "NO_TIE", ...(oncePress ? { together: true } : {}), reason: `Paid ${l.mins} min after the call: no tie to this line under the AI's own rule.${oncePress ? ` Set in one press for ${noTies} people.` : ""}` } });
     }
   }
   await s.append(drafts);
@@ -1638,13 +1641,28 @@ export async function crossCheck(u: User, alertId: string, picks: Record<string,
 }
 /** Saving the cross-check, and then the checks run on their own once no row is left for him. A press he made, so the
  *  record says who ran them; if they can't run now, his answers stay saved and the page keeps its button. */
-export async function crossCheckThenRun(u: User, alertId: string, picks: Record<string, string>, words: Record<string, string>, codes: Record<string, string> = {}): Promise<ActionResult> {
-  const r = await crossCheck(u, alertId, picks, words, codes);
+export async function crossCheckThenRun(u: User, alertId: string, picks: Record<string, string>, words: Record<string, string>, codes: Record<string, string> = {}, opts: { together?: boolean; shown?: string[] } = {}): Promise<ActionResult> {
+  const r = await crossCheck(u, alertId, picks, words, codes, opts.together);
+  await readShown(u, alertId, opts.shown);
   const s = await store();
   const d = fold(await s.chain(), await demoNow(s));
   if (rowsLeft(d, alertById(alertId)!, u.id) || d.traces.get(alertId)?.pins.some((p) => p.kind === "police")) return r;
   try { await runAlertChecks(u, alertId); } catch { return r; }
   return { message: `${r.message} The checks ran too: see them below, then make your call.` };
+}
+/** The records that don't fit the alert lie open on his page. His press (saving his check, or running the checks) logs
+ *  them as read together, never one by one. Only those records count: any other piece is opened by hand. */
+export async function readShown(u: User, alertId: string, shown: string[] = []): Promise<ActionResult> {
+  must(u.role === "telco" && !isLead(u), "The analyst reads these records on the alert.");
+  const a = alertById(alertId);
+  must(a, "Unknown alert.");
+  const s = await store();
+  const now = await demoNow(s);
+  const mine = myPieces(fold(await s.chain(), now), a.id, u.id);
+  const fits = new Set<string>(alertEvidence(a).exceptions.map((x) => x.piece).filter((k) => k !== "checks"));
+  const drafts = [...new Set(shown)].filter((k) => fits.has(k) && !mine.has(k)).map((piece): EntryDraft => ({ at: now, actor: u.id, type: "EVIDENCE_OPENED", caseId: a.cases[0] ?? "TELCO", payload: { alert: a.id, piece, together: true } }));
+  if (drafts.length) await s.append(drafts);
+  return { message: "Records read." };
 }
 /** Rows of the cross-check that still wait for his answer. */
 export function rowsLeft(d: Desk, a: NonNullable<ReturnType<typeof alertById>>, uid: string): number {
@@ -1773,7 +1791,11 @@ export async function telcoDecide(u: User, alertId: string, action: string, reas
   // A second Telco-A analyst signs, on their own login, whenever: a red check was overruled (in his own words), the
   // step cuts off lines that look genuine, or it is high impact. Until then nothing happens on the network.
   const why = [
-    ...call.against.map((x) => `Overrules a red check: ${x.label} shows ${x.says}. ${u.name.split(" ")[0]}'s words: "${x.answer}"`),
+    // One answer given for several red checks is told once, with every check it covers.
+    ...[...new Set(call.against.map((x) => x.answer))].map((w) => {
+      const xs = call.against.filter((x) => x.answer === w), said = `${u.name.split(" ")[0]}'s words: "${w}"`;
+      return xs.length === 1 ? `Overrules a red check: ${xs[0]!.label} shows ${xs[0]!.says}. ${said}` : `Overrules ${xs.length} red checks with one answer: ${xs.map((x) => `${x.label} shows ${x.says}`).join("; ")}. ${said}`;
+    }),
     ...(radius.second ? [`Cuts off ${radius.genuine} line${radius.genuine === 1 ? "" : "s"} that look${radius.genuine === 1 ? "s" : ""} genuine.`] : []),
     ...(highImpact(a, act) ? [act === "BLOCK_ROUTE" ? "Blocks a whole gateway: every line on it." : `Bars a handset ${a.sims.length} SIMs have used.`] : []),
     ...paidOut.map((l) => { const r = dk.linkReviews.get(a.id)!.get(l.key)!; return `${r.recordsDisagree ? "Records disagree. " : ""}Rules out a paid link: ${l.who} paid ${inr(l.paid!)} after a call. Reason: ${RULEOUT_CODES[(r.code ?? "OTHER") as RuleoutCode] ?? "Other"}. ${u.name.split(" ")[0]}'s words: "${r.reason}"`; }),
@@ -2879,6 +2901,17 @@ export async function leaCallback(u: User, reqId: string): Promise<ActionResult>
 }
 
 /** Look one requested number up in Telco-A's records. Whether it belongs to the case is his call. */
+/** One press looks up every number on the request still without a look-up. Each look-up is logged on its own. */
+export async function leaNumbers(u: User, reqId: string): Promise<ActionResult> {
+  const { leaById } = await import("./lea");
+  const r = leaById(reqId);
+  must(r, "Unknown request.");
+  const s = await store();
+  const d = fold(await s.chain(), await demoNow(s));
+  const left = r.numbers.filter((n) => !d.leaChecks.some((x) => x.req === r.id && x.kind === "number" && x.ref === n));
+  for (const n of left) await leaNumber(u, reqId, n);
+  return { message: `${left.length} numbers looked up.` };
+}
 export async function leaNumber(u: User, reqId: string, msisdn: string): Promise<ActionResult> {
   const { r, s, now } = await leaState(u, reqId);
   const n = r.numbers.find((x) => tnorm(x) === tnorm(msisdn));

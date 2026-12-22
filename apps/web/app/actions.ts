@@ -149,7 +149,7 @@ export async function telcoDecideAction(_: Result | null, f: FormData) {
     { ceir: str(f, "ceir") === "on", cite: f.getAll("cite").map(String), rests: f.getAll("rests").map(String).slice(0, 2), answers, reply: str(f, "reply") || undefined }));
 }
 export async function runChecksAction(_: Result | null, f: FormData) {
-  return run(async () => D.runAlertChecks(await me(), str(f, "alert")));
+  return run(async () => { const u = await me(); await D.readShown(u, str(f, "alert"), f.getAll("shown").map(String)); return D.runAlertChecks(u, str(f, "alert")); });
 }
 export async function telcoSignoffAction(_: Result | null, f: FormData) {
   return run(async () => D.telcoSignoff(await me(), str(f, "sid"), str(f, "approve") === "yes", str(f, "note"),
@@ -377,7 +377,7 @@ export async function leaCallbackAction(_: Result | null, f: FormData) {
   return run(async () => D.leaCallback(await me(), str(f, "req")));
 }
 export async function leaNumberAction(_: Result | null, f: FormData) {
-  return run(async () => D.leaNumber(await me(), str(f, "req"), str(f, "number")));
+  return run(async () => str(f, "number") === "all" ? D.leaNumbers(await me(), str(f, "req")) : D.leaNumber(await me(), str(f, "req"), str(f, "number")));
 }
 export async function leaDecideAction(_: Result | null, f: FormData) {
   return run(async () => D.leaDecide(await me(), str(f, "req"), str(f, "outcome"), f.getAll("number").map(String), str(f, "from"), str(f, "to"), str(f, "reason"), str(f, "note")));
@@ -417,7 +417,11 @@ export async function acceptAiLinksAction(_: Result | null, f: FormData) {
 }
 export async function crossCheckAction(_: Result | null, f: FormData) {
   const pick = (p: string) => Object.fromEntries([...f.keys()].filter((k) => k.startsWith(p)).map((k) => [k.slice(p.length), str(f, k)]));
-  return run(async () => D.crossCheckThenRun(await me(), str(f, "alert"), pick("pick:"), pick("why:"), pick("code:")));
+  return run(async () => D.crossCheckThenRun(await me(), str(f, "alert"), pick("pick:"), pick("why:"), pick("code:"), { together: str(f, "together") === "yes", shown: f.getAll("shown").map(String) }));
+}
+/** He has read the records shown on the alert (when no other press of his is left to say so). */
+export async function readShownAction(_: Result | null, f: FormData) {
+  return run(async () => D.readShown(await me(), str(f, "alert"), f.getAll("shown").map(String)));
 }
 
 // History desk: keep a copy of finished work (survives a reset), delete your own, admin clears.

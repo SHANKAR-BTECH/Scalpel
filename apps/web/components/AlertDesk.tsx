@@ -6,6 +6,7 @@
  * login; so does any high-impact step. The workbench stays behind "Investigate more".
  */
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bot, Check, Users, X } from "lucide-react";
 import type { TAction } from "@/lib/server/telco";
@@ -26,7 +27,10 @@ export interface AlertDeskProps {
   checks: AutoCheck[] | null;
   /** Rows of the cross-check above still without his answer: the checks run when he saves the last one. */
   rowsLeft?: number;
-  options: { action: TAction; ready: boolean; missing: string[] }[];
+  /** The records that don't fit the alert, shown on the page and not yet logged as read: running the checks logs them. */
+  shown?: string[];
+  /** `stops`: a record that rules the step out. `reds`: red checks he would have to overrule. Known once the checks ran. */
+  options: { action: TAction; ready: boolean; missing: string[]; stops?: string | null; reds?: number }[];
   meanings: PinMeaning[];
   reportable: boolean; linked: { msisdn: string; name: string; caseId: string | null }[];
   pending: { gatewayCalls: number | null; sid: string; by: string; mine: boolean; action: string; why: string[]; at: string; overrules: boolean;
@@ -45,6 +49,8 @@ export interface AlertDeskProps {
     /** Why the ask came to him, in one line (shown on his panel). */
     whyAsk?: string } | null;
   sentBack: { by: string; note: string; to: string; mine: boolean } | null;
+  /** The next open alert, offered once this one waits for the shift lead. */
+  next?: { href: string; title: string } | null;
   decided: string | null;
   /** Signed in as the shift lead: he never decides; he makes his own call on an ask, then signs or sends it back. */
   lead?: boolean;
@@ -113,6 +119,7 @@ export function AlertDesk(p: AlertDeskProps) {
   const cite = useMemo(() => (act ? p.meanings.filter((m) => !m.against.includes(act)).map((m) => m.key) : []), [act, p.meanings]);
   // He points at the one or two things his call rests on, from what his trace holds.
   const [picked, setPicked] = useState<string[]>([]);
+  const [allChips, setAllChips] = useState(false);
   // A step that cuts no one off (keep live, re-verify) needs no "Rests on" pick: it rests on its own record.
   const citable = useMemo(() => (act && !LIGHT.includes(act) ? p.meanings.filter((m) => !m.against.includes(act) && m.positive) : []), [act, p.meanings]);
   const pickedNow = picked.filter((k) => citable.some((m) => m.key === k));
@@ -129,10 +136,14 @@ export function AlertDesk(p: AlertDeskProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, p.alert, tick]);
   const against = check?.against ?? [];
-  const reasons = [...(pre?.ravi ?? []).filter(Boolean), ...against.map(x => `you overrule the red check on ${x.label}`)];
+  // Several red checks of one call take one answer; it is recorded on each of them.
+  const one = against.length > 1;
+  const kinds = against.map((x) => x.label.split(": ")[0]!);
+  const names = [...new Set(kinds)].map((k) => { const n = kinds.filter((x) => x === k).length; return n > 1 ? `${k} on ${n} numbers` : k; }).join("; ");
+  const reasons = [...(pre?.ravi ?? []).filter(Boolean), ...(against.length ? [one ? `you overrule ${against.length} red checks` : `you overrule the red check on ${against[0]!.label}`] : [])];
   const needsSecond = !!act && reasons.length > 0;
   const signoff = needsSecond ? `Ravi Menon must sign. ${reasons.map(r => r[0]!.toUpperCase() + r.slice(1) + (r.endsWith(".") ? "" : ".")).join(" ")}` : "";
-  const blockers0 = !p.checks ? ["Run the checks first."] : !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : reason === "Other" && note.trim().length < 5 ? ["Explain your reason in the note."] : [...(check?.problems ?? []).filter((x) => !x.startsWith("Tick the pins")), ...(pre?.missing ?? []), ...(p.sentBack?.mine && !reply.trim() ? [`Answer ${p.sentBack.by.split(" ")[0]}'s note in a line first.`] : [])];
+  const blockers0 = !p.checks ? ["Run the checks first."] : !act ? ["Pick your call."] : !reason ? ["Pick a reason."] : reason === "Other" && note.trim().length < 5 ? ["Explain your reason in the note."] : [...(one && !answers[against[0]!.key]?.trim() ? [`Say once why the ${against.length} red checks don't change the call.`] : []), ...(check?.problems ?? []).filter((x, i, all) => !(x.startsWith("The records don't support") && all.findIndex((y) => y.startsWith("The records don't support")) !== i)).filter((x) => !x.startsWith("Tick the pins") && !(one && x.includes("To go ahead anyway"))), ...(one && answers[against[0]!.key]?.trim() && against.some((x) => !x.answer) ? ["Explain it in your own words (at least 6 words)."] : []), ...(pre?.missing ?? []), ...(p.sentBack?.mine && !reply.trim() ? [`Answer ${p.sentBack.by.split(" ")[0]}'s note in a line first.`] : [])];
   const blockers = blockers0.length || !act || !citable.length || pickedNow.length ? blockers0 : ["Point at 1 or 2 things your call rests on."];
   // Lightest step first: the page passes the options in Telco-A's one ladder order (LADDER).
   const order = p.options;
@@ -171,7 +182,7 @@ export function AlertDesk(p: AlertDeskProps) {
             </ul>
           ) : p.lead ? <p>Imran runs the checks.</p> : (
             <div className="mt-1.5 text-[13px]">
-              {p.rowsLeft ? <p data-testid="checks-wait">Save your check of the AI above ({p.rowsLeft} row{p.rowsLeft === 1 ? "" : "s"} left). The checks run with it, and then you pick your call here.</p> : <ActForm action={runChecksAction} hidden={{ alert: p.alert }} label="Run the checks" variant="phone" size="sm" testid="run-checks" pendingLabel="Checking…" />}
+              {p.rowsLeft ? <p data-testid="checks-wait">Save your check of the AI above ({p.rowsLeft} row{p.rowsLeft === 1 ? "" : "s"} left). The checks run with it, and then you pick your call here.</p> : <ActForm action={runChecksAction} hidden={{ alert: p.alert }} label="Run the checks" variant="phone" testid="run-checks" pendingLabel="Checking…">{(p.shown ?? []).map((k) => <input key={k} type="hidden" name="shown" value={k} />)}</ActForm>}
             </div>
           )}
         </div>
@@ -220,6 +231,7 @@ export function AlertDesk(p: AlertDeskProps) {
             <>
               <p className="font-semibold">{p.pending.mine ? `Waiting for Ravi Menon (shift lead) to sign: ${p.pending.action}` : `${p.pending.by.split(" ")[0]} asks you to sign: ${p.pending.action}`}</p>
               <p className="mt-0.5 text-[12.5px] muted">Asked by {p.pending.by}, {p.pending.at}. Nothing changes on the network until it is signed. The sign-off covers the trace as it stood when asked.</p>
+              {p.pending.mine && p.next && <Link href={p.next.href} className="btn btn-phone mt-2" data-testid="next-alert">Next alert: {p.next.title}</Link>}
               {p.pending.blind && <p className={`mt-1.5 rounded-xl px-3 py-2 text-[13px] ${p.pending.blind.same ? "bg-[var(--good-tint)]" : "bg-[var(--warn-tint)] text-[var(--warn)]"}`} data-testid="blind-result">
                 {p.pending.mine ? (p.pending.blind.same ? "The shift lead's own call matched: " : "The shift lead's own call was different: ") : (p.pending.blind.same ? "Your own call matched: " : p.pending.blind.differs === "national block (CEIR)" ? "Your call differs: national block (CEIR). Yours: " : "Your own call was different: ")}{p.pending.blind.action}. &ldquo;{p.pending.blind.note}&rdquo;</p>}
               <ul className="mt-1.5 list-disc pl-5 text-[13px]">{p.pending.why.map((w) => <li key={w}>{w}</li>)}</ul>
@@ -271,7 +283,7 @@ export function AlertDesk(p: AlertDeskProps) {
       ) : !p.checks ? null : (
         <ActForm action={telcoDecideAction} hidden={{ alert: p.alert }} label={needsSecond ? "Ask Ravi (shift lead) to sign" : "Record decision"} variant="phone" testid="desk-decide" className="mt-4 space-y-3" blocked={ready ? null : blockers[0] ?? "Checking…"}
           onBlocked={() => document.querySelector(blockers[0]?.startsWith("Open the evidence") || blockers[0]?.startsWith("Count it") ? "[data-testid=telco-evidence]" : blockers[0]?.startsWith("Give every paid link") ? "[data-testid=telco-trace]" : blockers[0]?.startsWith("Run the checks") ? "[data-testid=auto-checks]" : "[data-testid=desk-decide]")?.scrollIntoView({ block: "start", behavior: "smooth" })}>
-          <p className="label">Your call</p>
+          <p className="label">Pick one</p>
           {p.sentBack && <p className="rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13px] text-[var(--warn)]">{p.sentBack.by} sent {p.sentBack.mine ? "your" : `${p.sentBack.to}'s`} last call back: &ldquo;{p.sentBack.note}&rdquo;</p>}
           {p.sentBack?.mine && <input name="reply" value={reply} onChange={(e) => setReply(e.target.value)} placeholder={`Your answer to ${p.sentBack.by.split(" ")[0]} (one line, your words)`} className="input w-full py-2" data-testid="desk-reply" />}
           <fieldset className="grid gap-1.5 sm:grid-cols-2">
@@ -279,6 +291,8 @@ export function AlertDesk(p: AlertDeskProps) {
               <label key={o.action} className={`flex items-start gap-2 rounded-xl px-2.5 py-2 text-[13.5px] ${o.ready ? "cursor-pointer hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" : ""}`} data-testid={`desk-opt-${o.action}`}>
                 {o.ready ? <input type="radio" name="action" value={o.action} checked={act === o.action} onChange={() => { setAct(o.action); setAnswers({}); setCheck(null); setPre(null); if (o.action !== p.ai.suggest && reason === "Signals match the suggestion") setReason(""); }} className="mt-1 accent-[var(--phone)]" /> : <span className="mt-1 w-[13px] shrink-0" aria-hidden />}
                 <span>{label(o.action, ceir)}{o.action === p.ai.suggest && <span className="chip chip-grey ml-1.5">AI</span>}
+                  {o.ready && (o.stops ? <span className="chip chip-bad ml-1.5" data-testid="opt-records">Records rule it out</span> : o.reds ? <span className="chip chip-warn ml-1.5" data-testid="opt-records">{o.reds} red check{o.reds === 1 ? "" : "s"} against</span> : <span className="chip chip-good ml-1.5" data-testid="opt-records">Records allow it</span>)}
+                  {o.ready && o.stops && <span className="block text-[12px] text-[var(--bad)]">{o.stops}</span>}
                   {(() => { const h = p.hurt.find((x) => x.action === o.action); const g = h?.genuine ?? 0; return <span className={`block text-[12px] ${g ? "text-[var(--warn)]" : "muted"}`} data-testid="opt-cuts">{h?.line || (g ? `Cuts ${g} genuine line${g === 1 ? "" : "s"}` : "Cuts no genuine line")}{h?.second || h?.high ? " Needs the shift lead's signature." : ""}</span>; })()}
                   {!o.ready && <span className="block text-[12px] muted">Needs: {o.missing.join("; ")}. <a className="link" href={`/telco/work?alert=${p.alert}`} data-testid={`desk-find-${o.action}`}>Find it</a></span>}</span>
               </label>
@@ -295,17 +309,23 @@ export function AlertDesk(p: AlertDeskProps) {
           {act && citable.length > 0 && (
             <div data-testid="cite-chips">
               <p className="text-[13px]"><b>Rests on</b> (pick 1 or 2):</p>
-              <div className="mt-1 flex flex-wrap gap-1.5">{citable.map((m) => {
+              <div className="mt-1 flex flex-wrap gap-1.5">{(allChips ? citable : citable.slice(0, 6)).map((m) => {
                 const on = pickedNow.includes(m.key);
                 return <button key={m.key} type="button" className={`chip chip-wrap ${on ? "chip-good" : "chip-grey"}`} aria-pressed={on} data-testid="cite-chip"
                   onClick={() => setPicked((x) => on ? x.filter((k) => k !== m.key) : [...x.filter((k) => citable.some((c) => c.key === k)).slice(-1), m.key])}>{on && <Check size={11} aria-hidden />}{m.label}</button>;
-              })}</div>
+              })}{!allChips && citable.length > 6 && <button type="button" className="link text-[12.5px]" onClick={() => setAllChips(true)} data-testid="cite-more">{citable.length - 6} more</button>}</div>
             </div>
           )}
           {against.length > 0 && (
             <div className="space-y-2" data-testid="desk-against">
-              <p className="text-[13px] font-semibold text-[var(--bad)]">Red checks against this call</p>
-              {against.map((x) => (
+              <p className="text-[13px] font-semibold text-[var(--bad)]">Red check{one ? "s" : ""} against this call</p>
+              {one ? (
+                <label className="block text-[13px]">
+                  <span><b>{against.length} checks</b> speak against it ({names}): {[...new Set(against.map((x) => x.says))].join("; ")}. Why don&apos;t they change the call?</span>
+                  <textarea rows={2} className="input mt-1" value={answers[against[0]!.key] ?? ""} onChange={(e) => { const w = e.target.value; setAnswers(Object.fromEntries(against.map((x) => [x.key, w]))); }} data-testid="desk-answer" />
+                  {against.map((x) => <input key={x.key} type="hidden" name={`answer:${x.key}`} value={answers[x.key] ?? ""} />)}
+                </label>
+              ) : against.map((x) => (
                 <label key={x.key} className="block text-[13px]">
                   <span><b>{x.label}</b> shows {x.says}. Why doesn&apos;t it change the call?</span>
                   <textarea name={`answer:${x.key}`} rows={2} className="input mt-1" value={answers[x.key] ?? ""} onChange={(e) => setAnswers((a) => ({ ...a, [x.key]: e.target.value }))} data-testid="desk-answer" />
@@ -333,7 +353,7 @@ export function AlertDesk(p: AlertDeskProps) {
               <dl className="mt-1.5 grid gap-x-4 gap-y-1 text-[13px] sm:grid-cols-[150px_1fr]">
                 <dt>Reason</dt><dd>{reason}{note.trim() && ` — ${note.trim()}`}</dd>
                 {reply.trim() && <><dt>Your reply</dt><dd>{reply}</dd></>}
-                {against.map(x => <div className="contents" key={x.key}><dt>{x.label}</dt><dd>{answers[x.key]}</dd></div>)}
+                {one ? <><dt>{against.length} red checks</dt><dd>{answers[against[0]!.key]}</dd></> : against.map(x => <div className="contents" key={x.key}><dt>{x.label}</dt><dd>{answers[x.key]}</dd></div>)}
                 {pre.lines.map((x) => (
                   <div key={x.label} className="contents" data-testid="precheck-line" data-tone={x.tone}>
                     <dt className="font-medium">{x.label}</dt>
