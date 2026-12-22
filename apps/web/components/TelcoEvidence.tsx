@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { AlertTriangle, Check, FileSearch } from "lucide-react";
 import { ActForm } from "./ActForm";
-import { openEvidenceAction, telcoCountAction } from "@/app/actions";
+import { openAllEvidenceAction, openEvidenceAction, telcoCountAction } from "@/app/actions";
 import type { Evidence, PieceKey } from "@/lib/server/telcoevidence";
 
 export interface TelcoEvidenceProps {
@@ -20,6 +20,8 @@ export interface TelcoEvidenceProps {
   /** The count is no longer a gate: the blind sample is the cross-check. */
   hideCount?: boolean;
   locked: boolean;
+  /** Offer "Open all the evidence": every piece laid out below, one press (the shift lead's page). */
+  openAll?: boolean;
   /** The shift lead reads; the count is the analyst's own check, so he sees its result instead. */
   lead?: { analyst: string; result: string } | null;
   /** The analyst's page shows what doesn't fit as cards above, not here. */
@@ -37,8 +39,16 @@ export function TelcoEvidence(p: TelcoEvidenceProps) {
     if (!isOpen(k)) { setMine((m) => new Set(m).add(k)); void openEvidenceAction(p.alert, k).then(() => window.dispatchEvent(new Event("scalpel-evidence"))); }
     requestAnimationFrame(() => document.getElementById(`piece-${k}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   };
+  const [laid, setLaid] = useState(false);
+  const openEverything = () => {
+    setLaid(true);
+    setMine(new Set(p.ev.pieces.map((x) => x.key)));
+    void openAllEvidenceAction(p.alert).then(() => window.dispatchEvent(new Event("scalpel-evidence")));
+  };
   const n = p.ev.pieces.filter((x) => isOpen(x.key)).length;
-  const piece = p.ev.pieces.find((x) => x.key === show);
+  // The pieces that hold something that doesn't fit the alert come first when all are laid out.
+  const odd = new Set<string>(p.ev.exceptions.map((x) => x.piece));
+  const laidOut = laid ? [...p.ev.pieces].sort((a, b) => Number(odd.has(b.key)) - Number(odd.has(a.key))) : p.ev.pieces.filter((x) => x.key === show);
   const titleOf = (k: string) => p.ev.pieces.find((x) => x.key === k)?.title ?? "the checks";
   const lower = (k: string) => titleOf(k).toLowerCase().replace(/\bsim\b/, "SIM");
   const countPiece = p.ev.count.piece;
@@ -78,6 +88,7 @@ export function TelcoEvidence(p: TelcoEvidenceProps) {
         </table>
       </div>
 
+      {p.openAll && !laid && <button type="button" className="btn btn-sm mt-4" onClick={openEverything} data-testid="open-all-evidence">Open all the evidence ({p.ev.pieces.length})</button>}
       <div className="tool-tabs mt-4 !gap-5" role="tablist" data-testid="evidence-pieces">
         {p.ev.pieces.map((x) => (
           <button key={x.key} type="button" role="tab" aria-selected={show === x.key} onClick={() => open(x.key)} data-testid={`piece-${x.key}`} data-opened={isOpen(x.key) ? "yes" : "no"}
@@ -87,8 +98,8 @@ export function TelcoEvidence(p: TelcoEvidenceProps) {
         ))}
       </div>
 
-      {piece && (
-        <div id={`piece-${piece.key}`} className="mt-3 rounded-xl border border-[var(--line)] p-3" data-testid="evidence-piece" data-piece={piece.key}>
+      {laidOut.map((piece) => (
+        <div key={piece.key} id={`piece-${piece.key}`} className="mt-3 rounded-xl border border-[var(--line)] p-3" data-testid="evidence-piece" data-piece={piece.key}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <p className="font-semibold">{piece.title}</p>
             <p className="text-[12px] muted">{piece.source}{p.opened[piece.key] ? ` · you opened it ${p.opened[piece.key]}` : " · opened now"}</p>
@@ -104,7 +115,7 @@ export function TelcoEvidence(p: TelcoEvidenceProps) {
             </div>
           )}
         </div>
-      )}
+      ))}
 
       <div className="mt-4 rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3" data-testid="evidence-count" hidden={p.hideCount}>
         <p className="label">{p.lead ? `${p.lead.analyst}'s count` : "Count it yourself"}</p>

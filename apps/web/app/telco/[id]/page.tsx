@@ -23,7 +23,7 @@ import { alertTrace } from "@/lib/server/telcotrace";
 import { TelcoHandoffStatus } from "@/components/TelcoHandoff";
 import { AlertDesk } from "@/components/AlertDesk";
 import { RuleoutPanel } from "@/components/RuleoutPanel";
-import { reportableLinks, reviewsHash, needsLinkReason, highImpact, rechecksDue, RULEOUT_CODES, signoffNeeds, ruleoutFacts, fastKeeps, myPieces, myLinks, countLocked, COUNT_TRIES, evidenceGaps, FAST_BULK_MS, aiRuleCheck, crossSample, paidHereOf } from "@/lib/server/desk";
+import { reportableLinks, reviewsHash, needsLinkReason, highImpact, rechecksDue, RULEOUT_CODES, signoffNeeds, ruleoutFacts, fastKeeps, myPieces, myLinks, countLocked, COUNT_TRIES, evidenceGaps, FAST_BULK_MS, aiRuleCheck, crossSample, paidHereOf, rowsLeft, signsOnOwnReason } from "@/lib/server/desk";
 import { isLead, USERS } from "@/lib/users";
 import { alertHere } from "@/lib/server/telcotrace";
 import { pieceKeys, PIECE_TITLE } from "@/lib/server/telcoevidence";
@@ -71,6 +71,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
   const atMe = alertTrace(d, a, me.id);
   const requirements = lead && pendNow?.blind ? await signoffNeeds(d, pendNow, me.id) : null;
   const needs = requirements?.missing ?? [];
+  const ownReason = lead && pendNow?.blind ? await signsOnOwnReason(d, pendNow) : false;
   // The one next step, from the same gates the server checks.
   const next = (() => {
     if (t) return null;
@@ -200,8 +201,8 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         const counts = (d.telcoCounts.get(a.id) ?? []).filter((c) => c.by === (lead && !leadCounts ? analystId : me.id));
         const ok = counts.find((c) => c.ok);
         const wrong = counts.filter((c) => !c.ok && (!ok || c.at < ok.at)).length;
-        return <details className="card mt-5 p-4" id="records" data-testid="all-records" open={lead || undefined}><summary className="cursor-pointer"><h2 className="inline">All records</h2></summary><TelcoEvidence alert={a.id} ev={alertEvidence(a)} locked={Boolean(t)} hideExceptions={!lead && !t}
-          opened={Object.fromEntries([...mine.entries()].map(([k, v]) => [k, when(v)]))}
+        return <details className="fold mt-5" id="records" data-testid="all-records" open={lead || undefined}><summary className="cursor-pointer"><h2 className="inline">All records</h2> <span className="fold-hint">· calls, payments, switch log and SIM records behind the alert</span></summary><TelcoEvidence alert={a.id} ev={alertEvidence(a)} locked={Boolean(t)} hideExceptions={!lead && !t}
+          openAll={lead && !t} opened={Object.fromEntries([...mine.entries()].map(([k, v]) => [k, when(v)]))}
           strip={people.filter((uid) => uid !== me.id).map((uid) => `${first(uid)} ${myPieces(d, a.id, uid).size} of ${keys.length}`)}
           count={{ ok: Boolean(ok), typed: ok?.typed ?? null, wrong, locked: countLocked(d, a.id, me.id), left: Math.max(0, COUNT_TRIES - wrong) }}
           lead={lead && !leadCounts ? { analyst: first(analystId), result: hideAi ? (pendNow ? `${first(analystId)}'s count shows after you record your own call.` : `${first(analystId)}'s count shows when he asks you to sign and you have recorded your own call.`) : ok ? `${first(analystId)} counted ${ok.typed}: it matches the records${wrong ? ` (after ${wrong} wrong tr${wrong === 1 ? "y" : "ies"})` : ""}.` : countLocked(d, a.id, analystId) ? `${first(analystId)}'s count missed ${COUNT_TRIES} times and is locked: check this piece yourself.` : `${first(analystId)} has not counted it yet.` } : null} hideCount /></details>;
@@ -215,7 +216,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         // The graph's people show what the bank can still hold from each one's payment.
         const here = new Map(at.links.map((l) => [l.key, l]));
         const drawn = { ...view, people: view.people.map((n) => { const l = here.get(n.id); return l?.paid ? { ...n, sub: `paid ${inr(l.paid)} · ${l.stillHere ? `still at SDB Bank ${inr(l.stillHere)}` : "all gone"}` } : n; }) };
-        return <details className="card mt-5 p-4" id="full-record" data-testid="full-record" open={lead || work.state.misses.length >= 2 || undefined}><summary className="cursor-pointer"><h2 className="inline">Full record</h2></summary><div className="mt-3"><TelcoTrace alert={a.id} device={view.device} simCount={a.sims.length} view={drawn}
+        return <details className="fold mt-5" id="full-record" data-testid="full-record" open={lead || work.state.misses.length >= 2 || undefined}><summary className="cursor-pointer"><h2 className="inline">Full record</h2> <span className="fold-hint">· every link the AI drew, to keep or rule out one by one</span></summary><div className="mt-3"><TelcoTrace alert={a.id} device={view.device} simCount={a.sims.length} view={drawn}
           links={at.links.map((l) => ({ ...l, review: l.review && !hideAi ? { verdict: l.review.verdict, reason: l.review.reason, by: who(l.review.by), at: when(l.review.at), code: l.review.code ?? null, recordsDisagree: l.review.recordsDisagree,
             facts: l.paid && l.review.verdict === "ruled-out" && (l.review.code ?? "OTHER") === "OTHER" ? factsOf(l.key) : [], refused: l.review.verdict === "ruled-out" || l.review.putBack ? refusedOf(l.key) : [],
             putBack: Boolean(l.review.putBack), was: l.review.putBack ? (() => { const w = [...d.reviewLog].reverse().find((r) => r.alert === a.id && r.link === l.key && r.verdict === "ruled-out"); return w ? `${who(w.by)} had ruled it out (${CODE[w.code ?? "OTHER"] ?? "Other"}): "${w.reason}".` : null; })() : null } : null }))}
@@ -241,14 +242,14 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
           return <AlertDesk alert={a.id} title={a.title} labels={ACTION_LABEL} barLocal={actLabel("BAR_IMEI", false)} reasons={TREASONS} reasonsFor={TREASONS_FOR}
             ai={hideAi ? { suggest: a.options[0]!, confidence: 0, drivers: [] } : { suggest: a.ai.suggest, confidence: a.ai.confidence, drivers: a.ai.drivers }}
             hurt={a.options.map((o) => ({ action: o, genuine: blasts[o]!.genuine, line: LIGHT_STEPS.includes(o) ? (blasts[o]!.lines[0] ?? "").split(". ")[0]!.replace(/\.$/, "") + "." : blasts[o]!.lines[1] ?? blasts[o]!.lines[0] ?? "", second: blasts[o]!.second, high: highImpact(a, o) }))}
-            checks={ran ? autoChecks(a.id).checks : null}
+            checks={ran ? autoChecks(a.id).checks : null} rowsLeft={lead || t ? 0 : rowsLeft(d, a, me.id)}
             options={opts.map((x) => (hideAi ? { action: x.action, ready: true, missing: [] } : { action: x.action, ready: x.ready, missing: x.missing }))}
             meanings={hideAi ? [] : chk?.pins ?? []} reportable={a.reportable} linked={reportableLinks(d, a).map((l) => ({ msisdn: l.msisdn, name: l.name, caseId: l.caseId }))}
             pending={pend && pend.status === "pending" ? (() => {
               // Before the shift lead records his own call, the analyst's call is not sent to his screen at all.
               const hide = pend.by !== me.id && !pend.blind;
               return { sid: pend.sid, by: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id, gatewayCalls: !hide && pend.action === "BLOCK_ROUTE" && a.ai.suggest === "SUSPEND_TRUNK" ? a.calls.length : null, action: hide ? "" : actLabel(pend.action, pend.ceir), why: hide ? [] : pend.why, at: when(pend.at), overrules: !hide && pend.why.some((w) => w.startsWith("Overrules")),
-                blind: pend.blind ? { action: actLabel(pend.blind.action, pend.blind.ceir ?? pend.ceir), note: pend.blind.note, same: blindSame(pend), differs: blindDiff(pend) } : null, needs: lead && pend.blind ? needs : [], needLinks: lead && pend.blind ? (requirements?.links ?? []).map((k) => ({ key: k, who: atMe.links.find((l) => l.key === k)?.who ?? k })) : [], outs,
+                blind: pend.blind ? { action: actLabel(pend.blind.action, pend.blind.ceir ?? pend.ceir), note: pend.blind.note, same: blindSame(pend), differs: blindDiff(pend) } : null, ownReason: lead && Boolean(pend.blind) && ownReason, needs: lead && pend.blind ? needs : [], needLinks: lead && pend.blind ? (requirements?.links ?? []).map((k) => ({ key: k, who: atMe.links.find((l) => l.key === k)?.who ?? k })) : [], outs,
                 genuine: lead && pend.blind && pend.action === "BAR_IMEI" && a.kind === "IMEI" ? genuineInBar(a.value).map((g) => g.msisdn) : [] };
             })() : null}
             sentBack={pend && pend.status === "sent-back" ? { by: userById(pend.signedBy ?? "")?.name ?? "", note: pend.signNote ?? "", to: userById(pend.by)?.name ?? pend.by, mine: pend.by === me.id } : null}
@@ -313,8 +314,8 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
               done: done ? `${done.outcome === "stopped" ? "the calls stopped" : "they came back"}, recorded by ${first(done.by)} ${ago(done.at, d.now)}.${done.note ? ` ${done.note}` : ""}` : null };
           })() : null} /></div>;
       })()}
-      <details className="mt-5" open={Boolean(more) || Boolean(t)} data-testid="investigate">
-        <summary className="cursor-pointer text-[14px] font-medium">More tools</summary>
+      <details className="fold mt-5" open={Boolean(more) || Boolean(t)} data-testid="investigate">
+        <summary>More tools <span className="fold-hint">· look up any number, handset or shop yourself</span></summary>
       <div className="mt-3">
         {hideAi ? <p className="text-[13px] muted" data-testid="tools-hidden">The workbench shows the AI&apos;s suggestion and the analyst&apos;s pins: it opens {pendNow ? "after you record your own call" : "when the analyst asks you to sign and you have recorded your own call"}.</p> : <NumberTrace lead={lead}
           a={a} view={traceView(a)} labels={ACTION_LABEL} reasons={TREASONS} reasonsFor={TREASONS_FOR} now={d.now} trace={trace} needs={checkTrace(a.id, []).actions} packetAt={d.packets.get(a.id) ?? null}

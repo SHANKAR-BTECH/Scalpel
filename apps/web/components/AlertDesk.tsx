@@ -24,6 +24,8 @@ export interface AlertDeskProps {
   ai: { suggest: TAction; confidence: number; drivers: string[] };
   hurt: { action: TAction; genuine: number; line: string; second: boolean; high: boolean }[];
   checks: AutoCheck[] | null;
+  /** Rows of the cross-check above still without his answer: the checks run when he saves the last one. */
+  rowsLeft?: number;
   options: { action: TAction; ready: boolean; missing: string[] }[];
   meanings: PinMeaning[];
   reportable: boolean; linked: { msisdn: string; name: string; caseId: string | null }[];
@@ -32,6 +34,8 @@ export interface AlertDeskProps {
     blind: { action: string; note: string; same: boolean; differs?: string | null } | null;
     /** What the shift lead must still open before the server lets him sign (shown up front). */
     needs?: string[];
+    /** His own call matched and nothing needs explaining: his own reason stands for the signature. */
+    ownReason?: boolean;
     /** The people named in that list, each opening its row in the trace. */
     needLinks?: { key: string; who: string }[];
     /** Genuine lines inside a handset the bar would cut off: each opens its record, and the list clears. */
@@ -167,7 +171,7 @@ export function AlertDesk(p: AlertDeskProps) {
             </ul>
           ) : p.lead ? <p>Imran runs the checks.</p> : (
             <div className="mt-1.5 text-[13px]">
-              <ActForm action={runChecksAction} hidden={{ alert: p.alert }} label="Run the checks" variant="phone" size="sm" testid="run-checks" pendingLabel="Checking…" />
+              {p.rowsLeft ? <p data-testid="checks-wait">Save your check of the AI above ({p.rowsLeft} row{p.rowsLeft === 1 ? "" : "s"} left). The checks run with it, and then you pick your call here.</p> : <ActForm action={runChecksAction} hidden={{ alert: p.alert }} label="Run the checks" variant="phone" size="sm" testid="run-checks" pendingLabel="Checking…" />}
             </div>
           )}
         </div>
@@ -222,6 +226,8 @@ export function AlertDesk(p: AlertDeskProps) {
               {!p.pending.mine && (p.pending.needs?.length ?? 0) > 0 && (
                 <div className="mt-2 border-l-[3px] border-[var(--warn)] px-3 py-1.5 text-[13px]" data-testid="signoff-needs"><b>Before you sign:</b>
                   <ul className="list-disc pl-5">{p.pending.needs!.map((n) => <li key={n}>{withLinks(n, p.pending!.needLinks ?? [], p.pending!.genuine ?? [], openSim)}</li>)}</ul>
+                  {(p.pending.needLinks?.length ?? 0) > 1 && <button type="button" className="btn btn-sm mt-1" data-testid="open-need-links"
+                    onClick={() => p.pending!.needLinks!.forEach((x) => window.dispatchEvent(new CustomEvent("scalpel-open-link", { detail: x.key })))}>Open the {p.pending.needLinks!.length} links to check</button>}
                   <p className="text-[12px] muted">What you open counts at once. The server checks this list again when you press Sign.</p></div>
               )}
               {!p.pending.mine && Object.entries(simRec).map(([n, r]) => <p key={n} className="mt-1.5 border-l-[3px] border-[var(--line-strong)] px-3 py-1 text-[13px]" data-testid="genuine-record">{r}</p>)}
@@ -247,10 +253,10 @@ export function AlertDesk(p: AlertDeskProps) {
                         ))}
                       </div>
                     )}
-                    <label className="col-span-2 row-start-2 text-[13px]">
+                    {p.pending.ownReason ? <p className="col-span-2 row-start-2 text-[13px] muted" data-testid="own-reason">Your own call matched, so the reason you wrote goes on the signature.</p> : <label className="col-span-2 row-start-2 text-[13px]">
                       {p.pending.gatewayCalls ? `The AI says suspending the trunk stops all ${p.pending.gatewayCalls} calls. Why isn’t the trunk alone enough? Name the trunk in your answer.` : p.pending.overrules ? "Why doesn’t the red check change your call?" : "Why do you agree?"}
                       <input name="note" placeholder="Explain in your own words (at least six words)" maxLength={500} className="input mt-1 py-2" data-testid="signoff-why" />
-                    </label>
+                    </label>}
                   </ActForm>
                   <ActForm action={telcoSignoffAction} hidden={{ sid: p.pending.sid, approve: "no" }} label="Send back" variant="danger" testid="signoff-sendback" className="contents [&>button]:row-start-4 [&>button]:col-start-2 [&>p]:col-span-2">
                     <input name="note" placeholder="If sending back, tell Imran what to change" className="input col-span-2 row-start-3 py-2" data-testid="signoff-note" />
@@ -262,7 +268,7 @@ export function AlertDesk(p: AlertDeskProps) {
         </div>
       ) : p.lead ? (
         <p className="mt-4 text-[13px] muted" data-testid="lead-nothing">Nothing waits for your signature on this alert. The analyst decides it; you sign the big steps and spot-check calls made alone.</p>
-      ) : (
+      ) : !p.checks ? null : (
         <ActForm action={telcoDecideAction} hidden={{ alert: p.alert }} label={needsSecond ? "Ask Ravi (shift lead) to sign" : "Record decision"} variant="phone" testid="desk-decide" className="mt-4 space-y-3" blocked={ready ? null : blockers[0] ?? "Checking…"}
           onBlocked={() => document.querySelector(blockers[0]?.startsWith("Open the evidence") || blockers[0]?.startsWith("Count it") ? "[data-testid=telco-evidence]" : blockers[0]?.startsWith("Give every paid link") ? "[data-testid=telco-trace]" : blockers[0]?.startsWith("Run the checks") ? "[data-testid=auto-checks]" : "[data-testid=desk-decide]")?.scrollIntoView({ block: "start", behavior: "smooth" })}>
           <p className="label">Your call</p>
@@ -307,14 +313,14 @@ export function AlertDesk(p: AlertDeskProps) {
               ))}
             </div>
           )}
-          <div className="flex flex-wrap gap-3">
+          {act && <div className="flex flex-wrap gap-3">
             <select name="reason" aria-label="Reason for this decision" className="input max-w-[360px]" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="desk-reason">
               <option value="">Why (pick one)…</option>
               {fitting.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
             <input value={note} onChange={e => setNote(e.target.value)} placeholder={reason === "Other" ? "Your reason, in your words" : "Anything Ravi should know? (optional)"} className="input min-w-[200px] flex-1" data-testid="desk-note" />
             <input type="hidden" name="note" value={[citing.length ? `Citing: ${citing.join("; ")}.` : "", note.trim()].filter(Boolean).join(" ")} />
-          </div>
+          </div>}
           {p.reportable && p.linked.length > 0 && act && CUTS.includes(act) && (
             <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" name="report" className="mt-0.5" data-testid="desk-report" />
               <span>Report to DoT the {p.linked.length === 1 ? "phone" : `${p.linked.length} phones`} of accounts the bank signed as mules:

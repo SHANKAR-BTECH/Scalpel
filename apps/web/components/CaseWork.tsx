@@ -9,7 +9,7 @@ import type { DraftRow } from "@/lib/server/coworker";
 import { useStill } from "./useStill";
 import { TrailGraph } from "./TrailGraph";
 import { SentBack } from "./SentBack";
-import { HolderWork, LastLine, useLast } from "./HolderWork";
+import { HolderWork, LastLine, showPanel, useLast } from "./HolderWork";
 import { ActForm } from "./ActForm";
 import { cutArrowAction } from "@/app/actions";
 import { inr, inrShort, count } from "@/lib/format";
@@ -18,8 +18,8 @@ import { Scissors, X } from "lucide-react";
 export interface DoneItem { id: string; name: string; choice: Choice; agreed: boolean; status: string; changed: boolean }
 export interface PhoneHelp { device: string; victims: number; calls: number; band: string }
 export interface LiveStats { ms: number; txnsRead: number; payments: number; moves: number; hops: number; exits: number; reached: number; cleared: number; leftOut: number; movedOut: number; catchable: number;
-  /** Accounts holding under Rs 1,000 of it (too small to hold), and the figures with her mule calls. */
-  small?: number; withCalls?: { here: number; gone: number } | null }
+  /** Accounts holding under Rs 1,000 of it (too small to hold), and the figures before her mule calls. */
+  small?: number; before?: { here: number; gone: number } | null }
 export interface CutView { from: string; to: string; fromName: string; toName: string; reason: string }
 interface TraceInfo { ms: number; txnsRead: number; flows: number; hops: { hop: number; accounts: number; money: number }[]; movedOut: number; catchable: number }
 
@@ -37,7 +37,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
   const [reveal, setReveal] = useState<number | undefined>(undefined);
   const [playing, setPlaying] = useState(false);
   const [pick, setPick] = useState<{ from: string; to: string; amount: number } | null>(null);
-  // The account whose panel is open below (clicked in the groups or on the graph).
+  // The account whose panel is open (clicked in the groups or on the graph).
   const [focus, setFocus] = useState<string | null>(null);
   // Arrows can be ruled out (or put back) only until the plan is sent: after that the trail is fixed.
   const canCut = trail?.source === "scalpel" && canDecide && done.length === 0 && !rows.some((r) => r.returned);
@@ -86,7 +86,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
         <div className="mt-3 grid gap-4 xl:grid-cols-[1fr_320px]">
           <div className="min-w-0">
             <TrailGraph g={graph} reveal={shown} onEdge={canCut ? (e) => setPick(e) : undefined} picked={pick ? `${pick.from}>${pick.to}` : null}
-              focus={focus} onNode={canDecide && rows.length ? (id) => { if (rows.some((r) => r.account === id)) { setFocus(id); setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ block: "nearest" }), 60); } } : undefined} />
+              focus={focus} onNode={canDecide && rows.length ? (id) => { if (rows.some((r) => r.account === id)) { setFocus(id); showPanel(); } } : undefined} />
             {canCut && <p className="mt-2 text-[12.5px] muted">Click an account to open it. Click an arrow to rule a payment out as not scam money.</p>}
           </div>
           <div className="space-y-3">
@@ -110,7 +110,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
                 <li>Read {stats.txnsRead.toLocaleString("en-IN")} bank payments in <b>{stats.ms} ms</b> and followed the money across {count(stats.hops, "layers")}.</li>
                 <li>{count(stats.exits, "times")} money left the bank: <b className="money" data-testid="trace-gone">{inr(stats.movedOut)}</b> gone.</li>
                 <li><b className="money" data-testid="trace-here">{inr(stats.catchable)}</b> still here: <b data-testid="trace-accounts">{count(stats.reached, "accounts")}</b> hold {inr(1000_00)} or more{stats.small ? `, ${count(stats.small, "more")} hold less` : ""}.</li>
-                {stats.withCalls && <li data-testid="trace-with-calls">With {whose ? `${whose}'s` : "your"} mule calls: <b className="money">{inr(stats.withCalls.here)}</b> still here, <b className="money">{inr(stats.withCalls.gone)}</b> gone.</li>}
+                {stats.before && <li className="muted" data-testid="trace-before-calls">Before {whose ? `${whose}'s` : "your"} mule calls: {inr(stats.before.here)} still here, {inr(stats.before.gone)} gone.</li>}
                 {stats.cleared > 0 && <li>{count(cuts.length, "arrows")} ruled out by you ({count(stats.cleared, "payments")}).</li>}
               </>}
               {playing && !info && <li className="muted">Running the engine…</li>}
@@ -133,7 +133,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
       </section>
 
       {rows.some((r) => r.returned) && canDecide && <SentBack caseId={caseId} rows={rows.filter((r) => r.returned)} />}
-      {rows.length > 0 && canDecide && !rows.some((r) => r.returned) && <HolderWork last={last} caseId={caseId} rows={rows} cuts={cuts} now={now} open={focus} setOpen={(id) => { setFocus(id); if (id) setTimeout(() => document.querySelector("[data-testid=box-detail]")?.scrollIntoView({ block: "nearest" }), 60); }} />}
+      {rows.length > 0 && canDecide && !rows.some((r) => r.returned) && <HolderWork last={last} caseId={caseId} rows={rows} cuts={cuts} now={now} open={focus} setOpen={setFocus} />}
       {rows.length > 0 && !canDecide && <p className="panel p-4 text-[14px] muted">The fraud officer is reviewing Scalpel&apos;s draft for {count(rows.length, "accounts")}.</p>}
       {rows.length === 0 && done.length > 0 && (
         <div className="panel p-4" data-testid="case-done">

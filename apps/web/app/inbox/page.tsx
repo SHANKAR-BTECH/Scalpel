@@ -4,7 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { headline, model, holderName } from "@/lib/server/world";
-import { caseMoney, caseLeft, allHere, heldOnCase } from "@/lib/server/money";
+import { caseMoney, caseLeft, allLeft, heldOnCase } from "@/lib/server/money";
 import { ago, inr, inrShort, count } from "@/lib/format";
 import { SortSelect } from "@/components/SortSelect";
 import { DeadlinesDue } from "@/components/DeadlinesDue";
@@ -18,7 +18,7 @@ const SORTS = {
   victims: { label: "Most victims", fn: (a: S, b: S) => b.complaints.length - a.complaints.length },
   fastest: { label: "Money moves fastest", fn: (a: S, b: S) => a.minutesToCashOut - b.minutesToCashOut },
 } as const;
-type S = ReturnType<typeof model>["cases"][number] & { here: number; lastMoveAt: number | null; holding: string[]; held: number; open: number; waiting: number; free: number; worked: boolean };
+type S = ReturnType<typeof model>["cases"][number] & { here: number; before: number | null; lastMoveAt: number | null; holding: string[]; held: number; open: number; waiting: number; free: number; worked: boolean };
 /** A case is "live" while its last ticket is under a day old: only then is "passes money on in ~N min" a real clock. */
 const LIVE_MS = 86_400_000;
 
@@ -41,13 +41,14 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   // Every figure here comes from the same calculation as the case page (lib/server/money.ts).
   // The queue ranks on the money in accounts nobody has decided yet: held money isn't leaving, and money she decided
   // to leave free is not work.
-  const cases: S[] = m.cases.map((c) => { const mo = caseMoney(d, c.id); const here = mo?.here ?? c.catchable; const heldAmt = heldOnCase(d, c.id, mo?.holding ?? []).amount;
+  const cases: S[] = m.cases.map((c) => { const mo = caseMoney(d, c.id); const here = mo?.withCalls?.here ?? mo?.here ?? c.catchable; const heldAmt = heldOnCase(d, c.id, mo?.holding ?? []).amount;
     const left = caseLeft(d, c.id) ?? { notHeld: here, toDecide: here, waiting: 0 };
-    return { ...c, here, lastMoveAt: mo?.lastMoveAt ?? null, holding: mo?.holding ?? [], held: heldAmt, open: left.toDecide, waiting: left.waiting, free: Math.max(0, left.notHeld - left.toDecide - left.waiting),
+    return { ...c, here, before: mo?.withCalls && mo.withCalls.here !== mo.here ? mo.here : null, lastMoveAt: mo?.lastMoveAt ?? null, holding: mo?.holding ?? [], held: heldAmt, open: left.toDecide, waiting: left.waiting, free: Math.max(0, left.notHeld - left.toDecide - left.waiting),
       worked: d.decisions.some((x) => x.caseId === c.id) || d.holds.some((x) => x.caseId === c.id) }; }).sort(key === "leaving" ? atRiskFirst(d.now) : SORTS[key].fn);
   const held = (c: S) => heldOnCase(d, c.id, c.holding).accounts;
   const hl = headline();
-  const total = allHere(d);
+  // The sum of the cards below: with mule calls, where any were made.
+  const total = allLeft(d).here;
   // "Can't tell yet" calls whose review date has come: back at the top of her inbox.
   const due = d.decisions.filter((x) => x.open && x.holderCall?.role === "unsure" && x.holderCall.review !== null && x.holderCall.review <= d.now);
   return (
@@ -87,6 +88,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
               </span>
               <span className="mt-3 block text-[12px] muted">Money still here</span>
               <span className="money block text-[26px] leading-tight text-[var(--accent-ink)]" data-testid="case-here">{inr(c.here)}</span>
+              {c.before !== null && <span className="block text-[12px] muted">{inr(c.before)} before mule calls</span>}
               {c.worked && <span className="block text-[12.5px]" data-testid="case-open">{c.open >= 100 ? <><b>{inr(c.open)}</b> still to decide</>
                 : c.waiting >= 100 ? <><b>{inr(c.waiting)}</b> waits for the supervisor</>
                 : c.free >= 100 ? <>All decided · <b>{inr(c.free)}</b> left free</>

@@ -108,6 +108,13 @@ export async function reviewBriefAction(_: Result | null, f: FormData) {
   for (const k of ["path", "amount", "income", "police"]) raw[k] = { verdict: str(f, `v_${k}`), note: str(f, `n_${k}`) };
   return run(async () => D.reviewBrief(await me(), str(f, "pid"), raw, { viewed: str(f, "viewed").split(",").filter(Boolean), seconds: Number(str(f, "seconds")) || 0 }));
 }
+/** One press: his answers and his decision together. `was_` carries pass or flag as his page showed each check. */
+export async function reviewDecideAction(_: Result | null, f: FormData) {
+  const raw: Record<string, { verdict: string; note: string; pass?: boolean }> = {};
+  for (const k of ["path", "amount", "income", "police"]) { const was = str(f, `was_${k}`); raw[k] = { verdict: str(f, `v_${k}`), note: str(f, `n_${k}`), ...(was ? { pass: was === "pass" } : {}) }; }
+  const list = (k: string) => str(f, k).split(",").filter(Boolean);
+  return run(async () => D.reviewAndDecide(await me(), str(f, "pid"), str(f, "approve") === "yes", raw, { viewed: list("viewed"), shown: list("shown"), seconds: Number(str(f, "seconds")) || 0 }, str(f, "note"), str(f, "code"), list("group").length ? list("group") : null));
+}
 export async function decideAction(_: Result | null, f: FormData) {
   const spot = str(f, "spot").trim();
   return run(async () => D.decide(await me(), str(f, "pid"), str(f, "approve") === "yes", str(f, "note"), {
@@ -166,6 +173,11 @@ export async function openGenuineAction(alert: string, msisdn: string) {
 export async function openEvidenceAction(alert: string, piece: string) {
   if (await slowDown()) return;
   try { await D.openEvidence(await me(), String(alert), String(piece)); } catch { /* logging only */ }
+}
+/** The shift lead's "Open all the evidence". */
+export async function openAllEvidenceAction(alert: string) {
+  if (await slowDown()) return;
+  try { await D.openAllEvidence(await me(), String(alert)); } catch { /* logging only */ }
 }
 export async function telcoCountAction(_: Result | null, f: FormData) {
   return run(async () => D.telcoCount(await me(), str(f, "alert"), str(f, "count")));
@@ -284,7 +296,11 @@ export async function holderCallAction(_: Result | null, f: FormData) {
   const day = str(f, "review").trim();
   // The review date comes from a date box (yyyy-mm-dd); it is taken as the end of that day, India time.
   const review = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T23:59:00+05:30`) : null;
-  return run(async () => D.callHolder(await me(), str(f, "case"), str(f, "account"), str(f, "role"), str(f, "cited").split(",").filter(Boolean), str(f, "reason"), review, str(f, "finding"), str(f, "pick")));
+  return run(async () => D.callHolder(await me(), str(f, "case"), str(f, "account"), str(f, "role"), str(f, "cited").split(",").filter(Boolean), str(f, "reason"), review, str(f, "finding"), str(f, "pick"),
+    { how: str(f, "how") === "list" ? "list" : "panel", kept: str(f, "kept") === "yes", expect: str(f, "expect") ? Number(str(f, "expect")) : null }));
+}
+export async function resignHolderAction(_: Result | null, f: FormData) {
+  return run(async () => D.resignHolder(await me(), str(f, "case"), str(f, "account"), Number(str(f, "expect"))));
 }
 export async function openAccountAction(_: Result | null, f: FormData) {
   return run(async () => D.openAccount(await me(), str(f, "case"), str(f, "account")));
@@ -401,7 +417,7 @@ export async function acceptAiLinksAction(_: Result | null, f: FormData) {
 }
 export async function crossCheckAction(_: Result | null, f: FormData) {
   const pick = (p: string) => Object.fromEntries([...f.keys()].filter((k) => k.startsWith(p)).map((k) => [k.slice(p.length), str(f, k)]));
-  return run(async () => D.crossCheck(await me(), str(f, "alert"), pick("pick:"), pick("why:"), pick("code:")));
+  return run(async () => D.crossCheckThenRun(await me(), str(f, "alert"), pick("pick:"), pick("why:"), pick("code:")));
 }
 
 // History desk: keep a copy of finished work (survives a reset), delete your own, admin clears.
