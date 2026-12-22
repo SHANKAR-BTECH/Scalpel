@@ -137,7 +137,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
         <div className="panel p-4" data-testid="case-done">
           <p className="font-semibold">Every account on this trail is decided.</p>
           {last && <LastLine last={last} />}
-          <p className="mt-1 text-[13.5px] muted">Holds are with the supervisor. Compliance sees Scalpel&apos;s draft next to every final call.</p>
+          <p className="mt-1 text-[13.5px] muted">{done.some((x) => x.status === "with supervisor" || x.status === "waiting sign-off") ? "Holds are with the supervisor. " : done.some((x) => x.status === "held") ? "The supervisor has decided the holds. " : ""}Compliance sees Scalpel&apos;s draft next to every final call.</p>
         </div>
       )}
       {rows.length === 0 && done.length === 0 && <p className="panel p-4 text-[14px] muted">This trail doesn&apos;t reach an account with ₹1,000 or more of victims&apos; money.</p>}

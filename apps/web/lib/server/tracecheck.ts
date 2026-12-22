@@ -325,18 +325,29 @@ export function checkCall(alertId: string, pins: PinRef[], action: TAction, cite
   const missing = needs(s, citedPins)[action].filter(([ok]) => !ok).map(([, t]) => t);
   const badCites = [...citedSet].map((k) => byKey.get(k)!).filter((m) => m.against.includes(action)).map((m) => m.label);
   const supporters = sorted.meanings.filter((m) => m.for.includes(action));
-  const against = sorted.meanings.filter((m) => m.against.includes(action)).map((m) => {
+  const verb = ACTION_LABEL[action].toLowerCase();
+  // A need that only a record arguing AGAINST this call would meet (a long-time owner's SIM swap, for a disconnection)
+  // is not a tick he forgot: say the record points elsewhere, and where, so the call isn't a dead end.
+  const bad = (p: PinRef) => byKey.get(pinKey(p))?.against.includes(action) ?? false;
+  const stillOpen = (ps: PinRef[]) => new Set(needs(s, ps)[action].filter(([ok]) => !ok).map(([, t]) => t));
+  const withGood = stillOpen(sorted.pos.filter((p) => !bad(p))), withAll = stillOpen(sorted.pos);
+  const contradicted = [...stillOpen(citedPins.filter((p) => !bad(p) || IDENTITY.includes(p.kind)))].filter((t) => withGood.has(t) && !withAll.has(t));
+  const turning = contradicted.length ? sorted.meanings.filter((m) => m.positive && m.against.includes(action) && m.for.length > 0) : [];
+  const instead = [...new Set(turning.flatMap((m) => m.for))].map((x) => ACTION_LABEL[x].toLowerCase());
+  const open = turning.length ? missing.filter((t) => !contradicted.includes(t)) : missing;
+  // Own words can't lift such a record: it isn't offered as a red check to overrule.
+  const against = sorted.meanings.filter((m) => m.against.includes(action) && !turning.includes(m)).map((m) => {
     const a = answers[m.key];
     // A red check is overruled only in his own words (ownWords), never by pointing at some other pin; the
     // call then goes to a second analyst. A pin key or a few letters don't count.
     const words = (a ?? "").trim();
     return { key: m.key, label: m.label, says: m.says, answer: ownWords(words) ? words.slice(0, 300) : null, options: supporters.map((x) => ({ key: x.key, label: x.label, says: x.says })) };
   });
-  const verb = ACTION_LABEL[action].toLowerCase();
   const challenge = challengeFor(s, sorted.inScope, action);
   const problems = [
-    ...(citedSet.size === 0 ? ["Tick the pins your call rests on."] : missing.length ? [`The pins you ticked don't yet give it: ${missing.join("; ")}.`] : []),
-    ...badCites.map((l) => `${l} argues against "${verb}", so it can't support it. Untick it.`),
+    ...(citedSet.size === 0 ? ["Tick the pins your call rests on."] : open.length ? [`The pins you ticked don't yet give it: ${open.join("; ")}.`] : []),
+    ...turning.map((m) => `The records don't support "${verb}": ${m.label} says ${m.says}. They support: ${instead.join(", ")}.`),
+    ...badCites.filter((l) => !turning.some((m) => m.label === l)).map((l) => `${l} argues against "${verb}", so it can't support it. Untick it.`),
     ...against.filter((x) => !x.answer).map((x) => `${x.label} says ${x.says}. To go ahead anyway, say in your own words why it doesn't change the call; a second analyst then signs it.`),
     ...challenge.filter((c) => !c.done).map((c) => `Before you record: ${c.text}`),
   ];

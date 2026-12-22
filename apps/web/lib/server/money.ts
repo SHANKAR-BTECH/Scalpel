@@ -108,6 +108,49 @@ export function caseMoney(d: DeskLike, caseId: string): CaseMoney | null {
   };
 }
 
+/**
+ * What is left on a case once holds are counted, account by account (a hold on one account never covers the money
+ * left free in another). Read on the same trace the holds were sized on: with the officer's mule calls, if any.
+ */
+export interface CaseLeft {
+  /** Victims' money on this case that no hold covers. */
+  notHeld: number;
+  /** Of `notHeld`, the part in accounts of HOLDABLE or more that nobody has decided yet: the work still to do. */
+  toDecide: number;
+  /** Of `notHeld`, the part under a hold the officer proposed and the supervisor hasn't decided. */
+  waiting: number;
+}
+export function caseLeft(d: DeskLike & Pick<Desk, "holdByAccount" | "pendingByAccount" | "decisionByAccount">, caseId: string): CaseLeft | null {
+  const mo = caseMoney(d, caseId);
+  const lv = liveOfTrails(d.trails, caseId) ?? fairTrace(d, caseId);
+  if (!mo || !lv) return null;
+  const holding = new Set(mo.holding);
+  let notHeld = 0, toDecide = 0, waiting = 0;
+  for (const [a, share] of holders(lv)) {
+    const left = share - returnedOnAccount(d, caseId, a) - (d.holdByAccount.get(a)?.hold.amount ?? 0);
+    // Holds are whole rupees: the paise left under one are not money left free.
+    if (left < 100) continue;
+    notHeld += left;
+    const pending = d.pendingByAccount.get(a);
+    if (pending?.kind === "HOLD") waiting += Math.min(left, pending.amount);
+    // An account her mule calls left under HOLDABLE is too small to decide, like the rest of the small ones.
+    else if (holding.has(a) && !d.holdByAccount.has(a) && !d.decisionByAccount.has(a) && (lv.views.get(a)?.traced ?? 0) >= HOLDABLE) toDecide += left;
+  }
+  return { notHeld, toDecide, waiting };
+}
+
+/** All cases together on the basis the holds use: what is here (with mule calls, where she made any) and what no hold covers. */
+export function allLeft(d: Parameters<typeof caseLeft>[0]): { here: number; notHeld: number; calls: number } {
+  const out = { here: 0, notHeld: 0, calls: 0 };
+  for (const c of model().cases) {
+    const mo = caseMoney(d, c.id);
+    out.here += mo?.withCalls?.here ?? mo?.here ?? 0;
+    out.calls += mo?.withCalls?.calls ?? 0;
+    out.notHeld += caseLeft(d, c.id)?.notHeld ?? 0;
+  }
+  return out;
+}
+
 /** All cases together: the figure on the landing page, the inbox line, the Mules page and Meera's page. */
 export function allHere(d: DeskLike): number {
   return model().cases.reduce((s, c) => s + (caseMoney(d, c.id)?.here ?? 0), 0);

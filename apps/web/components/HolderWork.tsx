@@ -63,8 +63,10 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen, last }: { c
   }, [rows]);
   const drafted = useMemo(() => {
     const small = rows.filter((r) => r.group === "batch" && r.call && !r.emptied);
+    // Accounts her mule calls emptied stay on the list but carry no decision, so they aren't counted (as on the server).
+    const n = rows.filter((r) => !r.emptied || r.choice === "HOLD").length;
     return [
-      `${rows.length} accounts, holds of ${inr(holds)}${holds !== fair ? ` (Scalpel's fair share ${inr(fair)}, ${holds >= fair ? "+" : "−"}${inr(Math.abs(holds - fair))} from mule calls)` : ""}.`,
+      `${n} account${n === 1 ? "" : "s"}, holds of ${inr(holds)}${holds !== fair ? ` (Scalpel's fair share ${inr(fair)}, ${holds >= fair ? "+" : "−"}${inr(Math.abs(holds - fair))} from mule calls)` : ""}.`,
       ...rows.filter((r) => r.call && !r.emptied && !(r.group === "batch" && r.call.cited[0] === "batch")).map((r) => `${r.name}: ${LABEL[r.call!.role as Role].toLowerCase()}, ${r.choice === "HOLD" ? `hold ${inr(r.amount)}` : r.choice === "SEND_BACK" ? "request back to the police" : "no hold"}${r.call!.role === "mule" && r.amount !== r.draft ? ` (fair share ${inr(r.draft)})` : ""}.${r.call!.reason ? ` ${r.call!.reason}` : ""}${r.call!.review ? ` Review by ${when(r.call!.review)}.` : ""}`),
       ...(small.filter((r) => r.call!.cited[0] === "batch").length ? [`${small.filter((r) => r.call!.cited[0] === "batch").length} small holders signed together as innocent receivers: ${small.filter((r) => r.call!.cited[0] === "batch").map((r) => r.name).join(", ")}. ${small.find((r) => r.call!.cited[0] === "batch")!.call!.reason}`] : []),
       ...cuts.map((c) => `Ruled out ${c.fromName} → ${c.toName}: ${c.reason}`),
