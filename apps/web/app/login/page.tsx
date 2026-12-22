@@ -2,6 +2,7 @@ import { Stagger } from "@/components/Stagger";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { loginAs } from "@/app/actions";
+import { SignInButton } from "@/components/SignInButton";
 import { USERS } from "@/lib/users";
 import { redirect } from "next/navigation";
 import { adminLocked, currentUser } from "@/lib/server/auth";
@@ -59,7 +60,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
                     </span>
                     {now[u.id] && <span className={`chip ${/^\d/.test(now[u.id]!) ? "chip-warn" : "chip-grey"} whitespace-normal`} data-testid={`waiting-${u.id}`}>{now[u.id]}</span>}
                     {u.role === "admin" && locked && <input type="password" name="code" required autoComplete="off" aria-label="Admin passcode" placeholder="Admin passcode" className="input w-auto py-1.5" data-testid="admin-code" />}
-                    <button className="btn btn-sm" data-testid={`login-${u.id}`}>Sign in as {u.name.split(" ")[0]}</button>
+                    <SignInButton id={u.id} first={u.name.split(" ")[0]!} />
                   </form>
                 </li>
               ))}

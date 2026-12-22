@@ -25,8 +25,11 @@ export default async function Telco() {
   const m = model();
   // Most money the bank can still hold first (open alerts), then the rest in their usual order.
   const hereOf = new Map(alerts().map((a) => [a.id, alertHere(d, a)]));
+  const stage = (id: string) => (d.telcoByAlert.has(id) ? 2 : d.telcoPending.some((x) => x.alert === id && x.status === "pending") ? 1 : 0);
   const list = alerts().filter((a) => alertShown(a, d.telcoByAlert))
-    .map((a, i) => ({ a, i, k: d.telcoByAlert.has(a.id) ? -1 : hereOf.get(a.id) ?? 0 })).sort((x, y) => y.k - x.k || x.i - y.i).map((x) => x.a);
+    .map((a, i) => ({ a, i, k: d.telcoByAlert.has(a.id) ? -1 : hereOf.get(a.id) ?? 0 })).sort((x, y) => y.k - x.k || x.i - y.i).map((x) => x.a)
+    // What he can work on now comes first, then what waits for the shift lead, then what is decided.
+    .sort((x, y) => stage(x.id) - stage(y.id));
   const back = returnItems().filter((r) => returnShown(r, d.telcoByAlert));
   const backOpen = back.filter((r) => !d.returnByItem.has(r.id));
   const waiting = d.telcoPending.filter((x) => x.status === "pending");
@@ -167,7 +170,13 @@ export default async function Telco() {
           </section>
         );
       })()}
-      <p className="mt-3 text-[14px]" data-testid="telco-need">{open.length + openAsks.length + backOpen.length + toSign.length + police.length + rechecks.length} need you: {count(open.length, "alerts")} to decide, {count(openAsks.length, "bank requests")}, {backOpen.length ? <a className="link" href="#returns">{count(backOpen.length, "numbers")} coming back</a> : "0 numbers coming back"}, {count(rechecks.length, "re-checks")}, {police.length ? <Link className="link" href="/telco/police">{count(police.length, "police requests")}</Link> : "0 police requests"}{toSign.length ? `, ${count(toSign.length, "calls")} to sign off` : ""}.{" "}Waiting on the bank for {count(bankPending, "replies")}.{waiting.length - toSign.length > 0 ? ` ${count(waiting.length - toSign.length, "calls")} waiting for Ravi to sign.` : ""}</p>
+      {(() => {
+        // Only what is there: no line of zeros.
+        const need: React.ReactNode[] = [open.length ? <>{count(open.length, "alerts")} to decide</> : null, openAsks.length ? <a className="link" href="#asks">{count(openAsks.length, "bank requests")}</a> : null, backOpen.length ? <a className="link" href="#returns">{count(backOpen.length, "numbers")} coming back</a> : null,
+          rechecks.length ? <a className="link" href="#shift">{count(rechecks.length, "re-checks")}</a> : null, police.length ? <Link className="link" href="/telco/police">{count(police.length, "police requests")}</Link> : null, toSign.length ? <>{count(toSign.length, "calls")} to sign off</> : null].filter(Boolean);
+        const wait = [bankPending ? `${count(bankPending, "replies")} from the bank` : "", waiting.length - toSign.length > 0 ? `Ravi to sign ${count(waiting.length - toSign.length, "calls")}` : ""].filter(Boolean);
+        return <p className="mt-3 text-[14px]" data-testid="telco-need"><b>Needs you:</b> {need.length ? need.map((x, i) => <span key={i}>{i ? " · " : ""}{x}</span>) : "nothing right now"}{wait.length ? <span className="muted"> · Waiting for {wait.join(" and ")}</span> : null}</p>;
+      })()}
       {openAsks.length > 0 && <section className="mt-5">
         <h2>Requests from banks {openAsks.length > 0 && <span className="chip chip-blue ml-1 align-middle">{openAsks.length} new</span>}</h2>
         <ul className="mt-2 space-y-2" id="asks" data-testid="asks">
@@ -202,7 +211,7 @@ export default async function Telco() {
             const ready = tr ? checkTrace(a.id, tr.pins).actions.filter((x) => x.ready).length : 0;
             return (
               <li key={a.id} className="board-row" data-testid="alert-card">
-                <Link href={`/telco/${a.id}`} className="grid items-center gap-x-5 gap-y-2 px-4 py-3.5 md:grid-cols-[minmax(240px,1.3fr)_minmax(220px,1fr)_150px_20px]" data-testid="open-trace">
+                <Link href={`/telco/${a.id}`} className="grid items-center gap-x-5 gap-y-2 px-4 py-3.5 md:grid-cols-[minmax(240px,1.2fr)_minmax(200px,1fr)_minmax(220px,0.8fr)_20px]" data-testid="open-trace">
                   <span className="flex min-w-0 items-start gap-3">
                     <Icon size={18} className="mt-0.5 shrink-0 text-[var(--phone)]" aria-hidden />
                     <span className="min-w-0">
@@ -291,8 +300,8 @@ export default async function Telco() {
         if (lea.length) follow.push({ key: "lea", text: `${count(lea.length, "record requests")} from the police to check`, href: "/telco/police", due: null, tone: "plain" });
         for (const a of openAsks) follow.push({ key: a.aid, text: `Bank request on ${a.value} (${a.caseId})`, href: "#asks", due: a.at + ASK_CLOCK, tone: "plain" });
         const replies = bankPending;
-        return <ShiftDesk now={d.now} start={start} label={label} feed={feed} follow={follow}
-          stats={{ open: open.length, atRisk: allHere(d), replies, decided: d.telco.filter((t) => t.at >= start).length }} />;
+        return <div id="shift" className="scroll-mt-20"><ShiftDesk now={d.now} start={start} label={label} feed={feed} follow={follow}
+          stats={{ open: open.length, atRisk: allHere(d), replies, decided: d.telco.filter((t) => t.at >= start).length }} /></div>;
       })()}
       <section className="mt-7 grid gap-5 lg:grid-cols-2">
         <div className="card p-4">
