@@ -412,8 +412,31 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   // The call also rests on the figures he read himself, so the DoT draft can lean on them.
   await imran.getByTestId("cite-chip").filter({ hasText: "Call statistics" }).click();
   await expect(imran.getByTestId("desk-ceir")).toBeChecked();
+  // He changes his mind: the pick goes, with everything it opened, and stays gone after a reload.
+  await imran.getByTestId("desk-clear").click();
+  await expect(imran.locator("[data-testid^=desk-opt-] input:checked")).toHaveCount(0);
+  await expect(imran.getByTestId("desk-ceir")).toHaveCount(0);
+  await expect(imran.getByTestId("precheck")).toHaveCount(0);
+  await imran.reload();
+  await expect(imran.getByTestId("desk-opt-BAR_IMEI")).toBeVisible();
+  await expect(imran.locator("[data-testid^=desk-opt-] input:checked")).toHaveCount(0);
+  const pickBar = async () => {
+    await imran.getByTestId("desk-opt-BAR_IMEI").locator("input").check();
+    await pickCite(imran);
+    await imran.getByTestId("cite-chip").filter({ hasText: "Call statistics" }).click();
+  };
+  await pickBar();
   await imran.getByTestId("desk-decide").click();
   // Barring a handset many SIMs have used is high impact: Ravi signs it on his own login before anything happens.
+  await expect(imran.getByTestId("pending-signoff")).toContainText("Waiting for Ravi Menon", { timeout: 10_000 });
+  // Even then he can take it back, clear the pick, and send it again when he means it.
+  await imran.getByTestId("desk-withdraw").click();
+  await expect(imran.getByTestId("pending-signoff")).toHaveCount(0, { timeout: 10_000 });
+  await expect(imran.getByTestId("desk-opt-BAR_IMEI")).toBeVisible();
+  if (await imran.getByTestId("desk-clear").count()) await imran.getByTestId("desk-clear").click();
+  await expect(imran.locator("[data-testid^=desk-opt-] input:checked")).toHaveCount(0);
+  await pickBar();
+  await imran.getByTestId("desk-decide").click();
   await expect(imran.getByTestId("pending-signoff")).toContainText("Waiting for Ravi Menon", { timeout: 10_000 });
   await raviSigns(browser, "RIG-1", "BAR_IMEI");
   await imran.goto("/telco/RIG-1?more=1");
@@ -1468,3 +1491,28 @@ for (const [who, pages] of Object.entries(PAGES)) {
     }
   });
 }
+
+test("a hold Priya sent can be taken back and changed until Vikram starts on it; every form's pick can be cleared", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const priya = await as(browser, "priya");
+  await traceAndSend(priya, "CASE-003");
+  await priya.goto("/case/CASE-003");
+  const item = priya.getByTestId("decided").locator("li").filter({ has: priya.getByTestId("take-it-back") }).first();
+  const acct = await item.getAttribute("data-account");
+  await item.getByTestId("take-it-back").click();
+  const row = priya.locator(`[data-testid=sent-back-row][data-account="${acct}"]`);
+  await expect(row).toContainText("You took this back", { timeout: 10_000 });
+  await row.getByTestId("answer-NO_HOLD").check();
+  await row.getByTestId("answer-clear").click();
+  await expect(row.locator("input:checked")).toHaveCount(0);
+  await row.getByTestId("answer-NO_HOLD").check();
+  await row.getByTestId("answer-text").fill("Holder showed the invoice for this payment");
+  await row.getByTestId("answer-send").click();
+  await expect(row).toHaveCount(0, { timeout: 10_000 });
+  const imran = await as(browser, "imran");
+  await imran.goto("/telco/police/LEA-3");
+  await imran.getByTestId("lea-REFUSE").check();
+  await imran.getByTestId("lea-clear").click();
+  await expect(imran.locator("[data-testid^=lea-]:checked")).toHaveCount(0);
+  await expect(imran.getByTestId("lea-clear")).toHaveCount(0);
+});

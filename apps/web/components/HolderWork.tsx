@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { DraftRow, Evidence, Read } from "@/lib/server/coworker";
 import type { CutView } from "./CaseWork";
 import { ActForm } from "./ActForm";
+import { ClearPick } from "./ClearPick";
 import { holderCallAction, resignHolderAction, cutArrowAction, sendPlanAction, openAccountAction, batchCallAction } from "@/app/actions";
 import { inr, when, count, shownDiff, rowTopUp } from "@/lib/format";
 import { ArrowDown, ArrowUp, Bot, Check, Shuffle, X } from "lucide-react";
@@ -285,6 +286,8 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
     const mine = x.fill && same(x.cited, x.fill.cited) ? [] : x.cited, fill = fillFor(r, role);
     return { ...x, role, cited: mine.length ? mine : fill?.cited ?? [], pick: fill?.pick ?? "", finding: null, fill };
   });
+  // Back to no call picked; what she cited herself stays, Scalpel's own fills go.
+  const clearRole = () => setD((x) => ({ ...x, role: "", pick: "", reason: "", review: "", finding: null, fill: null, cited: x.fill && same(x.cited, x.fill.cited) ? [] : x.cited }));
   const kept = Boolean(d.fill && d.fill.cited.length && d.fill.pick && same(d.cited, d.fill.cited) && d.pick === d.fill.pick && d.finding === null);
   const [cutting, setCutting] = useState<string | null>(null);
   const cite = (id: string) => setD((x) => ({ ...x, cited: x.cited.includes(id) ? x.cited.filter((y) => y !== id) : [...x.cited, id].slice(-6) }));
@@ -328,7 +331,7 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
         <button type="button" aria-label="Close" onClick={close} data-testid="close-box"><X size={16} aria-hidden /></button>
       </div>
       {r.stale && r.call && <p className="mt-2 rounded-lg bg-[var(--warn-tint)] px-3 py-2 text-[13px]" data-testid="stale-note">You signed {inr(r.call.amount)}; another call has moved it to {inr(r.amount)}. Sign again.</p>}
-      {r.returned && <p className="mt-2 rounded-lg bg-[var(--warn-tint)] px-3 py-2 text-[13px]">Sent back by {r.returned.by}: &ldquo;{r.returned.note}&rdquo;</p>}
+      {r.returned && <p className="mt-2 rounded-lg bg-[var(--warn-tint)] px-3 py-2 text-[13px]">{r.returned.own ? "You took this back." : <>Sent back by {r.returned.by}: &ldquo;{r.returned.note}&rdquo;</>}</p>}
 
       <div className="mt-3 grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
         <div className="min-w-0">
@@ -387,6 +390,7 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
                   {d.role === o.id && <span className="block text-[12px] muted">{o.help}</span>}</span>
               </label>
             ))}
+            {!r.call && <ClearPick show={Boolean(d.role)} onClear={clearRole} testid="role-clear" />}
           </div>
           {d.role && (
             <div className={`mt-2 ${red("reason")}`} data-testid="reasons" data-missing={red("reason") ? "yes" : "no"}>

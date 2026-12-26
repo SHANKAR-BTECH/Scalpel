@@ -71,7 +71,7 @@ export function TelcoWork(p: TelcoWorkProps) {
     const pk = picks[l.key];
     const r = l.review;
     const linked = kind === "sample" ? "match" : "tie", not = kind === "sample" ? "nomatch" : "notie";
-    const set = (v: string) => { if (kind === "doubt") setTogether(false); setPicks((x) => ({ ...x, [l.key]: v })); };
+    const set = (v: string) => { if (kind === "doubt") setTogether(false); setPicks((x) => { const y = { ...x }; if (y[l.key] === v) delete y[l.key]; else y[l.key] = v; return y; }); };
     return (
       <tr key={l.key} className="border-t border-[var(--line)] align-top" data-testid={kind === "doubt" ? "doubt" : "spot-check"} data-work={l.key} data-done={r ? "yes" : "no"}>
         <td className="py-2 pr-3"><b className={r?.verdict === "ruled-out" ? "line-through muted" : ""}>{l.who}</b>{l.why.map((w) => <span key={w} className="block text-[12px] muted">{w}</span>)}</td>
@@ -154,9 +154,9 @@ export function TelcoWork(p: TelcoWorkProps) {
                 <tbody>
                   {p.sample.length > 0 && groupHead(`Check the AI (${p.sample.length}).`, `It has answered these already${todo.length ? "; its answer shows after you save" : ""}.${p.sampleState.redrawn ? " One miss, so more rows were added." : ""}`)}
                   {p.sample.map((l) => row(l, "sample"))}
-                  {p.doubts.length > 0 && groupHead(`You decide (${p.doubts.length}).`, "The AI left these to you, mostly because the payment came more than 60 minutes after the call. Pick Linked only if something else ties them together.",
+                  {p.doubts.length > 0 && groupHead(`You decide (${p.doubts.length}).`, "The AI left these to you, mostly because the payment came more than 60 minutes after the call. Pick Linked only if something else ties them together. Press a pick again to clear it.",
                     edit && doubtsOpen.length > 1 && <button type="button" className="btn btn-sm btn-ghost" data-testid="notie-all" aria-pressed={together}
-                      onClick={() => { setTogether(true); setPicks((x) => ({ ...x, ...Object.fromEntries(doubtsOpen.map((l) => [l.key, "notie"])) })); }}><X size={12} aria-hidden />Not linked: all {doubtsOpen.length}</button>)}
+                      onClick={() => { setTogether(!together); setPicks((x) => together ? Object.fromEntries(Object.entries(x).filter(([k]) => !doubtsOpen.some((l) => l.key === k))) : { ...x, ...Object.fromEntries(doubtsOpen.map((l) => [l.key, "notie"])) }); }}><X size={12} aria-hidden />Not linked: all {doubtsOpen.length}</button>)}
                   {p.doubts.map((l) => row(l, "doubt"))}
                 </tbody>
               </table>

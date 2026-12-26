@@ -12,6 +12,8 @@ export function describe(e: { type: string; actor: string; payload: unknown }): 
   switch (e.type) {
     case "PROPOSE": return `${who} proposed ${p.kind === "HOLD" ? `a hold of ${inr(p.amount)}` : p.kind === "RETURN" ? `returning ${inr(p.amount)} to the victims` : "a release"} on ${acct}`;
     case "DECIDE": return `${who} ${p.approved ? "approved" : "rejected"} it${p.note ? `: "${p.note}"` : ""}`;
+    case "PROPOSAL_WITHDRAWN": return `${who} took back the ${p.what} on ${acct} before it was approved`;
+    case "TELCO_WITHDRAWN": return `Telco-A (${who}) took back the request to sign off ${p.action in ACTION_LABEL ? actLabel(p.action as TAction, Boolean(p.ceir)).toLowerCase() : "an action"} on ${p.alert}`;
     case "HOLD_PLACED": return `Hold ${p.ref} placed: ${inr(p.amount)} on ${acct}`;
     case "NOTICE_SENT": return `Account holder told by ${p.channel} (${p.ref})`;
     case "REPLY_RECEIVED": return `Account holder explained (${p.ref})`;

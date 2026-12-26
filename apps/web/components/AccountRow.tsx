@@ -41,7 +41,7 @@ export function AccountRow({ v, desk }: { v: AccountView; desk: Desk }) {
   };
   const status = held ? <span className="chip chip-blue" data-testid="held-chip">Held {inr(held.hold.amount)}</span>
     : pending ? <span className="chip chip-warn" data-testid="pending-chip">Waiting approval</span>
-    : back && !dec ? <span className="chip chip-warn">Sent back to Priya</span>
+    : back && !dec ? <span className="chip chip-warn">{back.signoff?.own ? "Taken back by Priya" : "Sent back to Priya"}</span>
     : dec ? <span className={`chip ${dec.agreed ? "chip-good" : "chip-warn"}`} data-testid="decided-chip">{CHOICE_LABEL[dec.choice]}</span>
     : <span className="chip chip-grey">Not decided</span>;
   return (

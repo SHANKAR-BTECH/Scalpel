@@ -7,6 +7,7 @@ import { desk, RETURN_REASONS_FOR } from "@/lib/server/desk";
 import { returnById, returnShown, returnCheck, outcomeLabel, CHECK_LABEL } from "@/lib/server/returns";
 import { actLabel } from "@/lib/server/telco";
 import { checkTrace } from "@/lib/server/tracecheck";
+import { ClearPick } from "@/components/ClearPick";
 import { ActForm } from "@/components/ActForm";
 import { returnCheckAction, returnDecideAction } from "@/app/actions";
 import { istYear, when } from "@/lib/format";
@@ -80,12 +81,13 @@ export default async function ReturnItemPage({ params }: { params: Promise<{ id:
             <p className="mt-2 text-[13.5px] muted">Run the check first. The choices open once the record is on the page.</p>
           ) : (
             <ActForm action={returnDecideAction} hidden={{ rid: r.id }} label="Record decision" variant="phone" testid="return-decide" className="mt-3 space-y-3">
-              <fieldset className="space-y-1.5">
+              <fieldset className="group/pick space-y-1.5">
                 {r.options.map((o) => (
                   <label key={o} className="flex items-start gap-2.5 rounded-xl px-2.5 py-2 text-[14px] hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]">
                     <input type="radio" name="outcome" value={o} className="mt-1 accent-[var(--phone)]" data-testid={`ret-${o}`} />{outcomeLabel(r.id, o)}
                   </label>
                 ))}
+                <ClearPick testid="ret-clear" />
               </fieldset>
               {sims.length > 0 && (
                 <fieldset className="rounded-2xl border border-[var(--line)] p-3">

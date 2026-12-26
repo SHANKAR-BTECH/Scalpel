@@ -9,6 +9,7 @@ import { AskScalpel, type AskAnswer } from "./AskScalpel";
  */
 import { useEffect, useRef, useState } from "react";
 import { Bot, Check, ChevronDown, Circle, Shuffle, TriangleAlert } from "lucide-react";
+import { ClearPick } from "./ClearPick";
 import { ActForm } from "./ActForm";
 import { reviewDecideAction } from "@/app/actions";
 import type { HoldReview as Review } from "@/lib/server/review";
@@ -133,6 +134,7 @@ export function HoldReview({ pid, r, brief, saved, priya, ask, group = null }: {
                       <input type="radio" name={`answer-${pid}-${c.key}`} checked={ans === val} onChange={() => setV((x) => ({ ...x, [c.key]: val }))} data-testid={`${val}-${c.key}`} />{say}
                     </label>
                   ))}
+                  <ClearPick show={Boolean(ans)} onClear={() => setV((x) => { const y = { ...x }; delete y[c.key]; return y; })} testid={`clear-${c.key}`} />
                   {ans === problemIs(c) && <input className="input flex-1 py-1.5" aria-label={`What you saw on ${c.title.toLowerCase()}`} placeholder="What did you see? (optional)" value={notes[c.key] ?? ""} onChange={(e) => setNotes((x) => ({ ...x, [c.key]: e.target.value }))} data-testid={`note-${c.key}`} />}
                 </div>
               )}

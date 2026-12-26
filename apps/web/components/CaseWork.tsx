@@ -11,11 +11,13 @@ import { TrailGraph } from "./TrailGraph";
 import { SentBack } from "./SentBack";
 import { HolderWork, LastLine, showPanel, useLast } from "./HolderWork";
 import { ActForm } from "./ActForm";
-import { cutArrowAction } from "@/app/actions";
+import { cutArrowAction, takeBackAction } from "@/app/actions";
 import { inr, count } from "@/lib/format";
 import { Scissors, X } from "lucide-react";
 
-export interface DoneItem { id: string; name: string; choice: Choice; agreed: boolean; status: string; changed: boolean }
+export interface DoneItem { id: string; name: string; choice: Choice; agreed: boolean; status: string; changed: boolean;
+  /** What she can still take back: the proposal or call the supervisor has not started on. */
+  back?: string | null }
 export interface PhoneHelp { device: string; victims: number; calls: number; band: string }
 export interface LiveStats { ms: number; txnsRead: number; payments: number; moves: number; hops: number; exits: number; reached: number; cleared: number; leftOut: number; movedOut: number; catchable: number;
   /** Accounts holding under Rs 1,000 of it (too small to hold), and the figures before her mule calls. */
@@ -104,6 +106,7 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
                 <p className="font-semibold">{x.name}</p>
                 <p className="muted">{CHOICE[x.choice]}{x.changed ? " · changed Scalpel's draft" : ""}</p>
                 <p className="mt-1"><span className={`chip ${x.status === "held" ? "chip-good" : x.status === "with supervisor" ? "chip-warn" : "chip-grey"}`} data-testid={x.status === "held" ? "held-chip" : x.status === "with supervisor" ? "pending-chip" : "decided-chip"}>{x.status}</span></p>
+                {canDecide && x.back && <ActForm action={takeBackAction} hidden={{ ref: x.back }} label="Take it back" variant="ghost" size="sm" testid="take-it-back" className="mt-2" />}
               </li>
             ))}
           </ul>

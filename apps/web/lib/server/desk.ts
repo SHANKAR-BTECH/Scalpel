@@ -79,7 +79,9 @@ export interface Decision { holderCall: HolderCall | null; changedAfterAi: boole
   ai: { suggest: Choice; confidence: number; clash: string | null };
   choice: Choice; reason: string; note: string; agreed: boolean; needsSignoff: boolean; pid?: string;
   trail: { caseId: string; version: number; hash: string } | null; amount: number | null;
-  signoff?: { by: string; at: number; approved: boolean; note: string };
+  signoff?: { by: string; at: number; approved: boolean; note: string;
+    /** The officer took her own call back before the supervisor started on it. */
+    own?: boolean };
   open: boolean; // false once a send-back reopened the account
 }
 
@@ -363,6 +365,14 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         }
         break;
       }
+      case "PROPOSAL_WITHDRAWN":
+        // Nothing waits any more; a decided account goes back to its officer, the way a sent-back call does.
+        proposals.delete(p.pid);
+        for (const dd of decisions.values()) if (dd.open && (p.did ? dd.did === p.did : dd.pid === p.pid)) {
+          dd.signoff = { by: e.actor, at: e.at, approved: false, note: "Taken back", own: true };
+          dd.open = false;
+        }
+        break;
       case "DECISION":
         decisions.set(p.did, { did: p.did, account: p.account, caseId: e.caseId, by: e.actor, at: e.at, ai: p.ai, choice: p.choice, reason: p.reason, note: p.note ?? "", agreed: p.agreed, needsSignoff: p.needsSignoff, pid: p.pid ?? undefined, open: true, trail: p.trail ?? null, amount: p.amount ?? null, changedAfterAi: Boolean(p.changedAfterAi), draft: p.draft ?? null, reviewed: p.reviewed ?? null, draftWrong: Boolean(p.draftWrong), caught: Boolean(p.caught), flagged: Boolean(p.flagged), holderCall: p.holderCall ?? null, topUp: p.topUp ?? null });
         break;
@@ -484,6 +494,10 @@ export function fold(chain: AuditEntry[], now: number): Desk {
         if (x) Object.assign(x, { status: p.approved ? "signed" : "sent-back", signedBy: e.actor, signedAt: e.at, signNote: p.note ?? "" });
         break;
       }
+      case "TELCO_WITHDRAWN":
+        // The ask is gone; an earlier send-back on the alert, if any, is again the last word he has to answer.
+        telcoPending.delete(p.sid);
+        break;
       case "TELCO_LINK":
         links.push({ alert: p.alert, to: p.to, ok: Boolean(p.ok), docs: p.docs ?? [], towers: p.towers ?? [], shops: p.shops ?? [], why: p.why ?? "", by: e.actor, at: e.at });
         break;
@@ -1201,7 +1215,7 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
   must(rows.length > 0, "Nothing left to decide on this case.");
   // A call the supervisor sent back is answered one by one (answerSendBack), never resent unchanged with a plan.
   const back = rows.filter((r) => r.returned);
-  must(!back.length, `Answer the supervisor's note on ${back.map((r) => r.name).join(", ")} first.`);
+  must(!back.length, back.every((r) => r.returned!.own) ? `Decide ${back.map((r) => r.name).join(", ")} again first: you took it back.` : `Answer the supervisor's note on ${back.map((r) => r.name).join(", ")} first.`);
   const calls = tr?.calls ?? {};
   const unsigned = rows.filter((r) => !calls[r.account] && !r.emptied);
   must(!unsigned.length, `Sign ${unsigned.map((r) => r.name).join(", ")} first.`);
@@ -1256,18 +1270,19 @@ export async function answerSendBack(u: User, caseId: string, account: string, c
   must(prev && prev.caseId === caseId && prev.signoff, "This account wasn't sent back.");
   const text = answer.trim().slice(0, 400);
   const boss = userById(prev.signoff.by)?.name.split(" ")[0] ?? "the supervisor";
-  must(text.length >= 10, `Answer ${boss}'s note in a few words (at least 10 letters).`);
+  const own = Boolean(prev.signoff.own);
+  must(text.length >= 10, own ? "Say in a few words why you changed it (at least 10 letters)." : `Answer ${boss}'s note in a few words (at least 10 letters).`);
   must(choice !== "HOLD" || amount !== null, "Type the amount to hold.");
   const r = draftPlan(d, caseId, (x) => userById(x)?.name ?? x).find((x) => x.account === account);
   must(r, "That account isn't on this case's plan.");
   const c = prev.holderCall as { role?: string } | null;
   const above = choice === "HOLD" && amount! > r.draft;
   const same = choice === r.choice && (choice !== "HOLD" || amount === r.amount);
-  const res = await decideAccount(u, account, choice, "Other", `Answer to ${boss}'s send-back: ${text}`, choice === "HOLD" ? amount : null, { choice, amount: choice === "HOLD" ? amount : null },
+  const res = await decideAccount(u, account, choice, "Other", own ? `Changed after taking it back: ${text}` : `Answer to ${boss}'s send-back: ${text}`, choice === "HOLD" ? amount : null, { choice, amount: choice === "HOLD" ? amount : null },
     { draft: { choice: r.choice, amount: r.choice === "HOLD" ? r.draft : null }, draftAmount: r.draft, topUp: above ? (c?.role === "mule" ? "own" : "upstream") : null, reviewed: same ? "agree" : "change", holderCall: (prev.holderCall ?? null) as Json, method: c?.role === "mule" ? "own money first" : "fair share" }, false, caseId);
   // A hold or an overrule already rings his bell; a plain "no hold" answers his note, so he hears that too.
   const now = fold(await s.chain(), await demoNow(s)).decisionByAccount.get(account);
-  if (!now?.pid && !now?.needsSignoff) await s.notify([{ at: await demoNow(s), to: prev.signoff.by, link: `/case/${caseId}`, text: `${u.name} answered your note on ${r.name} (${caseId}): ${CHOICE_LABEL[choice].toLowerCase()}. "${text}"` }]);
+  if (!own && !now?.pid && !now?.needsSignoff) await s.notify([{ at: await demoNow(s), to: prev.signoff.by, link: `/case/${caseId}`, text: `${u.name} answered your note on ${r.name} (${caseId}): ${CHOICE_LABEL[choice].toLowerCase()}. "${text}"` }]);
   return res;
 }
 
@@ -1941,6 +1956,50 @@ export async function telcoSignoff(u: User, sid: string, approved: boolean, note
   if (back) await s.notify([{ at: now, to: x.by, text: `${u.name} put back ${backWho.join(", ") || `${back} link${back === 1 ? "" : "s"}`}, which you ruled out on ${a.title}; the bank was told.`, link: `/telco/${a.id}` }]);
   await s.notify([{ at: now, to: x.by, text: approved ? `${u.name} signed off ${lc(actLabel(x.action, x.ceir))} on ${a.title}. It is done.` : `${u.name} sent back ${lc(actLabel(x.action, x.ceir))} on ${a.title}: "${note.trim()}"`, link: `/telco/${a.id}` }]);
   return { message: approved ? `Signed: ${lc(actLabel(x.action, x.ceir))} on ${a.title} is recorded with both names. ${done}` : `Sent back to ${userById(x.by)?.name ?? x.by}.` };
+}
+
+/** The analyst takes back an ask he sent, until the shift lead has recorded his own call on it. */
+export async function telcoWithdraw(u: User, sid: string): Promise<ActionResult> {
+  must(u.role === "telco" && !isLead(u), "Only the analyst who asked can take it back.");
+  const s = await store();
+  const now = await demoNow(s);
+  const live = (c: AuditEntry[]) => {
+    const x = fold(c, now).telcoPending.find((y) => y.sid === sid);
+    must(x && x.status === "pending", "Nothing is waiting for a sign-off here.");
+    must(x.by === u.id, "Only the analyst who asked can take it back.");
+    must(!x.blind, "The shift lead has already recorded his own call on this. He can send it back to you.");
+    return x;
+  };
+  const x = live(await s.chain());
+  const a = alertById(x.alert)!;
+  await s.append([{ at: now, actor: u.id, type: "TELCO_WITHDRAWN", caseId: a.cases[0] ?? "TELCO", payload: { sid, alert: a.id, action: x.action, ceir: x.ceir } }], (c) => { live(c); });
+  const { USERS } = await import("@/lib/users");
+  await s.notify(USERS.filter((y) => y.lead).map((y) => ({ at: now, to: y.id, text: `${u.name} took back the request to ${lc(actLabel(x.action, x.ceir))} on ${a.title}. Nothing to sign there now.`, link: "/telco" })));
+  return { message: `Taken back: ${lc(actLabel(x.action, x.ceir))}. Nothing changed on the network; pick again when you are ready.` };
+}
+
+/** Priya takes back something she sent (a hold, a call to sign off, a release or a return), until the supervisor has
+ *  started checking it. */
+export async function takeBack(u: User, ref: string): Promise<ActionResult> {
+  must(u.role === "officer", "Only the officer who sent it can take it back.");
+  const s = await store();
+  const now = await demoNow(s);
+  const live = (c: AuditEntry[]) => {
+    const d = fold(c, now);
+    const p = d.proposals.find((y) => y.pid === ref && y.status === "pending");
+    const dd = p ? undefined : d.decisions.find((y) => y.did === ref && y.open && y.needsSignoff && !y.signoff && !y.pid);
+    const it = p ?? dd;
+    must(it, "This is no longer waiting: the supervisor has decided it.");
+    must(it.by === u.id, "Only the officer who sent it can take it back.");
+    must(!p || !d.findings.has(p.pid), "The supervisor has started checking this. They can send it back to you.");
+    return { p, it };
+  };
+  const { p, it } = live(await s.chain());
+  const what = !p ? "call" : p.kind === "HOLD" ? `hold of ${inr(p.amount)}` : p.kind === "RETURN" ? "return to victims" : "release";
+  const label = holderName(model().accounts.get(it.account)!.a);
+  await s.append([{ at: now, actor: u.id, type: "PROPOSAL_WITHDRAWN", caseId: it.caseId, payload: { ...(p ? { pid: p.pid } : { did: ref }), account: it.account, what } }], (c) => { live(c); });
+  await s.notify([{ at: now, to: "vikram", text: `${u.name} took back the ${what} on ${label}. Nothing to decide there now.`, link: "/approvals" }]);
+  return { message: `Taken back: the ${what} on ${label}.` };
 }
 
 /** Imran keeps a link of the trace, rules it out in his own words, or puts it back. "opened" only logs that he read it. */

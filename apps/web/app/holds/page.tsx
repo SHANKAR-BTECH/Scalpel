@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/server/auth";
 import { desk, type HoldRow } from "@/lib/server/desk";
 import { model, holderName } from "@/lib/server/world";
 import { ActForm } from "@/components/ActForm";
-import { grievanceAction, proposeReleaseAction, proposeReturnAction } from "@/app/actions";
+import { grievanceAction, proposeReleaseAction, proposeReturnAction, takeBackAction } from "@/app/actions";
 import { ORDER_KINDS, POLICE_RESTORE_BELOW } from "@/lib/server/closing";
 import { day, inDays, inr, count } from "@/lib/format";
 import { Paperclip } from "lucide-react";
@@ -72,6 +72,7 @@ export default async function Holds() {
                       </details>
                     )}
                     {pending && <span className="chip chip-warn">{pending.kind === "RETURN" ? "Return" : "Release"} waiting approval</span>}
+                    {pending && u.role === "officer" && pending.by === u.id && <ActForm action={takeBackAction} hidden={{ ref: pending.pid }} label="Take it back" variant="ghost" size="sm" testid="take-it-back" />}
                   </td>
                 </tr>
               );

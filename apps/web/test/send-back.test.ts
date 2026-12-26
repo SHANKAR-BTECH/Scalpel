@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { verifyChain } from "@scalpel/engine";
 import { MemoryStore, useStore, store } from "@/lib/server/store";
-import { answerSendBack, closeBlockers, decide, desk, holderReply, proposeReturn, resetDemo, reviewBrief, sendPlan, signoff } from "@/lib/server/desk";
+import { answerSendBack, closeBlockers, decide, desk, holderReply, proposeReturn, resetDemo, reviewBrief, sendPlan, signoff, takeBack } from "@/lib/server/desk";
 import { draftPlan } from "@/lib/server/coworker";
 import { REVIEW_CHECKS } from "@/lib/server/review";
 import { userById } from "@/lib/users";
@@ -86,5 +86,31 @@ describe("two people at the same time", () => {
     expect(new Set(refs).size).toBe(4);
     const r = await Promise.allSettled([1, 2].map(() => holderReply(refs[0]!, "This was payment for goods I sold", "")));
     expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+  });
+});
+
+describe("taking a sent hold back", () => {
+  it("she takes back her own hold before the supervisor starts, changes it, and it goes to the supervisor again", async () => {
+    const p = (await waiting())[0]!;
+    await expect(takeBack(vikram, p.pid)).rejects.toThrow(/Only the officer/);
+    await takeBack(priya, p.pid);
+    const d = await desk();
+    expect(d.pendingByAccount.has(p.account)).toBe(false);
+    expect(draftPlan(d, id, (x) => x).find((x) => x.account === p.account)!.returned?.own).toBe(true);
+    await expect(takeBack(priya, p.pid)).rejects.toThrow(/no longer waiting/);
+    await expect(look(p.pid, "agree")).rejects.toThrow();
+    await answerSendBack(priya, id, p.account, "HOLD", p.amount - 1000_00, "Left the goods payment out");
+    const again = (await waiting()).find((x) => x.account === p.account)!;
+    expect(again.amount).toBe(p.amount - 1000_00);
+    await approve(again.pid);
+    expect((await desk()).holdByAccount.get(p.account)!.hold.amount).toBe(p.amount - 1000_00);
+    expect(await verifyChain(await (await store()).chain())).toEqual({ ok: true });
+  });
+  it("is refused once the supervisor has started checking, or decided", async () => {
+    const p = (await waiting())[0]!;
+    await look(p.pid, "agree");
+    await expect(takeBack(priya, p.pid)).rejects.toThrow(/started checking/);
+    await approve(p.pid);
+    await expect(takeBack(priya, p.pid)).rejects.toThrow(/no longer waiting/);
   });
 });
