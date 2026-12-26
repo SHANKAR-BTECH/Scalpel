@@ -5,7 +5,7 @@ import { MemoryStore, useStore, store } from "@/lib/server/store";
 import { briefFor, callBatch, callHolder, cleanGroup, crossCheckThenRun, desk, openAllEvidence, myPieces, quickSigned, resignHolder, resetDemo, reviewAndDecide, rowsLeft, sendPlan } from "@/lib/server/desk";
 import { draftPlan } from "@/lib/server/coworker";
 import { alertById } from "@/lib/server/telco";
-import { pieceKeys } from "@/lib/server/telcoevidence";
+import { misfit, pieceKeys } from "@/lib/server/telcoevidence";
 import { userById } from "@/lib/users";
 import { traceIt, signAll } from "./intake";
 
@@ -138,5 +138,13 @@ describe("Telco-A: fewer presses, same record", () => {
     const r = leaRequests().find((x) => x.numbers.length > 1)!;
     await leaNumbers(imran, r.id);
     expect((await desk()).leaChecks.filter((x) => x.req === r.id && x.kind === "number").map((x) => x.ref).sort()).toEqual([...r.numbers].sort());
+  });
+});
+
+describe("what speaks against an alert is said in words", () => {
+  it("names the reason, not only the counter", () => {
+    expect(misfit("Incoming calls", "38%")).toBe("People call this line back: 38% of its calls come in.");
+    expect(misfit("SIMs in this handset", "2")).toContain("normal for a phone");
+    expect(misfit("Something new", "5")).toBe("Something new: 5. This counter looks normal.");
   });
 });

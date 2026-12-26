@@ -69,8 +69,7 @@ export default async function Assure() {
 
       <section className="card stats mt-5" data-testid="kpis">
         <div className="stat"><p className="label">Active holds</p><p className="money text-[24px]">{active.length}</p><p className="text-[12.5px] muted">{inr(active.reduce((s, h) => s + h.hold.amount, 0))} held</p></div>
-        <div className="stat"><p className="label">Held ÷ victims&apos; money in those accounts</p><p className={`money text-[24px] ${typeof f.overall.freezeRatio === "number" && f.overall.freezeRatio > 1 ? "text-[var(--bad)]" : ""}`} data-testid="freeze-ratio">{typeof f.overall.freezeRatio === "number" ? `${f.overall.freezeRatio.toFixed(2)}×` : "—"}</p><p className="text-[12.5px] muted">1.00× or less means no innocent money held</p></div>
-        <div className="stat"><p className="label">Whole accounts frozen</p><p className="money text-[24px]">0</p><p className="text-[12.5px] muted">Scalpel only places exact holds</p></div>
+        <div className="stat"><p className="label">Held ÷ victims&apos; money in those accounts</p><p className={`money text-[24px] ${typeof f.overall.freezeRatio === "number" && f.overall.freezeRatio > 1 ? "text-[var(--bad)]" : ""}`} data-testid="freeze-ratio">{active.length && typeof f.overall.freezeRatio === "number" ? `${f.overall.freezeRatio.toFixed(2)}×` : "—"}</p><p className="text-[12.5px] muted">1.00× or less means no innocent money held</p></div>
         <div className="stat"><p className="label">Deadlines missed</p><p className={`money text-[24px] ${overdue ? "text-[var(--bad)]" : ""}`}>{overdue}</p><p className="text-[12.5px] muted"><Link className="link" href="/holds">See the clock board</Link></p></div>
       </section>
 
@@ -128,6 +127,24 @@ export default async function Assure() {
         </section>
       )}
 
+      <section className="card mt-6 p-4">
+          <h2>Evidence files</h2>
+          <p className="mt-1 text-[13.5px] muted">Every record for one case, with its fingerprints. Anyone can check it on the Verify page.</p>
+          {cases.length === 0 && <p className="mt-3 text-[13.5px] muted">No case has any action yet.</p>}
+          <ul className="mt-3 divide-y divide-[var(--line)]" data-testid="evidence-list">
+            {cases.map(({ c, n }) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[14px]">
+                <span><span className="mono">{c.id}</span> · {c.scamType} · {count(n, "records")}</span>
+                <a className="btn btn-ghost btn-sm" href={`/api/evidence/${c.id}`} data-testid={`evidence-${c.id}`}>Download</a>
+              </li>
+            ))}
+          </ul>
+          <a className="btn btn-ghost btn-sm mt-3" href="/api/holds-csv">Download holds register (CSV)</a>
+      </section>
+
+      <div className="fold-group mt-6">
+        <details className="fold" data-testid="fold-rules">
+          <summary>Rules, tamper check and who carries the holds <span className="fold-hint">· {chainOk.ok ? `all ${d.chain.length} records intact` : "a record is broken"}</span></summary>
       <section className="mt-6 grid gap-4 lg:grid-cols-2">
         <div className="card p-4" data-testid="chain">
           <h2>Tamper check</h2>
@@ -142,24 +159,6 @@ export default async function Assure() {
           <p className="mt-1 text-[14px]">{policy.title}</p>
           <p className="mt-1 text-[13px] muted">Version <span className="mono">{policy.id}</span> · from {day(Date.parse(policy.effective_from))} · status <span className="chip chip-warn">{policy.status}</span></p>
           <p className="mt-2 text-[13px] muted">{verified} of {policy.sources.length} legal sources checked against the original text. RBI&apos;s bank-hold rules are a draft that would apply from 1 April 2027, so holds resting on them are marked amber.</p>
-        </div>
-      </section>
-
-      <section className="mt-6 grid gap-4 lg:grid-cols-[1fr_1fr]">
-        <div className="card p-4">
-          <h2>Evidence files</h2>
-          <p className="mt-1 text-[13.5px] muted">Every record for one case, with its fingerprints. Anyone can check it on the Verify page.</p>
-          {cases.length === 0 && <p className="mt-3 text-[13.5px] muted">No case has any action yet.</p>}
-          <ul className="mt-3 divide-y divide-[var(--line)]" data-testid="evidence-list">
-            {cases.map(({ c, n }) => (
-              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[14px]">
-                <span><span className="mono">{c.id}</span> · {c.scamType} · {count(n, "records")}</span>
-                <a className="btn btn-ghost btn-sm" href={`/api/evidence/${c.id}`} data-testid={`evidence-${c.id}`}>Download</a>
-              </li>
-            ))}
-          </ul>
-          {m.cases.length > cases.length && <p className="mt-2 text-[12.5px] muted">{m.cases.filter((c) => !cases.some((x) => x.c.id === c.id)).map((c) => c.id).join(", ")}: nothing recorded yet, so no file.</p>}
-          <a className="btn btn-ghost btn-sm mt-3" href="/api/holds-csv">Download holds register (CSV)</a>
         </div>
         <div className="card p-4">
           <h2>Who carries the holds</h2>
@@ -176,8 +175,7 @@ export default async function Assure() {
           <p className="mt-2 text-[12.5px] muted">Victims&apos; money still unheld across all cases: <b data-testid="unheld">{inr(left.notHeld)}</b> of {inr(left.here)} ({pct(left.notHeld / Math.max(1, left.here))}), counted account by account{left.calls ? ` with the officer's ${count(left.calls, "mule calls")}` : ""}.</p>
         </div>
       </section>
-
-      <div className="fold-group mt-6">
+        </details>
         <details className="fold" data-testid="fold-bank">
           <summary>People and the AI at the bank <span className="fold-hint">· every decision, who signed without opening, mistakes caught</span></summary>
       {(() => {

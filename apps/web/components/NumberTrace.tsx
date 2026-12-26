@@ -1,52 +1,30 @@
 "use client";
-/** Telco-A's alert page. The engineer builds the trace by hand in the workbench; this page shows his saved trace,
- *  what the server's check says it supports, and only then opens the decision. The drawn graph (handset → SIMs →
- *  people called → bank complaints) is shown on top of the alert page by TelcoTrace; here it replays after the decision. */
-import { useEffect, useState } from "react";
-import { useStill } from "./useStill";
-import { motion } from "framer-motion";
+/** Under "More tools" on an alert: the trace he builds by hand in the workbench, what it shows, the network counters and
+ *  the AI's scorecard. He decides in "Your call" (AlertDesk); once decided, the record and the whole picture show here.
+ *  Graph is the network drawing used on the alert, in the full-size panel and here. */
 import Link from "next/link";
-import { Check, Lock, PhoneOff, Play, ShieldAlert, TriangleAlert, Wrench } from "lucide-react";
+import { Check, Lock, PhoneOff, ShieldAlert, TriangleAlert, Wrench } from "lucide-react";
 import type { Alert, TAction, TraceView, TNode } from "@/lib/server/telco";
 import { ActForm } from "./ActForm";
 import { policePacketAction } from "@/app/actions";
-import { DecideForm } from "./DecideForm";
 import type { PinMeaning } from "@/lib/server/tracecheck";
 import { clipKeepMoney, inr, when } from "@/lib/format";
 import { TelcoGroup, type GroupView, type GroupLogView, type ShopView } from "./TelcoGroup";
-
-const PACE = 1500;
-const STEPS = 6;
 
 export interface DoneView { action: string; agreed: boolean; lighter?: boolean; reason: string; note: string; by: string; at: number; reported: string[]; second?: string | null }
 export interface TraceSummary {
   version: number; by: string; at: number; pins: number; shows: string[]; offAlert: string[]; empty: string[]; meanings: PinMeaning[];
   actions: { action: TAction; label: string; ready: boolean; missing: string[]; steps?: { text: string; tool: string; q: string }[] }[];
 }
-export interface LinkedView { msisdn: string; name: string; account: string; caseId: string | null; band: string }
-
-export interface BlastView { lines: string[]; genuine: number; second: boolean }
-
-export function NumberTrace({ lead = false, a, view, labels, reasons, reasonsFor, done, packetAt, linked, now, trace, needs, blasts = {}, groups = [], groupLog = [], shops = [], groupLabels = {}, peers = [] }: {
-  lead?: boolean; a: Alert; view: TraceView; labels: Record<TAction, string>; reasons: readonly string[]; reasonsFor?: Record<TAction, readonly string[]>;
-  done: DoneView | null; packetAt: number | null; linked: LinkedView[]; now: number; trace: TraceSummary | null; needs?: TraceSummary["actions"];
-  blasts?: Partial<Record<TAction, BlastView>>; groups?: GroupView[]; groupLog?: GroupLogView[]; shops?: ShopView[]; groupLabels?: Record<string, string>; peers?: readonly string[];
+export function NumberTrace({ lead = false, a, view, labels, done, packetAt, now, trace, groups = [], groupLog = [], shops = [], groupLabels = {} }: {
+  lead?: boolean; a: Alert; view: TraceView; labels: Record<TAction, string>;
+  done: DoneView | null; packetAt: number | null; now: number; trace: TraceSummary | null;
+  groups?: GroupView[]; groupLog?: GroupLogView[]; shops?: ShopView[]; groupLabels?: Record<string, string>;
 }) {
-  // The replay only exists after the decision; before it the engineer works from his own pins.
-  const still = useStill();
-  const [frame, setStep] = useState(0);
-  const step = still && frame > 0 ? STEPS : frame;
-  const running = step > 0 && step < STEPS;
-  useEffect(() => {
-    if (!running) return;
-    const t = setTimeout(() => setStep((s) => s + 1), PACE);
-    return () => clearTimeout(t);
-  }, [running, step]);
-  const finished = step >= STEPS;
   const bench = `/telco/work?alert=${a.id}`;
 
   return (
-    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_330px] 2xl:grid-cols-[minmax(0,1fr)_400px]">
       <div className="min-w-0 space-y-5">
         <section className="card p-5" data-testid="my-trace">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -82,9 +60,9 @@ export function NumberTrace({ lead = false, a, view, labels, reasons, reasonsFor
           )}
         </section>
 
+        {done && (
         <section className="card p-5" data-testid="telco-decide-panel">
           <h2>Decision</h2>
-          {done ? (
             <div className="mt-3 text-[13.5px]" data-testid="telco-decided">
               <p className="font-semibold">{done.action}</p>
               <p className="mt-1"><span className={`chip ${done.agreed || done.lighter ? "chip-good" : "chip-warn"}`}>{done.agreed ? "Agreed with the AI" : done.lighter ? "Lighter step than the AI" : "Overruled the AI"}</span> <span className="muted">{done.reason}{done.note ? `: ${done.note}` : ""}</span></p>
@@ -102,56 +80,24 @@ export function NumberTrace({ lead = false, a, view, labels, reasons, reasonsFor
                 )}
               </div>
             </div>
-          ) : lead ? <p>Imran records the decision.</p> : !trace ? (
-            <div className="mt-3" data-testid="decide-locked">
-              <p className="text-[13.5px] font-medium"><Lock size={13} className="mr-1 inline" aria-hidden />What each option needs in your saved trace</p>
-              <ul className="mt-2 space-y-1.5 text-[13.5px]">
-                {(needs ?? []).map((x) => (
-                  <li key={x.action} data-testid={`opt-${x.action}`} data-ready="no" className="rounded-xl px-2.5 py-2">
-                    <span className="font-medium">{labels[x.action]}</span><Steps x={x} alert={a.id} prefix="Needs" />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : (
-            <DecideForm suggest={a.ai.suggest} alert={a.id} options={a.options} trace={trace} labels={labels} reasons={reasons} reasonsFor={reasonsFor} blasts={blasts} peers={peers}
-              ceirOffer={a.options.includes("BAR_IMEI")} linked={linked} reportable={a.reportable} Steps={Steps} BlastLine={BlastLine} />
-          )}
         </section>
+        )}
 
         {trace && <TelcoGroup alert={a.id} groups={groups} log={groupLog} shops={shops} labels={groupLabels} />}
 
         {done && (
         <section className="card p-5" data-testid="trace">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2>The whole picture</h2>
-              <p className="mt-0.5 text-[13.5px] muted">After the decision: everything the records link to this {a.kind === "IMEI" ? "handset" : "number"}, to check your trace against.</p>
-            </div>
-            {step === 0 ? (
-              <button type="button" className="btn btn-ghost" onClick={() => setStep(1)} data-testid="replay-trace"><Play size={14} aria-hidden />Replay</button>
-            ) : finished ? (
-              <span className="chip chip-good" data-testid="trace-done"><Check size={13} aria-hidden />Replayed</span>
-            ) : (
-              <span className="flex items-center gap-2 text-[13px] muted"><span className="spinner" />Replaying…</span>
-            )}
-          </div>
-          <div className="thread mt-4"><div className="thread-fill" style={{ width: `${(step / STEPS) * 100}%`, background: "#0d0d0d" }} /></div>
-          {step > 0 && <Graph view={view} step={step} />}
-
-          <ol className={`${step === 0 ? "hidden" : ""} mt-4 space-y-1.5 text-[13.5px]`} data-testid="trace-log">
-            {view.log.map((line, i) => (
-              <li key={i} className={`flex items-start gap-2 transition-all duration-500 ${step > i ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"}`}>
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 bg-[#0d0d0d]" />
-                {line}
-              </li>
-            ))}
+          <h2>The whole picture</h2>
+          <p className="mt-0.5 text-[13.5px] muted">Everything the records link to this {a.kind === "IMEI" ? "handset" : "number"}.</p>
+          <Graph view={view} />
+          <ol className="mt-4 list-disc space-y-1.5 pl-5 text-[13.5px]" data-testid="trace-log">
+            {view.log.map((line) => <li key={line}>{line}</li>)}
           </ol>
         </section>
         )}
 
         {done && (view.shown.length > 0 || view.cash.length > 0) && (
-          <section className={`grid gap-5 transition-opacity duration-700 lg:grid-cols-2 ${step >= 5 ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+          <section className="grid gap-5 lg:grid-cols-2">
             {view.shown.length > 0 && (
               <div className="card p-5" data-testid="shown-numbers">
                 <h2>Numbers victims saw</h2>
@@ -167,7 +113,7 @@ export function NumberTrace({ lead = false, a, view, labels, reasons, reasonsFor
               </div>
             )}
             {view.cash.length > 0 && (
-              <div className={`card p-5 transition-opacity duration-700 ${step >= 6 ? "opacity-100" : "opacity-0"}`} data-testid="call-to-cash">
+              <div className="card p-5" data-testid="call-to-cash">
                 <h2>From the call to the payment</h2>
                 <p className="mt-0.5 text-[13.5px] muted">Each victim paid soon after the call ended. This is what links the phone to the money.</p>
                 <ul className="mt-3 space-y-2.5">
@@ -247,109 +193,91 @@ export function NumberTrace({ lead = false, a, view, labels, reasons, reasonsFor
   );
 }
 
-function Steps({ x, alert, prefix }: { x: TraceSummary["actions"][number]; alert: string; prefix: string }) {
-  if (!x.steps?.length) return <span className="mt-0.5 block text-[12px] muted">{prefix}: {x.missing.join("; ")}</span>;
-  return (
-    <span className="mt-0.5 block text-[12px] muted">{prefix}:{" "}
-      {x.steps.map((st, i) => (
-        <span key={st.text}>{i > 0 && "; "}{st.text} <Link href={`/telco/work?alert=${alert}&tool=${st.tool}&q=${encodeURIComponent(st.q)}`} className="link whitespace-nowrap font-medium text-[var(--phone)]" data-testid={`find-${x.action}`}>Find it</Link></span>
-      ))}
-    </span>
-  );
-}
+const NODE_H = 42, NODE_ROW = 52;
+type Mark = "doubt" | "spot" | "done";
+const STRIPE: Record<TNode["tone"], { ink: string; says: string }> = {
+  sim: { ink: "var(--phone)", says: "SIM or line" }, victim: { ink: "var(--bad)", says: "Person who paid or was called" }, customer: { ink: "var(--good)", says: "Ordinary customer" },
+  forward: { ink: "var(--warn)", says: "Number calls are forwarded to" }, bank: { ink: "var(--fg)", says: "Complaint at the bank" },
+};
+const TAG: Record<Mark, { text: string; says: string; fill: string; ink: string }> = {
+  spot: { text: "CHECK", says: "in the sample you check", fill: "#fff", ink: "var(--fg)" },
+  doubt: { text: "YOU DECIDE", says: "the AI left it to you", fill: "var(--hi, #ffe14d)", ink: "var(--fg)" },
+  done: { text: "DONE", says: "you answered it", fill: "var(--good-tint)", ink: "var(--good)" },
+};
 
-function BlastLine({ b, action }: { b?: BlastView; action: TAction }) {
-  if (!b) return null;
-  return (
-    <span className={`mt-1 block rounded-lg px-2 py-1 text-[12px] ${b.genuine ? "bg-[var(--warn-tint)] text-[var(--warn)]" : "bg-white/60 muted"}`} data-testid={`blast-${action}`} data-genuine={b.genuine}>
-      <b>Who else gets cut off:</b> {b.lines.join(" ")}
-    </span>
-  );
-}
-
-/** Four columns joined by threads. Columns appear as the trace reaches them. */
-export function Graph({ view, step, out, glow, mark, onPick, calm, next }: { view: TraceView; step: number; out?: Set<string>;
-  /** Money paths shine and flow toward the bank (the AI's analysis graph). */
-  glow?: boolean;
-  /** People to point out: the AI's doubts (yellow) and the links to check (dashed). */
-  mark?: Record<string, "doubt" | "spot" | "done">;
-  /** A click on a person in the graph. */
-  onPick?: (id: string) => void;
-  /** Work map: neutral boxes and grey lines, so only the marks stand out. */
-  calm?: boolean;
-  /** The person to work next (drawn in ink, tagged NEXT). */
-  next?: string | null }) {
-  const cols: { title: string; nodes: TNode[]; more: number; at: number }[] = [
-    { title: "SIMs", nodes: view.sims, more: view.simsMore, at: 2 },
-    { title: "People called", nodes: view.people, more: view.peopleMore, at: 4 },
-    ...(view.bank.length ? [{ title: "At the bank", nodes: view.bank, more: 0, at: 6 }] : []),
+/** The network, left to right: the device, its SIMs, the people called, the bank complaints. Every box carries a stripe
+ *  for what it is, every line an arrow, and the key under the picture names them. */
+export function Graph({ view, out, mark, onPick }: { view: TraceView; out?: Set<string>;
+  /** People with a row in his check: still to check, left to him, or done. */
+  mark?: Record<string, Mark>;
+  /** A click on a person with a row. */
+  onPick?: (id: string) => void }) {
+  const cols: { title: string; nodes: TNode[]; more: number; w: number }[] = [
+    { title: "SIMs", nodes: view.sims, more: view.simsMore, w: 206 },
+    { title: "People called", nodes: view.people, more: view.peopleMore, w: 290 },
+    ...(view.bank.length ? [{ title: "At the bank", nodes: view.bank, more: 0, w: 170 }] : []),
   ];
-  const ROW = 50, TOP = 34, W = 980;
-  const rows = Math.max(1, ...cols.map((c) => c.nodes.length + (c.more ? 1 : 0)));
-  const H = TOP + rows * ROW + 6;
-  const xs = [20, 230, 520, 800].slice(0, cols.length + 1);
-  const NW = [180, 230, 250, 170];
-  const y = (i: number, n: number) => TOP + (rows - n) * ROW / 2 + i * ROW;
+  const DEV = 190, GAP = 44, TOP = 26;
+  let left = DEV;
+  const xs = cols.map((c) => { const x = left + GAP; left = x + c.w; return x; });
+  const W = left, size = (c: (typeof cols)[number]) => c.nodes.length + (c.more ? 1 : 0);
+  const rows = Math.max(1, ...cols.map(size));
+  const H = TOP + rows * NODE_ROW;
+  const y = (i: number, n: number) => TOP + ((rows - n) * NODE_ROW) / 2 + i * NODE_ROW;
   const pos = new Map<string, { x: number; y: number; w: number }>();
-  cols.forEach((c, ci) => { const n = c.nodes.length + (c.more ? 1 : 0); c.nodes.forEach((nd, i) => pos.set(nd.id, { x: xs[ci + 1]!, y: y(i, n), w: NW[ci + 1]! })); });
-  const dev = { x: xs[0]!, y: y(0, 1), w: NW[0]! };
-  const tone = (t: TNode["tone"]) => calm ? "#bdbdbd" : t === "victim" ? "var(--bad)" : t === "bank" ? "var(--accent)" : t === "forward" ? "var(--warn)" : t === "customer" ? "var(--good)" : "var(--phone)";
+  cols.forEach((c, ci) => c.nodes.forEach((n, i) => pos.set(n.id, { x: xs[ci]!, y: y(i, size(c)), w: c.w })));
+  const devY = y(0, 1), mid = NODE_H / 2;
+  const curve = (x1: number, y1: number, x2: number, y2: number) => { const m = (x1 + x2) / 2; return `M${x1},${y1} C${m},${y1} ${m},${y2} ${x2 - 2},${y2}`; };
+  const cutOff = (id: string) => Boolean(out?.has(id));
+  const edges = view.edges.map(([f, t]) => ({ f, t, a: pos.get(f), b: pos.get(t), kind: cutOff(f) || cutOff(t) ? "out" as const : t.startsWith("b:") ? "bank" as const : "call" as const })).filter((e) => e.a && e.b && e.b.x > e.a.x);
+  const INKS = { sim: "var(--phone)", call: "#8b919b", bank: "var(--fg)", out: "#b8bcc4" } as const;
+  const tones = [...new Set(cols.flatMap((c) => c.nodes.filter((n) => !cutOff(n.id)).map((n) => n.tone)))];
+  const marks = (Object.keys(TAG) as Mark[]).filter((m) => mark && view.people.some((n) => mark[n.id] === m));
+  const line = (k: keyof typeof INKS, text: string) => <li key={k} className="inline-flex items-center gap-1.5"><svg width="28" height="10" aria-hidden><line x1="0" y1="5" x2="22" y2="5" stroke={INKS[k]} strokeWidth="1.8" strokeDasharray={k === "out" ? "4 3" : undefined} /><path d="M20,1 L28,5 L20,9 Z" fill={INKS[k]} /></svg>{text}</li>;
+  const fit = (t: string, px: number, per: number) => clipKeepMoney(t, Math.floor(px / per));
   return (
-    <div className="mt-4 overflow-x-auto" data-testid="trace-graph">
-      <svg viewBox={`0 0 ${W} ${H}`} className="min-w-[760px]" role="img" aria-label="Trace from the handset to its SIMs, the people called and the bank complaints">
-        <defs>
-          <filter id="money-glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.4" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
-        </defs>
-        {cols.map((c, ci) => <text key={c.title} x={xs[ci + 1]} y={14} fontSize={12} fill="var(--muted)" opacity={step >= c.at ? 1 : 0} style={{ transition: "opacity .4s" }} fontFamily="var(--font-mono)" letterSpacing=".06em">{c.title.toUpperCase()}</text>)}
-        <text x={xs[0]} y={14} fontSize={12} fill="var(--muted)" opacity={step >= 1 ? 1 : 0} fontFamily="var(--font-mono)" letterSpacing=".06em">DEVICE</text>
-        {/* device → SIMs */}
-        {view.sims.map((s, i) => { const p = pos.get(s.id)!; return <path key={s.id} d={curve(dev.x + dev.w, dev.y + 18, p.x, p.y + 18)} fill="none" stroke="var(--phone)" strokeWidth={1.3} opacity={step >= 2 ? 0.45 : 0} style={{ transition: `opacity .5s ${i * 60}ms` }} />; })}
-        {view.edges.map(([f, t], i) => {
-          const a = pos.get(f), b = pos.get(t);
-          if (!a || !b) return null;
-          const late = t.startsWith("b:");
-          const cut = out?.has(f) || out?.has(t);
-          const hot = calm && next === t;
-          return <path key={i} d={curve(a.x + a.w, a.y + 18, b.x, b.y + 18)} fill="none" stroke={calm ? (hot ? "var(--fg)" : "#d6d6d6") : cut ? "#bbb" : late ? "var(--accent)" : "var(--bad)"} strokeDasharray={cut ? "4 4" : undefined} strokeWidth={glow && !cut ? 1.8 : 1.2} opacity={step >= (late ? 6 : 4) ? (calm ? (hot ? 0.9 : 1) : cut ? 0.6 : glow ? 0.85 : 0.4) : 0}
-            className={glow && !cut ? "flow" : undefined} filter={glow && !cut ? "url(#money-glow)" : undefined} style={{ transition: `opacity .6s ${i * 40}ms` }} />;
-        })}
-        <Node x={dev.x} y={dev.y} w={dev.w} label={view.device.label} sub={view.device.sub} color={calm ? "var(--fg)" : "var(--phone)"} on={step >= 1} strong calm={calm} />
-        {cols.map((c, ci) => {
-          const n = c.nodes.length + (c.more ? 1 : 0);
-          return (
+    <div className="mt-4" data-testid="trace-graph">
+      <div className="overflow-x-auto">
+        <svg viewBox={`-1 0 ${W + 2} ${H}`} className="w-full" style={{ minWidth: Math.min(W, 740), maxWidth: W * 1.12 }} role="img" aria-label="Trace from the handset to its SIMs, the people called and the bank complaints">
+          <defs>{(Object.keys(INKS) as (keyof typeof INKS)[]).map((k) => <marker key={k} id={`net-${k}`} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill={INKS[k]} /></marker>)}</defs>
+          {[/^\+/.test(view.device.label) ? "Line" : "Device", ...cols.map((c) => c.title)].map((t, i) => <text key={t} x={i ? xs[i - 1] : 0} y={13} fontSize="10.5" fontWeight="700" letterSpacing="0.05em" fill="var(--muted)">{t.toUpperCase()}</text>)}
+          {view.sims.map((n) => { const p = pos.get(n.id)!; return <path key={n.id} d={curve(DEV, devY + mid, p.x, p.y + mid)} fill="none" stroke={INKS.sim} strokeWidth="1.3" opacity=".7" markerEnd="url(#net-sim)" />; })}
+          {edges.map((e) => <path key={`${e.f}>${e.t}`} d={curve(e.a!.x + e.a!.w, e.a!.y + mid, e.b!.x, e.b!.y + mid)} fill="none" stroke={INKS[e.kind]} strokeWidth="1.3" strokeDasharray={e.kind === "out" ? "4 4" : undefined} opacity={e.kind === "call" ? 0.75 : 1} markerEnd={`url(#net-${e.kind})`} />)}
+          <g>
+            <rect x="0" y={devY} width={DEV} height={NODE_H} fill="#fff" stroke="var(--fg)" strokeWidth="1.6" />
+            <text x="12" y={devY + 18} fontSize="12.5" fontWeight="600" fill="var(--fg)">{fit(view.device.label, DEV - 20, 6.9)}</text>
+            <text x="12" y={devY + 33} fontSize="11" fill="var(--muted)">{fit(view.device.sub.split(": ")[0]!, DEV - 20, 5.9)}</text>
+            <title>{`${view.device.label} · ${view.device.sub}`}</title>
+          </g>
+          {cols.map((c, ci) => (
             <g key={c.title}>
-              {c.nodes.map((nd, i) => <Node key={nd.id} x={xs[ci + 1]!} y={y(i, n)} w={NW[ci + 1]!} label={nd.label} sub={out?.has(nd.id) ? "ruled out" : nd.sub} color={out?.has(nd.id) ? "#bbb" : tone(nd.tone)} on={step >= c.at} delay={i * 70} struck={out?.has(nd.id)}
-                mark={mark?.[nd.id]} onPick={onPick && mark?.[nd.id] ? () => onPick(nd.id) : undefined} calm={calm} next={next === nd.id} />)}
-              {c.more > 0 && <text x={xs[ci + 1]! + 10} y={y(c.nodes.length, n) + 22} fontSize={12} fill="var(--muted)" opacity={step >= c.at ? 1 : 0} style={{ transition: "opacity .4s" }}>+ {c.more} more</text>}
+              {c.nodes.map((n, i) => {
+                const gone = cutOff(n.id), m = mark?.[n.id], tag = m && TAG[m], tw = tag ? tag.text.length * 6.1 + 10 : 0;
+                const go = m && onPick ? () => onPick(n.id) : undefined;
+                return (
+                  <g key={n.id} transform={`translate(${xs[ci]},${y(i, size(c))})`} onClick={go} style={go ? { cursor: "pointer" } : undefined} data-mark={m} data-out={gone ? "yes" : undefined}>
+                    <rect width={c.w} height={NODE_H} fill="#fff" stroke={m === "doubt" ? "var(--fg)" : "var(--line-strong)"} strokeWidth={m === "doubt" ? 1.5 : 1} strokeDasharray={gone ? "4 3" : undefined} />
+                    <rect width="4" height={NODE_H} fill={gone ? INKS.out : STRIPE[n.tone].ink} />
+                    <text x="12" y="18" fontSize="12.5" fontWeight="600" fill={gone ? "var(--muted)" : "var(--fg)"} textDecoration={gone ? "line-through" : undefined}>{fit(n.label, c.w - 20 - (tw ? tw + 6 : 0), 7.1)}</text>
+                    <text x="12" y="33" fontSize="11" fill="var(--muted)">{fit(gone ? "ruled out" : n.sub, c.w - 20, 5.9)}</text>
+                    {tag && <g data-testid="map-tag"><rect x={c.w - tw - 5} y="5" width={tw} height="15" fill={tag.fill} stroke={m === "done" ? "none" : "var(--fg)"} strokeWidth=".8" /><text x={c.w - tw} y="16" fontSize="9.5" fontFamily="var(--font-mono)" fill={tag.ink}>{tag.text}</text></g>}
+                    <title>{`${n.label} · ${gone ? "ruled out" : n.sub}`}</title>
+                  </g>
+                );
+              })}
+              {c.more > 0 && <text x={xs[ci]! + 12} y={y(c.nodes.length, size(c)) + 25} fontSize="12" fill="var(--muted)">+ {c.more} more</text>}
             </g>
-          );
-        })}
-      </svg>
+          ))}
+        </svg>
+      </div>
+      <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5 text-[12.5px] muted" data-testid="graph-key">
+        {view.sims.length > 0 && line("sim", /^\+/.test(view.device.label) ? "SIM on the line" : "SIM in the device")}
+        {edges.some((e) => e.kind === "call") && line("call", "Call")}
+        {edges.some((e) => e.kind === "bank") && line("bank", "Payment reported to the bank")}
+        {edges.some((e) => e.kind === "out") && line("out", "Ruled out by you")}
+        {tones.map((t) => <li key={t} className="inline-flex items-center gap-1.5"><svg width="20" height="14" aria-hidden><rect x=".5" y=".5" width="19" height="13" fill="#fff" stroke="var(--line-strong)" /><rect width="4" height="14" fill={STRIPE[t].ink} /></svg>{STRIPE[t].says}</li>)}
+        {marks.map((m) => <li key={m} className="inline-flex items-center gap-1.5"><span className="mono px-1 text-[10.5px]" style={{ background: TAG[m].fill, color: TAG[m].ink, outline: m === "done" ? undefined : "1px solid var(--fg)" }}>{TAG[m].text}</span>{TAG[m].says}</li>)}
+      </ul>
     </div>
   );
 }
-
-function Node({ x, y, w, label, sub, color, on, delay = 0, strong, struck, mark, onPick, calm, next }: { x: number; y: number; w: number; label: string; sub: string; color: string; on: boolean; delay?: number; strong?: boolean; struck?: boolean; mark?: "doubt" | "spot" | "done"; onPick?: () => void; calm?: boolean; next?: boolean }) {
-  const still = useStill();
-  // Waiting nodes stay readable (grey edge); when the trace reaches them they spring in with their colour.
-  return (
-    <motion.g initial={false} animate={{ opacity: on ? 1 : 0, scale: on ? 1 : 0.9, x: on ? 0 : -12, y: on ? 0 : 10 }} transition={still ? {duration:0} : { type: "spring", stiffness: 420, damping: 26, delay: on ? delay / 1000 : 0 }} style={{ transformOrigin: `${x + w / 2}px ${y + 19}px` }}>
-      {!calm && mark && on && <rect x={x - 4} y={y - 4} width={w + 8} height={46} fill={mark === "doubt" ? "var(--hi, #ffe14d)" : "none"} opacity={mark === "doubt" ? 0.55 : 1} stroke={mark === "done" ? "var(--good)" : "var(--fg)"} strokeWidth={1.2} strokeDasharray={mark === "spot" ? "4 3" : undefined} data-mark={mark} />}
-      <rect x={x} y={y} width={w} height={38} rx={calm ? 0 : 4} fill="#fff" stroke={on ? (calm && (mark === "doubt" || mark === "spot") ? "var(--fg)" : color) : "#d4d4d4"} strokeWidth={next ? 2.4 : calm && (mark === "doubt" || mark === "spot") ? 1.4 : on && strong ? 1.6 : 1} onClick={onPick} style={onPick ? { cursor: "pointer" } : undefined} data-mark={calm ? mark : undefined} data-next={next ? "yes" : undefined} />
-      {!calm && <rect x={x} y={y + 8} width={3} height={22} fill={on ? color : "#c8c8c8"} />}
-      {calm && mark && on && (() => {
-        // One tag per person, top right: what to do with it, or that it's done.
-        const t = mark === "done" ? "✓ DONE" : next ? (mark === "doubt" ? "NEXT · DOUBT" : "NEXT · CHECK") : mark === "doubt" ? "DOUBT" : "CHECK";
-        const tw = t.length * 6.4 + 10;
-        return <g onClick={onPick} style={onPick ? { cursor: "pointer" } : undefined} data-testid="map-tag">
-          <rect x={x + w - tw - 4} y={y + 4} width={tw} height={14} fill={mark === "done" ? "#fff" : next ? "var(--fg)" : "#fbf1c7"} stroke={mark === "done" ? "none" : next ? "var(--fg)" : "#cdb45c"} strokeWidth={0.8} />
-          <text x={x + w - tw + 1} y={y + 14.5} fontSize={9.5} fontFamily="var(--font-mono)" letterSpacing=".04em" fill={mark === "done" ? "var(--good)" : next ? "#fff" : "var(--fg)"}>{t}</text>
-        </g>;
-      })()}
-      <text x={x + 11} y={y + 16} fontSize={12.5} fontWeight={600} fill={struck ? "var(--muted)" : "var(--fg)"} textDecoration={struck ? "line-through" : undefined} fontFamily={label.startsWith("+") || /^\d/.test(label) ? "var(--font-mono)" : undefined}>{clip(label, Math.floor((calm && mark ? w - 90 : w) / 7.4))}</text>
-      <text x={x + 11} y={y + 31} fontSize={11} fill="var(--muted)">{clip(sub, Math.floor(w / 6))}</text>
-    </motion.g>
-  );
-}
-const clip = clipKeepMoney;
-const curve = (x1: number, y1: number, x2: number, y2: number) => { const m = (x1 + x2) / 2; return `M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}`; };

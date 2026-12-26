@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Stagger } from "@/components/Stagger";
 import { ChevronRight } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
@@ -11,12 +10,9 @@ import { DeadlinesDue } from "@/components/DeadlinesDue";
 import { clockLeft } from "@/lib/format";
 
 const SORTS = {
-  leaving: { label: "Live cases first, most money at risk per minute", fn: (_a: S, _b: S) => 0 },
+  leaving: { label: "Most urgent first", fn: (_a: S, _b: S) => 0 },
   money: { label: "Most victims' money still to decide", fn: (a: S, b: S) => b.open - a.open },
-  urgent: { label: "Most urgent (money × victims ÷ minutes)", fn: (a: S, b: S) => b.priority - a.priority },
   newest: { label: "Newest complaint", fn: (a: S, b: S) => b.lastReportAt - a.lastReportAt },
-  victims: { label: "Most victims", fn: (a: S, b: S) => b.complaints.length - a.complaints.length },
-  fastest: { label: "Money moves fastest", fn: (a: S, b: S) => a.minutesToCashOut - b.minutesToCashOut },
 } as const;
 type S = ReturnType<typeof model>["cases"][number] & { here: number; before: number | null; lastMoveAt: number | null; holding: string[]; held: number; open: number; waiting: number; free: number; worked: boolean };
 /** A case is "live" while its last ticket is under a day old: only then is "passes money on in ~N min" a real clock. */
@@ -56,7 +52,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1>{count(cases.length, "cases")} from {hl.complaints} complaints</h1>
-          <p className="mt-1 muted" data-testid="inbox-how">Tickets reach the bank on their own from the cybercrime portal (1930 helpline and cybercrime.gov.in). Scalpel groups tickets that paid the same accounts into one case and puts cases with work left first, live ones on top. {inrShort(total)} of victims' money is still sitting in accounts at this bank.</p>
+          <p className="mt-1 muted" data-testid="inbox-how">{inrShort(total)} of victims&apos; money is still at this bank. Tickets come in on their own from the cybercrime portal; the most urgent case is first.</p>
         </div>
         <div className="flex items-center gap-2">
           <label htmlFor="sort" className="whitespace-nowrap text-[13px] muted">Sort by</label>
@@ -70,7 +66,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
           <ul className="mt-1 space-y-0.5">{due.map((x) => <li key={x.did}><Link className="link" href={`/case/${x.caseId}`}>{holderName(m.accounts.get(x.account)!.a)}</Link> <span className="muted">({x.caseId}, review was due {ago(x.holderCall!.review!, d.now)})</span></li>)}</ul>
         </section>
       )}
-      <Stagger className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="case-list">
+      <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="case-list">
         {cases.map((c, i) => {
           const h = held(c);
           const withMoney = c.holding;
@@ -98,14 +94,14 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
               <span className="mt-2 flex flex-wrap gap-1.5">
                 {started ? <span className="chip">{h.length} of {withMoney.length} held</span> : <span className="chip chip-grey">Not started</span>}
                 {pending > 0 && <span className="chip chip-warn">{pending} waiting approval</span>}
-                {linked.length > 0 && <span className="chip text-[var(--phone)]">Same phone as {linked.join(", ")}</span>}
+                {linked.length > 0 && <span className="chip text-[var(--phone)]">Same phone as {count(linked.length, "other cases")}</span>}
                 {d.handoffs.filter((x) => !x.replies[c.id] && x.links.some((l) => l.caseId === c.id)).slice(0, 1).map((x) =>
                   <span key={x.hid} className={`chip ${d.now > x.due ? "chip-bad" : "chip-warn"}`} data-testid="case-handoff">Telco-A waiting · {clockLeft(x.due, d.now)}</span>)}
               </span>
             </Link>
           );
         })}
-      </Stagger>
+      </div>
     </div>
   );
 }

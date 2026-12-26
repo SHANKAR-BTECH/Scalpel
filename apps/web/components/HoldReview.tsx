@@ -144,7 +144,6 @@ export function HoldReview({ pid, r, brief, saved, priya, ask, group = null }: {
       {ask && ask.length > 0 && <AskScalpel answers={ask} testid="vikram-ask" />}
 
       <div className="space-y-2 border-t border-[var(--line)] pt-4" data-testid="decide-area">
-        <p className="text-[13px]" data-testid="checked-line">{answered.length ? <>You checked: <b>{names(answered)}</b>.</> : "You have checked nothing yet."}{rest.length > 0 && <span className="muted"> Not checked by you: {names(rest)}.</span>}</p>
         <ActForm key={back ? "back" : "approve"} action={reviewDecideAction} hidden={{ ...fields, approve: back ? "no" : "yes", code: back ? code : "", group: !back && all ? all.join(",") : "", note: words }}
           label={back ? "Send back" : all ? `Approve all ${all.length}` : `Approve ${inr(r.sum.hold)}`} variant={back ? "danger" : "primary"} testid={back ? "reject" : all ? "spot-clean-approve" : "approve"} pendingLabel={back ? "Sending back…" : "Approving…"}
           blocked={waits ?? (back && !code ? "Pick why you are sending it back." : reasonLeft)} onBlocked={() => setFlag(true)} className="space-y-2">
@@ -160,7 +159,7 @@ export function HoldReview({ pid, r, brief, saved, priya, ask, group = null }: {
         </ActForm>
         {!waits && <button type="button" className="text-[13px] underline underline-offset-2" onClick={() => setFlip((x) => !x)} data-testid="decide-other">{flip ? "Go back" : back ? "Approve it anyway" : "Send it back instead"}</button>}
       </div>
-      <p className="text-[12px] muted">Time on this hold: <span className="timer">{secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`}</span>. Compliance sees Scalpel&apos;s brief, your answers and any changes.</p>
+      <p className="text-[12px] muted">Compliance sees your answers, any changes and the time you took.</p>
     </div>
   );
 }

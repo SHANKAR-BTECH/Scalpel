@@ -5,11 +5,13 @@ import type { Result } from "@/app/actions";
 
 type Act = (prev: Result | null, f: FormData) => Promise<Result>;
 
-export function ActForm({ action, children, label, variant = "primary", size, className = "", hidden, testid, pendingLabel, disabled = false, blocked = null, onBlocked, onDone, noButton = false }: {
+export function ActForm({ action, children, label, variant = "primary", size, className = "", hidden, testid, pendingLabel, disabled = false, blocked = null, waiting = false, onBlocked, onDone, noButton = false }: {
   action: Act; children?: React.ReactNode; label: React.ReactNode; variant?: "primary" | "ghost" | "danger" | "phone"; size?: "sm";
   className?: string; hidden?: Record<string, string | number>; testid?: string; pendingLabel?: string; disabled?: boolean;
   /** When set, the button stays clickable but a click shows this (in red) instead of running the action. */
   blocked?: string | null;
+  /** Blocked only because an answer is still on its way: a press now is kept, and sent as soon as nothing blocks it. */
+  waiting?: boolean;
   /** Called when the button is clicked while blocked (e.g. to highlight the missing part). */
   onBlocked?: () => void;
   /** Called after a successful answer (e.g. to close a panel). */
@@ -32,6 +34,12 @@ export function ActForm({ action, children, label, variant = "primary", size, cl
   const [miss, setMiss] = useState<string | null>(null);
   useEffect(() => { setMiss((m) => (m && blocked ? blocked : null)); }, [blocked]);
   useEffect(() => { if (state) { setShown(state); const t = setTimeout(() => setShown(null), 7000); return () => clearTimeout(t); } }, [state]);
+  const [queued, setQueued] = useState(false);
+  useEffect(() => {
+    if (!queued || (blocked && waiting)) return;
+    setQueued(false);
+    form.current?.requestSubmit();
+  }, [queued, blocked, waiting]);
   // A press made before this code loaded was held by public/early.js: send it now, once, with the same checks.
   const [live, setLive] = useState(false);
   useEffect(() => { setLive(true); }, []);
@@ -45,6 +53,7 @@ export function ActForm({ action, children, label, variant = "primary", size, cl
       e.preventDefault();
       // A second press while it is saving does nothing (the button is busy, never greyed out).
       if (pending || disabled || noButton) return;
+      if (blocked && waiting) { setQueued(true); return; }
       if (blocked) { setMiss(blocked); onBlocked?.(); return; }
       setMiss(null);
       const f = new FormData(e.currentTarget);
@@ -52,8 +61,8 @@ export function ActForm({ action, children, label, variant = "primary", size, cl
     }}>
       {hidden && Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={String(v)} />)}
       {children}
-      {!noButton && <button type="submit" disabled={disabled || undefined} aria-busy={pending || undefined} data-testid={testid} className={`btn btn-${variant} ${size === "sm" ? "btn-sm" : ""}`}>
-        {pending ? (pendingLabel ?? "Saving…") : label}
+      {!noButton && <button type="submit" disabled={disabled || undefined} aria-busy={pending || queued || undefined} data-testid={testid} className={`btn btn-${variant} ${size === "sm" ? "btn-sm" : ""}`}>
+        {pending || queued ? (pendingLabel ?? "Saving…") : label}
       </button>}
       {miss && (
         <p role="alert" data-testid={testid ? `${testid}-missing` : undefined} className="mt-2 text-[13px] font-medium text-[var(--bad)]">{miss}</p>

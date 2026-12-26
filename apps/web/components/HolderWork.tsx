@@ -159,7 +159,7 @@ export function HolderWork({ caseId, rows, cuts, now, open, setOpen, last }: { c
           <p className="min-w-0 flex-1 text-[13.5px]" data-testid="send-blockers">
             {blockers.length === 0 && !needOverride ? <span className="text-[var(--good)]">Ready to send.</span> : <>
               <b>Before this can go: </b>
-              {blockers.map((b, i) => <span key={b.text}>{i > 0 && " · "}{b.text}: {b.items.slice(0, 4).map((x, j) => <span key={x.account}>{j > 0 && ", "}<button type="button" className="link underline underline-offset-2" onClick={() => show(x.account)} data-testid="blocker-link">{x.name}</button></span>)}{b.items.length > 4 && ` and ${b.items.length - 4} more`}</span>)}
+              {blockers.map((b, i) => <span key={b.text}>{i > 0 && " · "}<button type="button" className="link underline underline-offset-2" onClick={() => show(b.items[0]!.account)} data-testid="blocker-link">{b.text}</button></span>)}
               {needOverride && <span>{blockers.length > 0 && " · "}write your note on Scalpel&apos;s check above</span>}
             </>}
           </p>
@@ -215,7 +215,7 @@ function Group({ title, rows, kind, open, setOpen, caseId, opened }: { title: st
               <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen(r.account)} data-testid="open-row">
                 <span className="font-semibold">{r.name}</span>
                 <span className="ml-2 mono text-[12px] muted">{score(r)}</span>
-                <span className="block truncate text-[12.5px] muted">{kind === "call" && clash ? `A model clue doesn't match the statement: ${clash.disproved}` : kind === "call" && r.read === "takeover" ? "SIM swapped just before the money came: account may be taken over" : kind === "call" && hardFlag(r) ? hardFlag(r) : kind === "call" && r.read === null && r.score !== null ? `The mule-score model is unsure (${Math.round(r.score * 100)}/100). Check the payments.` : up && (kind === "mule" || r.read !== "innocent") ? `▲ ${up}` : down ? `▼ ${down}` : r.why1}</span>
+                <span className="block text-[12.5px] muted">{kind === "call" && clash ? `A model clue doesn't match the statement: ${clash.disproved}` : kind === "call" && r.read === "takeover" ? "SIM swapped just before the money came: account may be taken over" : kind === "call" && hardFlag(r) ? hardFlag(r) : kind === "call" && r.read === null && r.score !== null ? `The mule-score model is unsure (${Math.round(r.score * 100)}/100). Check the payments.` : up && (kind === "mule" || r.read !== "innocent") ? `▲ ${up}` : down ? `▼ ${down}` : r.why1}</span>
               </button>
               <span className="money" data-testid="draft-chip">{r.emptied ? <span className="muted">Nothing left</span> : r.choice === "HOLD" ? (topUp >= 100 ? <>{inr(r.draft)}<span className="text-[var(--bad)]"> + {inr(topUp).replace("₹", "")}</span></> : inr(r.amount)) : r.choice === "SEND_BACK" ? "Send back" : "No hold"}</span>
               {signedNow ? <span className="chip chip-good" data-testid="row-status"><Check size={11} aria-hidden />{SIGNED[r.call!.role as Role]}</span>
@@ -258,7 +258,7 @@ function Batch({ rows, caseId, open, setOpen }: { rows: DraftRow[]; caseId: stri
         <ActForm action={batchCallAction} hidden={{ case: caseId, accounts: left.map((r) => r.account).join(",") }} className="mt-3 flex flex-wrap items-start gap-2"
           label={`Sign ${left.length} as innocent receivers`} testid="batch-sign" pendingLabel="Signing…"
           blocked={reason.trim().length < 5 ? "Say in a few words why these holders look ordinary." : null}>
-          <input name="reason" aria-label="Reason for these holders" className="input min-w-[260px] flex-1" placeholder={`Why${held.length ? `: ${count(held.length, topped ? "holds" : "fair-share holds")}` : ""}${back.length ? `${held.length ? ", " : ": "}${back.length} back to the police` : ""}`} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="batch-reason" />
+          <input name="reason" aria-label="Reason for these holders" className="input w-full" placeholder={`Why${held.length ? `: ${count(held.length, topped ? "holds" : "fair-share holds")}` : ""}${back.length ? `${held.length ? ", " : ": "}${back.length} back to the police` : ""}`} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="batch-reason" />
         </ActForm>
       )}
     </div>
@@ -330,7 +330,7 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
       {r.stale && r.call && <p className="mt-2 rounded-lg bg-[var(--warn-tint)] px-3 py-2 text-[13px]" data-testid="stale-note">You signed {inr(r.call.amount)}; another call has moved it to {inr(r.amount)}. Sign again.</p>}
       {r.returned && <p className="mt-2 rounded-lg bg-[var(--warn-tint)] px-3 py-2 text-[13px]">Sent back by {r.returned.by}: &ldquo;{r.returned.note}&rdquo;</p>}
 
-      <div className="mt-3 grid gap-4 xl:grid-cols-[1.45fr_1fr]">
+      <div className="mt-3 grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
         <div className="min-w-0">
           <p className="label flex items-center gap-1.5"><Bot size={12} aria-hidden />Statement · click a row or fact to cite it</p>
           <table className={`mt-1.5 w-full text-[13px] ${red(["cite", "rows"])}`} data-testid="ledger" data-missing={red(["cite", "rows"]) ? "yes" : "no"}>
@@ -340,7 +340,7 @@ function Panel({ r, caseId, now, close, next }: { r: DraftRow; caseId: string; n
                 return (
                   <tr key={e.id} className={`cursor-pointer border-b border-[var(--line)] ${on ? "bg-[var(--hi)]" : "hover:bg-[var(--surface-2,#f7f8fa)]"}`} onClick={() => cite(e.id)} data-testid="ledger-row" data-id={e.id} data-cited={on ? "yes" : "no"}>
                     <td className="py-1.5 pr-2 whitespace-nowrap muted">{when(e.at)}</td>
-                    <td className="py-1.5 pr-2"><span className="whitespace-nowrap">{rowText(e)}</span> <span className="mono text-[11px] muted">{e.id}</span>
+                    <td className="py-1.5 pr-2"><span>{rowText(e)}</span> <span className="mono text-[11px] muted">{e.id}</span>
                       {e.kind === "move" && e.other && <button type="button" className="ml-1 whitespace-nowrap text-[12px] underline underline-offset-2" onClick={(x) => { x.stopPropagation(); setCutting(cutting === e.id ? null : e.id); }} data-testid="ledger-cut">Not scam money?</button>}
                     </td>
                     <td className={`py-1.5 text-right whitespace-nowrap money ${e.kind === "out" ? "muted" : ""}`}>{e.kind === "out" ? "−" : "+"}{inr(e.amount)}{e.victims != null && Math.abs(e.victims - e.amount) >= 100 && <span className="block text-[11px] muted" data-testid="ledger-share">victims&apos; share {inr(e.victims)}</span>}</td>

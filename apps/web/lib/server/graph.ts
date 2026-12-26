@@ -106,9 +106,11 @@ function strongestChain(edges: GEdge[], nodes: GNode[]): string[] {
   const caller = edges.find((e) => e.kind === "call" && e.to === start.id)?.from;
   const chain = caller ? [caller, start.id] : [start.id];
   let cur = start.id;
+  const first = Math.max(0, ...(out.get(cur) ?? []).map((e) => e.amount));
   while (chain.length < 12) {
     const next = (out.get(cur) ?? []).filter((e) => !chain.includes(e.to)).sort((a, b) => b.amount - a.amount)[0];
-    if (!next) break;
+    // A trickle (under a tenth of what started) or a box of many people is not the main road any more.
+    if (!next || next.amount * 10 < first || next.to.startsWith("G:")) break;
     chain.push(next.to);
     cur = next.to;
   }

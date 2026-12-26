@@ -49,6 +49,25 @@ export default async function Admin() {
           </section>
         );
       })()}
+      <section className="mt-4 card p-4">
+        <h2>Clock</h2>
+        <p className="mt-1 text-[14px]">Now: <span className="font-semibold" data-testid="admin-now">{when(d.now, true)}</span> <span className="muted">(day {days})</span></p>
+        <p className="mt-1 text-[13.5px] muted">Moves the clock forward. Time only moves forward; reset to go back.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {[1, 7, 30].map((n) => <ActForm key={n} action={clockAction} hidden={{ days: n }} label={`+${n} day${n > 1 ? "s" : ""}`} variant="ghost" size="sm" testid={`clock-${n}`} />)}
+        </div>
+      </section>
+      <section className="mt-4 card p-4">
+        <h2>Reset</h2>
+        <p className="mt-1 text-[13.5px] muted">Deletes every hold, request, message and record, and puts the clock back, for a fresh start.</p>
+        <ActForm action={resetAction} label="Reset the environment" variant="danger" className="mt-3 space-y-3" testid="reset">
+          <label className="flex items-start gap-2 text-[13.5px]"><input type="checkbox" name="seeds" defaultChecked className="mt-1" data-testid="reset-seeds" />
+            <span>Start with four holds waiting for the supervisor.</span>
+          </label>
+        </ActForm>
+      </section>
+      <details className="fold mt-5" data-testid="maintenance">
+        <summary>Maintenance <span className="fold-hint">· database, backup, security events, storage</span></summary>
       <section className="mt-5 card p-4" data-testid="db-status">
         <h2>Shared database</h2>
         {s.kind === "postgres"
@@ -79,30 +98,7 @@ export default async function Admin() {
         <p className="text-[13px] muted">Neon&apos;s free plan gives 1 GB per project; when it is full every save on the site fails. History may use {mb(LIMITS.totalBytes)} ({LIMITS.perPerson} items a person, {mb(LIMITS.itemBytes)} each), and new History items pause once the database passes {mb(LIMITS.safetyBytes)}. A reset clears the audit log but keeps History.</p>
         <ActForm action={clearHistoryAction} label="Clear all History" variant="danger" size="sm" testid="clear-history" />
       </section>
-      <section className="mt-4 card p-4">
-        <h2>Clock</h2>
-        <p className="mt-1 text-[14px]">Now: <span className="font-semibold" data-testid="admin-now">{when(d.now, true)}</span> <span className="muted">(day {days})</span></p>
-        <p className="mt-1 text-[13.5px] muted">Moves the clock forward. Time only moves forward; reset to go back.</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {[1, 7, 30].map((n) => <ActForm key={n} action={clockAction} hidden={{ days: n }} label={`+${n} day${n > 1 ? "s" : ""}`} variant="ghost" size="sm" testid={`clock-${n}`} />)}
-        </div>
-      </section>
-      <section className="mt-4 card p-4">
-        <h2>Reset</h2>
-        <p className="mt-1 text-[13.5px] muted">Deletes every hold, request, message and record, and puts the clock back, for a fresh start.</p>
-        <ActForm action={resetAction} label="Reset the environment" variant="danger" className="mt-3 space-y-3" testid="reset">
-          <label className="flex items-start gap-2 text-[13.5px]"><input type="checkbox" name="seeds" defaultChecked className="mt-1" data-testid="reset-seeds" />
-            <span>Start with four holds waiting for the supervisor.</span>
-          </label>
-        </ActForm>
-      </section>
-      <section className="mt-4 card p-4">
-        <h2>People</h2>
-        <ul className="mt-2 divide-y divide-[var(--line)] text-[14px]">
-          {USERS.map((u) => <li key={u.id} className="flex justify-between py-2"><span>{u.name}</span><span className="muted">{u.title}, {u.org}</span></li>)}
-        </ul>
-        <p className="mt-2 text-[13px] muted">Sign out and <Link className="link" href="/login">sign in as someone else</Link>.</p>
-      </section>
+      </details>
     </div>
   );
 }

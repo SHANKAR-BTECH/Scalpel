@@ -3,8 +3,7 @@ import Link from "next/link";
 import { requireUser } from "@/lib/server/auth";
 import { desk, briefFor, cleanGroup, quickSigned, sentBackBefore, ROLE_LABEL } from "@/lib/server/desk";
 import { answersFor } from "@/lib/server/ask";
-import { learningView, lessonsOf, LEARN_AFTER, topUpOf, upstreamOf } from "@/lib/server/coworker";
-import { LearningPanel } from "@/components/LearningPanel";
+import { lessonsOf, LEARN_AFTER, topUpOf, upstreamOf } from "@/lib/server/coworker";
 import { OfficerWork } from "@/components/OfficerWork";
 import { model, holderName } from "@/lib/server/world";
 import { ApprovalBoard, type ApprovalItem } from "@/components/ApprovalBoard";
@@ -105,7 +104,6 @@ export default async function Approvals() {
         return show.length ? <div className="mt-4 space-y-2">{show.map((c) => <OfficerWork key={c} d={d} caseId={c} open={false} />)}</div> : null;
       })()}
       <div className="mt-5" data-testid="pending-list">{items.length > 0 ? <ApprovalBoard items={items} clean={clean} /> : <p className="sheet p-4 text-[14px] muted">Priya acts next: when she sends a plan or a release, it lands here.</p>}</div>
-      <div className="mt-6"><LearningPanel view={learningView(d)} compact /></div>
       {done.length > 0 && (
         <section className="mt-10 max-w-[760px]">
           <h2>Recently decided</h2>

@@ -2100,7 +2100,7 @@ describe("Imran's page after the court: the AI's doubts, spot-checks, accept the
     });
     const needs = await signoffNeeds(await desk(), (await desk()).telcoPending.at(-1)!, "ravi");
     expect(needs.missing.join(" ")).toMatch(/accepted on the AI's rule/);
-    expect(needs.missing.join(" ")).toMatch(/No tie/);
+    expect(needs.missing.join(" ")).toMatch(/Not linked/);
   });
   it("court round 3 F9: the count of rule-links left to open is live", async () => {
     const a = rig();
@@ -2140,7 +2140,7 @@ describe("Imran's cross-check: blind sample, doubts, rest kept on the AI's rule 
     const { a, sample, doubts } = await rows("RIG-1");
     expect(sample.length).toBeGreaterThanOrEqual(3);
     expect(doubts.length).toBe(4);
-    await expect(crossCheck(imran, a.id, {}, {})).rejects.toThrow(/Set every row/);
+    await expect(crossCheck(imran, a.id, {}, {})).rejects.toThrow(/Answer every row first/);
     const picks = Object.fromEntries([...sample.map((k) => [k, "match"]), ...doubts.map((k) => [k, "tie"])]);
     await expect(crossCheck(imran, a.id, picks, {})).rejects.toThrow(/own words/);
     const notie = Object.fromEntries([...sample.map((k) => [k, "match"]), ...doubts.map((k) => [k, "notie"])]);

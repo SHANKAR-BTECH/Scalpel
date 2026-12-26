@@ -2,17 +2,17 @@
 /** The traced case, with Scalpel as a co-worker. The network graph is the centre: she can click any arrow between
  *  two accounts and rule it "not scam money", or click an account to open it. Below it, "Who holds the money?"
  *  (HolderWork) is where she makes and signs her calls, then sends the plan to Vikram. */
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import Link from "next/link";
 import type { Graph } from "@/lib/server/graph";
 import type { Choice } from "@/lib/server/judge";
 import type { DraftRow } from "@/lib/server/coworker";
-import { useStill } from "./useStill";
 import { TrailGraph } from "./TrailGraph";
 import { SentBack } from "./SentBack";
 import { HolderWork, LastLine, showPanel, useLast } from "./HolderWork";
 import { ActForm } from "./ActForm";
 import { cutArrowAction } from "@/app/actions";
-import { inr, inrShort, count } from "@/lib/format";
+import { inr, count } from "@/lib/format";
 import { Scissors, X } from "lucide-react";
 
 export interface DoneItem { id: string; name: string; choice: Choice; agreed: boolean; status: string; changed: boolean }
@@ -21,9 +21,6 @@ export interface LiveStats { ms: number; txnsRead: number; payments: number; mov
   /** Accounts holding under Rs 1,000 of it (too small to hold), and the figures before her mule calls. */
   small?: number; before?: { here: number; gone: number } | null }
 export interface CutView { from: string; to: string; fromName: string; toName: string; reason: string }
-interface TraceInfo { ms: number; txnsRead: number; flows: number; hops: { hop: number; accounts: number; money: number }[]; movedOut: number; catchable: number }
-
-const PACE = 1100;
 const CHOICE: Record<Choice, string> = { HOLD: "Hold", NO_HOLD: "Don't hold, watch", SEND_BACK: "Send back to police" };
 export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, stats, cuts, names, now, whose }: {
   /** The officer's name when someone else is looking (two-person screens say who did what). */
@@ -31,44 +28,13 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
   now: number; caseId: string; graph: Graph; trail: { version: number; source: string; by: string } | null; rows: DraftRow[]; done: DoneItem[]; canDecide: boolean;
   phone: PhoneHelp | null; stats: LiveStats | null; cuts: CutView[]; names: Record<string, string>;
 }) {
-  const still = useStill();
   const last = useLast();
-  const [info, setInfo] = useState<TraceInfo | null>(null);
-  const [reveal, setReveal] = useState<number | undefined>(undefined);
-  const [playing, setPlaying] = useState(false);
   const [pick, setPick] = useState<{ from: string; to: string; amount: number } | null>(null);
   // The account whose panel is open (clicked in the groups or on the graph).
   const [focus, setFocus] = useState<string | null>(null);
   // Arrows can be ruled out (or put back) only until the plan is sent: after that the trail is fixed.
   const canCut = trail?.source === "scalpel" && canDecide && done.length === 0 && !rows.some((r) => r.returned);
-  const key = trail ? `scalpel-traced:${caseId}` : "";
-
-  const play = async () => {
-    setPlaying(true); setReveal(0); setInfo(null);
-    try {
-      const r = await fetch(`/api/trace/${caseId}`, { cache: "no-store" });
-      if (r.ok) setInfo(await r.json()); else setPlaying(false);
-    } catch { setPlaying(false); setReveal(undefined); }
-  };
-  // The first time she sees the trace, it plays; after that the graph is drawn in full (Replay plays it again).
-  useEffect(() => {
-    if (!trail || trail.source !== "scalpel") return;
-    let seen = false;
-    try { seen = localStorage.getItem(key) === "1"; localStorage.setItem(key, "1"); } catch { /* private mode: just play */ }
-    if (!seen) void play();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  useEffect(() => {
-    if (!playing || !info || reveal === undefined) return;
-    if (still) { setReveal(graph.cols.length - 1); setPlaying(false); return; }
-    if (reveal >= graph.cols.length - 1) { const t = setTimeout(() => setPlaying(false), PACE); return () => clearTimeout(t); }
-    const t = setTimeout(() => setReveal((x) => (x ?? 0) + 1), PACE);
-    return () => clearTimeout(t);
-  }, [playing, info, reveal, graph.cols.length, still]);
-
   if (!trail) return null;
-  const shown = reveal !== undefined ? info ? reveal : 0 : undefined;
-  const hopsShown = info && reveal !== undefined ? info.hops.filter((h) => h.hop + 1 <= reveal) : [];
   const scalpel = trail.source === "scalpel";
   return (
     <div className="space-y-5">
@@ -76,20 +42,19 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
             <p className="label">Where the money went</p>
-            <h2 className="mt-1 flex items-center gap-2">{playing && (info ? <span className="live-dot" /> : <span className="spinner" />)} The trace from the payments {whose ?? "you"} confirmed</h2>
+            <h2 className="mt-1">The trace from the payments {whose ?? "you"} confirmed</h2>
           </div>
-          <div className="flex items-center gap-3">
-            <p className="text-[13px] muted">{scalpel ? "Scalpel's trace" : whose ? `${whose}'s trail` : "Your hand-built trail"} · version {trail.version}</p>
-            {!playing && <button type="button" className="btn btn-sm" onClick={play} data-testid="replay-trace">Replay</button>}
-          </div>
+          <p className="text-[13px] muted" data-testid="trail-card">{scalpel ? "Traced by Scalpel" : `Trail built by hand by ${whose ?? "you"}`} · version {trail.version} · <Link href={`/case/${caseId}/work`} className="link" data-testid="open-trail">Check the trail by hand</Link></p>
         </div>
-        <div className="mt-3 grid gap-4 xl:grid-cols-[1fr_320px]">
-          <div className="min-w-0">
-            <TrailGraph g={graph} reveal={shown} onEdge={canCut ? (e) => setPick(e) : undefined} picked={pick ? `${pick.from}>${pick.to}` : null}
-              focus={focus} onNode={canDecide && rows.length ? (id) => { if (rows.some((r) => r.account === id)) { setFocus(id); showPanel(); } } : undefined} />
-            {canCut && <p className="mt-2 text-[12.5px] muted">Click an account to open it. Click an arrow to rule a payment out as not scam money.</p>}
-          </div>
-          <div className="space-y-3">
+        {stats && <p className="mt-2 text-[13.5px]" data-testid="trace-log">
+          From <b>{count(stats.payments, "confirmed payments")}</b>{stats.leftOut ? ` (${stats.leftOut} left out by you)` : ""}: <b className="money" data-testid="trace-here">{inr(stats.catchable)}</b> is still here, in <b data-testid="trace-accounts">{count(stats.reached, "accounts")}</b> with {inr(1000_00)} or more{stats.small ? ` and ${count(stats.small, "smaller ones")}` : ""}. <b className="money" data-testid="trace-gone">{inr(stats.movedOut)}</b> has left the bank.
+          {phone && <> Telco-A traced the calls to one {phone.device} that called {count(phone.victims, "victims")} (risk rating <b>{phone.band}</b>).</>}
+        </p>}
+        <div className="mt-3">
+          <TrailGraph g={graph} onEdge={canCut ? (e) => setPick(e) : undefined} picked={pick ? `${pick.from}>${pick.to}` : null}
+            focus={focus} onNode={canDecide && rows.length ? (id) => { if (rows.some((r) => r.account === id)) { setFocus(id); showPanel(); } } : undefined} />
+          {canCut && <p className="mt-2 text-[13px]">Click an account to open it. Click a line between two accounts to rule that payment out as not scam money.</p>}
+          <div className="mt-3 grid gap-3 empty:hidden md:grid-cols-2">
             {pick && canCut && (
               <div className="rounded-2xl border-2 border-[var(--warn)] bg-white p-3 text-[13.5px]" data-testid="cut-panel">
                 <div className="flex items-start justify-between gap-2">
@@ -104,19 +69,6 @@ export function CaseWork({ caseId, graph, trail, rows, done, canDecide, phone, s
                   </ActForm>}
               </div>
             )}
-            <ol className="panel space-y-2 p-4 text-[13px]" data-testid="trace-log">
-              {stats && <>
-                <li>Started from <b>{count(stats.payments, "confirmed payments")}</b>{stats.leftOut ? <> ({stats.leftOut} left out by you)</> : null}.</li>
-                <li>Read {stats.txnsRead.toLocaleString("en-IN")} bank payments in <b>{stats.ms} ms</b> and followed the money across {count(stats.hops, "layers")}.</li>
-                <li>{count(stats.exits, "times")} money left the bank: <b className="money" data-testid="trace-gone">{inr(stats.movedOut)}</b> gone.</li>
-                <li><b className="money" data-testid="trace-here">{inr(stats.catchable)}</b> still here: <b data-testid="trace-accounts">{count(stats.reached, "accounts")}</b> hold {inr(1000_00)} or more{stats.small ? `, ${count(stats.small, "more")} hold less` : ""}.</li>
-                {stats.before && <li className="muted" data-testid="trace-before-calls">Before {whose ? `${whose}'s` : "your"} mule calls: {inr(stats.before.here)} still here, {inr(stats.before.gone)} gone.</li>}
-                {stats.cleared > 0 && <li>{count(cuts.length, "arrows")} ruled out by you ({count(stats.cleared, "payments")}).</li>}
-              </>}
-              {playing && !info && <li className="muted">Running the engine…</li>}
-              {info && (reveal ?? 99) >= 1 && phone && <li className="pop-in">Telco-A: one {phone.device} called {phone.victims} victims ({phone.calls} calls). Rating shared: <b className="text-[var(--phone)]">{phone.band}</b>.</li>}
-              {hopsShown.map((h) => <li key={h.hop} className="pop-in">{h.hop === 4 ? "Layer 4+" : h.hop === 1 ? "First accounts" : `Layer ${h.hop}`}: {h.accounts} accounts, <b className="money">{inrShort(h.money)}</b> still there.</li>)}
-            </ol>
             {cuts.length > 0 && (
               <div className="panel p-3 text-[13px]" data-testid="cuts">
                 <p className="label">You ruled out</p>

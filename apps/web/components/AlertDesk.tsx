@@ -30,7 +30,7 @@ export interface AlertDeskProps {
   /** The records that don't fit the alert, shown on the page and not yet logged as read: running the checks logs them. */
   shown?: string[];
   /** `stops`: a record that rules the step out. `reds`: red checks he would have to overrule. Known once the checks ran. */
-  options: { action: TAction; ready: boolean; missing: string[]; stops?: string | null; reds?: number }[];
+  options: { action: TAction; ready: boolean; missing: string[]; stops?: string | null; reds?: number; find?: string }[];
   meanings: PinMeaning[];
   reportable: boolean; linked: { msisdn: string; name: string; caseId: string | null }[];
   pending: { gatewayCalls: number | null; sid: string; by: string; mine: boolean; action: string; why: string[]; at: string; overrules: boolean;
@@ -149,7 +149,8 @@ export function AlertDesk(p: AlertDeskProps) {
   const order = p.options;
   const ready = Boolean(act && reason && pre && check && blockers.length === 0);
 
-  if (p.decided) return null;
+  // Nothing decided, nothing asked: the shift lead has no call to make here, so there is no card.
+  if (p.decided || (p.lead && !p.pending)) return null;
   return (
     <section className="card p-4" data-testid="alert-desk">
       <h2>Your call</h2>
@@ -278,10 +279,8 @@ export function AlertDesk(p: AlertDeskProps) {
             </>
           )}
         </div>
-      ) : p.lead ? (
-        <p className="mt-4 text-[13px] muted" data-testid="lead-nothing">Nothing waits for your signature on this alert. The analyst decides it; you sign the big steps and spot-check calls made alone.</p>
       ) : !p.checks ? null : (
-        <ActForm action={telcoDecideAction} hidden={{ alert: p.alert }} label={needsSecond ? "Ask Ravi (shift lead) to sign" : "Record decision"} variant="phone" testid="desk-decide" className="mt-4 space-y-3" blocked={ready ? null : blockers[0] ?? "Checking…"}
+        <ActForm action={telcoDecideAction} hidden={{ alert: p.alert }} label={needsSecond ? "Ask Ravi (shift lead) to sign" : "Record decision"} variant="phone" testid="desk-decide" className="mt-4 space-y-3" blocked={ready ? null : blockers[0] ?? "Checking…"} waiting={!ready && blockers.length === 0}
           onBlocked={() => document.querySelector(blockers[0]?.startsWith("Open the evidence") || blockers[0]?.startsWith("Count it") ? "[data-testid=telco-evidence]" : blockers[0]?.startsWith("Give every paid link") ? "[data-testid=telco-trace]" : blockers[0]?.startsWith("Run the checks") ? "[data-testid=auto-checks]" : "[data-testid=desk-decide]")?.scrollIntoView({ block: "start", behavior: "smooth" })}>
           <p className="label">Pick one</p>
           {p.sentBack && <p className="rounded-xl bg-[var(--warn-tint)] px-3 py-2 text-[13px] text-[var(--warn)]">{p.sentBack.by} sent {p.sentBack.mine ? "your" : `${p.sentBack.to}'s`} last call back: &ldquo;{p.sentBack.note}&rdquo;</p>}
@@ -294,7 +293,7 @@ export function AlertDesk(p: AlertDeskProps) {
                   {o.ready && (o.stops ? <span className="chip chip-bad ml-1.5" data-testid="opt-records">Records rule it out</span> : o.reds ? <span className="chip chip-warn ml-1.5" data-testid="opt-records">{o.reds} red check{o.reds === 1 ? "" : "s"} against</span> : <span className="chip chip-good ml-1.5" data-testid="opt-records">Records allow it</span>)}
                   {o.ready && o.stops && <span className="block text-[12px] text-[var(--bad)]">{o.stops}</span>}
                   {(() => { const h = p.hurt.find((x) => x.action === o.action); const g = h?.genuine ?? 0; return <span className={`block text-[12px] ${g ? "text-[var(--warn)]" : "muted"}`} data-testid="opt-cuts">{h?.line || (g ? `Cuts ${g} genuine line${g === 1 ? "" : "s"}` : "Cuts no genuine line")}{h?.second || h?.high ? " Needs the shift lead's signature." : ""}</span>; })()}
-                  {!o.ready && <span className="block text-[12px] muted">Needs: {o.missing.join("; ")}. <a className="link" href={`/telco/work?alert=${p.alert}`} data-testid={`desk-find-${o.action}`}>Find it</a></span>}</span>
+                  {!o.ready && <span className="block text-[12px] muted">Needs: {o.missing.join("; ")}. <a className="link" href={o.find ?? `/telco/work?alert=${p.alert}`} data-testid={`desk-find-${o.action}`}>Find it</a></span>}</span>
               </label>
             ))}
           </fieldset>
@@ -312,7 +311,7 @@ export function AlertDesk(p: AlertDeskProps) {
               <div className="mt-1 flex flex-wrap gap-1.5">{(allChips ? citable : citable.slice(0, 6)).map((m) => {
                 const on = pickedNow.includes(m.key);
                 return <button key={m.key} type="button" className={`chip chip-wrap ${on ? "chip-good" : "chip-grey"}`} aria-pressed={on} data-testid="cite-chip"
-                  onClick={() => setPicked((x) => on ? x.filter((k) => k !== m.key) : [...x.filter((k) => citable.some((c) => c.key === k)).slice(-1), m.key])}>{on && <Check size={11} aria-hidden />}{m.label}</button>;
+                  onClick={() => setPicked((x) => on ? x.filter((k) => k !== m.key) : [...x.filter((k) => citable.some((c) => c.key === k)).slice(-1), m.key])}>{on && <Check size={11} className="mr-1 inline" aria-hidden />}{m.label}</button>;
               })}{!allChips && citable.length > 6 && <button type="button" className="link text-[12.5px]" onClick={() => setAllChips(true)} data-testid="cite-more">{citable.length - 6} more</button>}</div>
             </div>
           )}

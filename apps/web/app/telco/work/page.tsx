@@ -5,6 +5,9 @@ import { desk } from "@/lib/server/desk";
 import { W } from "@/lib/server/world";
 import { alerts, alertById, alertShown, actLabel } from "@/lib/server/telco";
 import { userById, isLead } from "@/lib/users";
+import { ActForm } from "@/components/ActForm";
+import { simCheckAction } from "@/app/actions";
+import { ago } from "@/lib/format";
 import { SimWorkbench } from "@/components/SimWorkbench";
 import { aiDraftTrace } from "@/lib/server/tracecheck";
 
@@ -40,6 +43,20 @@ export default async function Workbench({ searchParams }: { searchParams: Promis
       )}
       <p className="mt-1 max-w-[780px] muted">Telco-A&apos;s AI drafts a trace: the records its suggestion rests on. Start from it or from nothing, look things up, and pin or unpin what matters. The trace is what you save. Ask the AI to check it: it tells you what the evidence supports and what is still missing.</p>
       <SimWorkbench draft={al ? aiDraftTrace(al.id) : null} alert={al ? { id: al.id, title: al.title, kind: al.kind, value: al.value } : null} saved={saved} locked={al ? d.telcoByAlert.has(al.id) : false} leads={leads} start={q ?? n ?? (al ? al.value : null)} startTool={tool} firstDay={Math.min(...ts)} lastDay={Math.max(...ts)} />
+      {!isLead(me) && !al && (
+        <details className="fold mt-5" data-testid="sim-check-fold">
+          <summary>SIM-swap check <span className="fold-hint">· when a number&apos;s SIM was last changed</span></summary>
+          <p className="text-[13.5px] muted">A swap in the last 3 days is a warning sign.</p>
+          <ActForm action={simCheckAction} label="Check" variant="phone" className="mt-3 flex flex-wrap gap-2" testid="sim-check">
+            <input name="msisdn" required defaultValue={W.soloSims[0]?.msisdn} className="input mono w-[220px]" aria-label="Phone number" />
+          </ActForm>
+          <ul className="mt-3 space-y-1 text-[13px]">
+            {d.checks.slice(-6).reverse().map((c, i) => (
+              <li key={i}><span className="mono">{c.msisdn}</span>: {c.swappedHoursAgo === null ? "no swap on record" : `swapped ${c.swappedHoursAgo} h ago`} <span className="muted">· {ago(c.at, d.now)}</span></li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }
