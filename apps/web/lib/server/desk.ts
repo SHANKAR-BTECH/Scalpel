@@ -4,7 +4,7 @@
  * cannot approve the same proposal twice or approve their own proposal.
  */
 import { DeskError, must } from "./validate";
-import { inr, istYear, restIsFree, shownDiff, when as whenOf } from "@/lib/format";
+import { count as plural, inr, istYear, restIsFree, shownDiff, when as whenOf } from "@/lib/format";
 import { createHash } from "node:crypto";
 import {
   verifyChain, createHold, applyEvent, clockViews, settle, evaluateGate,
@@ -616,7 +616,7 @@ export function phoneTarget(kind: PhoneTarget["kind"], value: string, now: numbe
       collateral = `${rig.genuineLinesOnRoute} genuine business lines also use this route. Blocking it would cut them off: block the SIM box handset instead.`;
       refusal.push(collateral);
     }
-    if (signals.length < 2) refusal.push(`Only ${signals.length} warning sign(s); a block needs 2, one of them from the network`);
+    if (signals.length < 2) refusal.push(`Only ${plural(signals.length, "warning signs")}; a block needs 2, one of them from the network`);
   } else {
     const action = kind === "IMEI" ? { kind: "IMEI_BLOCK" as const, imei: value } : { kind: "MSISDN_BLOCK" as const, msisdn: value };
     gate = evaluateGate(action, {
@@ -707,8 +707,8 @@ export async function proposeReturn(u: User, holdId: string, orderKind: string, 
   await s.append([{ at: now, actor: u.id, type: "PROPOSE", caseId: row.caseId, payload: { pid: id("P"), kind: "RETURN", account: row.hold.account, amount: row.hold.amount, holdId, note: `${ORDER_KINDS[orderKind as OrderKind]}: ${ref}`, order: { kind: orderKind, ref }, split: split as unknown as Json } }], (c) => {
     must(!fold(c, now).pendingByAccount.has(row.hold.account), "A proposal for this account is already waiting.");
   });
-  await s.notify([{ at: now, to: "vikram", text: `${u.name} proposed returning ${inr(row.hold.amount)} from ${label} to ${split.length} victims (${row.ref})`, link: "/approvals" }]);
-  return { message: `Return of ${row.ref} sent to the supervisor, split between ${split.length} victims.` };
+  await s.notify([{ at: now, to: "vikram", text: `${u.name} proposed returning ${inr(row.hold.amount)} from ${label} to ${plural(split.length, "victims")} (${row.ref})`, link: "/approvals" }]);
+  return { message: `Return of ${row.ref} sent to the supervisor, split between ${plural(split.length, "victims")}.` };
 }
 
 /** What still stops a case from closing; empty when Meera can sign it closed. */
@@ -835,7 +835,7 @@ function decideDrafts(u: User, pid: string, approved: boolean, note: string, rev
     if (row) notes.push({ to: `holder:${row.ref}`, text: `SDB Bank: on ${pre.order?.ref ?? "an order"}, ${inr(pre.amount)} held under ${row.ref} has been returned to the fraud victims. The hold is closed.`, link: "/portal/status" });
     notes.push({ to: pre.by, text: `${u.name} approved returning ${inr(pre.amount)} from ${holderName(v.a)} to ${pre.split?.length ?? 0} victims.`, link: "/holds" });
     notes.push({ to: "meera", text: `${inr(pre.amount)} returned to victims on ${pre.caseId}`, link: "/assure" });
-    msg = `Approved. ${inr(pre.amount)} returned to ${pre.split?.length ?? 0} victims.`;
+    msg = `Approved. ${inr(pre.amount)} returned to ${plural(pre.split?.length ?? 0, "victims")}.`;
   } else if (approved && pre.kind === "RELEASE") {
     drafts.push({ at: now, actor: u.id, type: "RELEASED", caseId: pre.caseId, payload: { holdId: pre.holdId!, note: pre.note } });
     const row = fold(chain, now).holds.find((h) => h.hold.id === pre.holdId);
@@ -1186,7 +1186,7 @@ export async function callBatch(u: User, caseId: string, accounts: string[], rea
   let version = tr.version;
   const entries = batch.map((r) => ({ at: now, actor: u.id, type: "HOLDER_CALL" as const, caseId, payload: { caseId, version: ++version, account: r.account, call: calls[r.account] as unknown as Json, hash: trailHash(pins, {}), reached, batch: true } }));
   await s.append(entries, (ch) => must((fold(ch, now).trails.get(caseId)?.version ?? 0) === tr.version, "Someone changed this trail at the same time. Reload and try again."));
-  return { message: `Signed ${batch.length} small holders as innocent receivers.` };
+  return { message: `Signed ${plural(batch.length, "small holders")} as innocent receivers.` };
 }
 
 /** She sends the plan. Every account needs her signed call, at the figure it has now; the random check must have

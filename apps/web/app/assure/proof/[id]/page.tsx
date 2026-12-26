@@ -80,7 +80,7 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
 
       <section className="card mt-5 p-4" data-testid="proof-sample">
         <h2>Re-check a sample</h2>
-        <p className="mt-1 text-[13px] muted">Scalpel picked {p.picks.length} held line{p.picks.length === 1 ? "" : "s"} at random (up to 3). For each, work out the victims&apos; share of one payment out of the account from the statement figures: payment × victims&apos; money before ÷ balance before. If your figure is right and the line has a checkable mistake, it goes back to the person who made it.</p>
+        <p className="mt-1 text-[13px] muted">Scalpel picked {p.picks.length} held line{p.picks.length === 1 ? "" : "s"} at random. For each, work out the victims&apos; share of one payment out of the account from the statement figures: payment × victims&apos; money before ÷ balance before. If your figure is right and the line has a checkable mistake, it goes back to the person who made it.</p>
         {p.picks.length === 0 ? <p className="mt-3 text-[13.5px] muted">No approved holds with a pinned payment out yet.</p> : (
           <ul className="mt-3 space-y-3">
             {p.picks.map((x) => (

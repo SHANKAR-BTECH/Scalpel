@@ -54,14 +54,14 @@ export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; 
           className={`queue-item ${on ? "queue-item-on" : ""}`}>
           <span className="min-w-0 flex-1 text-left">
             <span className="flex items-baseline justify-between gap-3">
-              <span className="truncate font-semibold">{i.kind === "OVERRULE" && i.asDrafted ? "Differs from the trace" : KIND[i.kind]} {i.amountText ? <span className="money">{i.amountText}</span> : null} · {i.name}</span>
+              <span className="min-w-0 font-semibold">{i.kind === "OVERRULE" && i.asDrafted ? "Differs from the trace" : KIND[i.kind]} {i.amountText ? <span className="money">{i.amountText}</span> : null} · {i.name}</span>
               <span className="shrink-0 text-[12px] muted">{i.ago}</span>
             </span>
             <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px]">
               <span className="muted">{i.caseId} · {i.by}</span>
               {i.mine && <span className="chip chip-grey">Yours</span>}
               {i.backBefore && <span className="chip chip-warn" data-testid="back-before">Sent back before</span>}
-              {flagged.length > 0 && <span className="chip chip-warn" data-testid="flag-chip">Flagged: {flagged.map((c) => c.title.toLowerCase()).join(", ")}</span>}
+              {flagged.length > 0 && <span className="chip chip-warn !whitespace-normal" data-testid="flag-chip">Flagged: {flagged.map((c) => c.title.toLowerCase()).join(", ")}</span>}
               {i.priya?.call?.mismatch && <span className="chip chip-warn" data-testid="mismatch-chip">Reason doesn&apos;t match the data</span>}
               {i.pid && inGroup.has(i.pid) && <span className="chip chip-grey" data-testid="clean-chip">{i.pid === clean?.spot ? "Clean · picked at random" : "Clean"}</span>}
             </span>
@@ -72,7 +72,7 @@ export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; 
     );
   };
   return (
-    <div ref={board} className="scroll-mt-20 grid items-start gap-5 lg:grid-cols-[minmax(320px,440px)_1fr]">
+    <div ref={board} className="scroll-mt-20 grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(320px,440px)_minmax(0,1fr)]">
       <div className="space-y-3">
         {rest.length > 0 && <ul className="space-y-2" data-testid="queue">{rest.map(row)}</ul>}
         {clean && (

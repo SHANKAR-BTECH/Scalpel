@@ -29,6 +29,9 @@ export const T = raw as unknown as TFile;
 export const norm = (s: string) => s.replace(/\D/g, "").replace(/^91(?=\d{10}$)/, "");
 export const same = (a: string, b: string) => { const x = norm(a); return x.length > 0 && x === norm(b); };
 
+// The desk opens at W.now: a call dated later has not happened yet, so no record can hold it.
+T.cdr = T.cdr.filter((c) => c.at <= W.now);
+
 // Same physics as world.ts, on Telco-A's own logs: the gang's calls with a fake caller ID came in through its SIP
 // trunk; SIM-box calls left over the radio network showing the SIM's own number. The SIP gateway is the shared route.
 {

@@ -83,9 +83,9 @@ export default async function Telco() {
                 return (
                   <li key={a.id} className="grid gap-x-4 gap-y-0.5 py-2 md:grid-cols-[minmax(220px,1.4fr)_130px_minmax(200px,1fr)_minmax(160px,1fr)]" data-testid="floor-row">
                     <span><Link className="link" href={`/telco/${a.id}`}>{a.title}</Link> <span className="mono text-[12px] muted">{a.id}</span></span>
-                    <span><b>{inr(hereOf.get(a.id) ?? 0)}</b><span className="block text-[12px] muted">bank can still hold</span></span>
-                    <span>{mp.size || rev ? <>{who(an)}: {mp.size} of {keys.length} pieces{paid.length ? ` · ${rev} of ${paid.length} paid links reviewed` : ""}</> : <span className="muted">Not started</span>}{countLocked(d, a.id, an) ? <span className="chip chip-warn ml-1">count locked</span> : null}</span>
-                    <span className="muted">{last ? `last call ${ago(last, d.now)}` : "no victim calls"}{misfit ? <span className="chip chip-warn ml-1">{misfit} don&apos;t fit</span> : null}</span>
+                    <span>{hereOf.get(a.id) ? <><b>{inr(hereOf.get(a.id)!)}</b><span className="block text-[12px] muted">bank can still hold</span></> : <span className="muted">no bank money</span>}</span>
+                    <span>{mp.size || rev ? <>{who(an)}: {mp.size} of {keys.length} pieces{paid.length ? ` · ${rev} of ${count(paid.length, "paid links")} reviewed` : ""}</> : <span className="muted">Not started</span>}{countLocked(d, a.id, an) ? <span className="chip chip-warn ml-1">count locked</span> : null}</span>
+                    <span className="muted">{last ? `last call ${ago(last, d.now)}` : "no victim calls"}{misfit ? <span className="chip chip-warn ml-1">{misfit === 1 ? "1 record speaks" : `${misfit} records speak`} against it</span> : null}</span>
                   </li>
                 );
               })}

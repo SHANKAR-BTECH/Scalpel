@@ -215,7 +215,7 @@ function StatementView({ r }: { r: Review }) {
               {r.rows.map((x) => (
                 <tr key={x.id} data-pinned={x.pinned ? "yes" : "no"}>
                   <td className="whitespace-nowrap">{when(x.at)}</td>
-                  <td className="max-w-[240px]"><span className="block">{x.other}{x.pinned && <span className="chip chip-grey ml-1.5">pinned</span>}</span><span className="mono block truncate muted">{x.narration}</span></td>
+                  <td className="max-w-[240px]"><span className="block">{x.other}{x.pinned && <span className="chip chip-grey ml-1.5">pinned</span>}</span><span className="mono block break-all muted">{x.narration}</span></td>
                   <td className="money text-right">{x.dir === "out" ? inr(x.amount) : ""}</td>
                   <td className="money text-right">{x.dir === "in" ? inr(x.amount) : ""}</td>
                   <td className="money text-right">{inr(x.balance)}</td>

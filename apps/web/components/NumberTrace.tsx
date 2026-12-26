@@ -8,7 +8,7 @@ import type { Alert, TAction, TraceView, TNode } from "@/lib/server/telco";
 import { ActForm } from "./ActForm";
 import { policePacketAction } from "@/app/actions";
 import type { PinMeaning } from "@/lib/server/tracecheck";
-import { clipKeepMoney, inr, when } from "@/lib/format";
+import { count, clipKeepMoney, inr, when } from "@/lib/format";
 import { TelcoGroup, type GroupView, type GroupLogView, type ShopView } from "./TelcoGroup";
 
 export interface DoneView { action: string; agreed: boolean; lighter?: boolean; reason: string; note: string; by: string; at: number; reported: string[]; second?: string | null }
@@ -130,7 +130,7 @@ export function NumberTrace({ lead = false, a, view, labels, done, packetAt, now
                     </li>
                   ))}
                 </ul>
-                {view.totals.medianMins !== null && <p className="mt-3 text-[13px]">Half of the {view.totals.people} victims paid within <b>{view.totals.medianMins} minutes</b>. {inr(view.totals.paid)} lost in all.</p>}
+                {view.totals.medianMins !== null && <p className="mt-3 text-[13px]">Half of the {count(view.totals.people, "victims")} paid within <b>{view.totals.medianMins} minutes</b>. {inr(view.totals.paid)} lost in all.</p>}
               </div>
             )}
           </section>
@@ -181,7 +181,7 @@ export function NumberTrace({ lead = false, a, view, labels, done, packetAt, now
         {a.cases.length > 0 && a.calls.length > 0 && (
           <section className="card p-5" data-testid="police-panel">
             <h2 className="flex items-center gap-2"><ShieldAlert size={17} className="text-[var(--phone)]" aria-hidden />Police packet</h2>
-            <p className="mt-1 text-[13.5px] muted">The {a.calls.length} call records, for the investigating officer on {a.cases.join(", ")} only. The bank never receives them.</p>
+            <p className="mt-1 text-[13.5px] muted">The {count(a.calls.length, "call records")}, for the investigating officer on {a.cases.join(", ")} only. The bank never receives them.</p>
             {packetAt ? <p className="mt-3 chip chip-good" data-testid="packet-done">Prepared {when(packetAt)}</p>
               : lead ? <p>Imran prepares the police packet.</p> : trace ? <ActForm action={policePacketAction} hidden={{ alert: a.id }} label="Prepare for police" variant="ghost" size="sm" testid="police-packet" className="mt-3" />
               : <p className="mt-3 text-[13px] muted"><Lock size={13} className="mr-1 inline" aria-hidden />After you save a trace.</p>}
@@ -246,7 +246,7 @@ export function Graph({ view, out, mark, onPick }: { view: TraceView; out?: Set<
           <g>
             <rect x="0" y={devY} width={DEV} height={NODE_H} fill="#fff" stroke="var(--fg)" strokeWidth="1.6" />
             <text x="12" y={devY + 18} fontSize="12.5" fontWeight="600" fill="var(--fg)">{fit(view.device.label, DEV - 20, 6.9)}</text>
-            <text x="12" y={devY + 33} fontSize="11" fill="var(--muted)">{fit(view.device.sub.split(": ")[0]!, DEV - 20, 5.9)}</text>
+            <text x="12" y={devY + 33} fontSize="11" fill="var(--muted)">{fit(view.device.sub.split(": ")[0]!, DEV - 20, 5.4)}</text>
             <title>{`${view.device.label} · ${view.device.sub}`}</title>
           </g>
           {cols.map((c, ci) => (
@@ -259,7 +259,7 @@ export function Graph({ view, out, mark, onPick }: { view: TraceView; out?: Set<
                     <rect width={c.w} height={NODE_H} fill="#fff" stroke={m === "doubt" ? "var(--fg)" : "var(--line-strong)"} strokeWidth={m === "doubt" ? 1.5 : 1} strokeDasharray={gone ? "4 3" : undefined} />
                     <rect width="4" height={NODE_H} fill={gone ? INKS.out : STRIPE[n.tone].ink} />
                     <text x="12" y="18" fontSize="12.5" fontWeight="600" fill={gone ? "var(--muted)" : "var(--fg)"} textDecoration={gone ? "line-through" : undefined}>{fit(n.label, c.w - 20 - (tw ? tw + 6 : 0), 7.1)}</text>
-                    <text x="12" y="33" fontSize="11" fill="var(--muted)">{fit(gone ? "ruled out" : n.sub, c.w - 20, 5.9)}</text>
+                    <text x="12" y="33" fontSize="11" fill="var(--muted)">{fit(gone ? "ruled out" : n.sub, c.w - 20, 5.4)}</text>
                     {tag && <g data-testid="map-tag"><rect x={c.w - tw - 5} y="5" width={tw} height="15" fill={tag.fill} stroke={m === "done" ? "none" : "var(--fg)"} strokeWidth=".8" /><text x={c.w - tw} y="16" fontSize="9.5" fontFamily="var(--font-mono)" fill={tag.ink}>{tag.text}</text></g>}
                     <title>{`${n.label} · ${gone ? "ruled out" : n.sub}`}</title>
                   </g>

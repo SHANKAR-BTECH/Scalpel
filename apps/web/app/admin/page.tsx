@@ -9,7 +9,7 @@ import { clockAction, resetAction, clearHistoryAction } from "@/app/actions";
 import { usage, LIMITS, mb } from "@/lib/server/history";
 import { UsageMeter } from "@/components/UsageMeter";
 import { START } from "@/lib/server/world";
-import { when } from "@/lib/format";
+import { count, when } from "@/lib/format";
 import { USERS } from "@/lib/users";
 
 const EVENT = { signin: "Signed in:", wrong: "Wrong guess on", pass: "Right answer on", slowed: "Slowed down:" } as const;
@@ -72,9 +72,9 @@ export default async function Admin() {
         <h2>Shared database</h2>
         {s.kind === "postgres"
           ? <p className="mt-2 chip chip-good">Connected to Postgres: everyone sees the same desk.</p>
-          : <><p className="mt-2 chip chip-warn">Not connected: using this server&apos;s memory.</p>
+          : <><p className="mt-2 chip chip-warn !whitespace-normal">Not connected: using this server&apos;s memory.</p>
             <p className="mt-2 text-[13.5px] muted">Fine on one computer. On the live site different visitors may see different copies and a restart wipes it. To share one desk: in Vercel open the project, Storage, add a Neon Postgres database and connect it to this project (it sets DATABASE_URL), then redeploy.</p></>}
-        <p className="mt-2 text-[13px] muted">{d.chain.length} records in the audit log.</p>
+        <p className="mt-2 text-[13px] muted">{count(d.chain.length, "records")} in the audit log.</p>
         {fp && <p className="mt-1 text-[13px] muted">Database fingerprint <span className="mono" data-testid="db-fingerprint">{fp}</span>. If a preview shows the same fingerprint as the live site, previews are writing to the live database.</p>}
       </section>
       <section className="mt-4 card p-4" data-testid="backup">

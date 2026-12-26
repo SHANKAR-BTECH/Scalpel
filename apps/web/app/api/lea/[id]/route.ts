@@ -1,3 +1,4 @@
+import { count, dayRange } from "@/lib/format";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/server/auth";
@@ -38,7 +39,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   const lines = [
     row(["Telco-A call records", `${r.id}: ${r.caseRef}`]),
     row(["For", `${r.officer}, ${r.station}, only. Not for banks or anyone else.`]),
-    row(["Released", `${dec.numbers.length} of ${r.numbers.length} number(s) asked for, ${leaDay(dec.from)} to ${leaDay(dec.to)} (asked: ${leaDay(r.from)} to ${leaDay(r.to)})`]),
+    row(["Released", `${dec.numbers.length} of the ${count(r.numbers.length, "numbers")} asked for, ${dayRange(leaDay(dec.from), leaDay(dec.to))} (asked: ${dayRange(leaDay(r.from), leaDay(r.to))})`]),
     row(["Checks before release", d.leaChecks.filter((x) => x.req === r.id).map((x) => `${x.kind}: ${x.text}`).join(" | ")]),
     row(["SHA-256 of the call table", sha]),
     "",

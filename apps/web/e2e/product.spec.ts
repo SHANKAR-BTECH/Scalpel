@@ -870,7 +870,7 @@ test("police requests: the hacked mailbox is caught by the call back, the typo n
   const chunks: Buffer[] = [];
   for await (const c of await (await file).createReadStream()) chunks.push(c as Buffer);
   const text = Buffer.concat(chunks).toString();
-  expect(text).toContain("2 of 3 number(s)");
+  expect(text).toContain("2 of the 3 numbers");
   expect(text).toContain("Section 63(4)");
   const meera = await as(browser, "meera");
   await meera.goto("/assure");
@@ -1441,3 +1441,30 @@ test("Imran's page defines Linked and Not linked, and says when each payment cam
   await expect(work).toContainText("Not linked");
   await expect(work).toContainText(/during the call|min after/);
 });
+
+const PAGES: Record<string, string[]> = {
+  priya: ["/inbox", "/mules", "/holds", "/history", "/case/CASE-003/work", "/case/CASE-008"],
+  vikram: ["/approvals", "/holds", "/history"],
+  meera: ["/assure", "/assure/proof/CASE-001", "/holds"],
+  imran: ["/telco", "/telco/work", "/telco/police", "/telco/police/LEA-3", "/telco/BIZ-1", "/telco/ABUSE-1"],
+  ravi: ["/telco", "/telco/RIG-1"],
+  asha: ["/admin"],
+};
+for (const [who, pages] of Object.entries(PAGES)) {
+  test(`${who}'s pages, with every section opened, fit a laptop and a phone and read right`, async ({ browser }) => {
+    test.setTimeout(120_000);
+    // Four holds wait for Vikram after a reset, so his page is checked with real work on it.
+    if (who === "vikram") await reset(browser, true);
+    const p = await as(browser, who);
+    for (const url of pages) {
+      await p.goto(url);
+      await p.locator("main").waitFor();
+      await p.evaluate(() => document.querySelectorAll("details").forEach((x) => { x.open = true; }));
+      for (const width of [1280, 390, 360]) {
+        await p.setViewportSize({ width, height: 900 });
+        await p.waitForTimeout(250);
+        expect(await p.evaluate(layoutFaults), `${url} at ${width}px`).toEqual([]);
+      }
+    }
+  });
+}

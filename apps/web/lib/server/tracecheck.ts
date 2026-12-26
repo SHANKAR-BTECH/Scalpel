@@ -194,7 +194,7 @@ export function aiDraftTrace(alertId: string): AiTraceDraft | null {
   const stats = (key: string) => {
     if (!key) return;
     const r = callRecords(key, null, null);
-    pin({ kind: "stats", ref: `${key}||`, label: `${r.by} ${r.key}, all days: ${Math.round(r.stats.inRatio * 100)}% incoming, ${r.stats.perDay}/day, ${r.stats.towers.length} tower(s)` });
+    pin({ kind: "stats", ref: `${key}||`, label: `${r.by} ${r.key}, all days: ${Math.round(r.stats.inRatio * 100)}% incoming, ${r.stats.perDay}/day, ${r.stats.towers.length} ${r.stats.towers.length === 1 ? "tower" : "towers"}` });
     return r;
   };
   const sub = num ? subscriber(num) : null;

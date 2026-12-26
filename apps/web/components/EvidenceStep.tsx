@@ -6,7 +6,7 @@
 import { ActForm } from "./ActForm";
 import { lookupRefAction, askPoliceAction } from "@/app/actions";
 import { Inbox as InboxIcon } from "lucide-react";
-import { inr, when } from "@/lib/format";
+import { count, inr, when } from "@/lib/format";
 
 export interface PacketView {
   rows: { victim: string; channel: string; ack: string; at: number; said: number; ref: string }[];
@@ -30,7 +30,7 @@ export function EvidenceStep({ caseId, packet, canDecide, open, asks }: { caseId
   return (
     <details className="fold" id="step-evidence" data-testid="evidence" open={open}>
       <summary>
-        <InboxIcon size={16} aria-hidden />{packet.rows.length} tickets from the cybercrime portal, {packet.requests.length} police hold requests
+        <InboxIcon size={16} aria-hidden />{count(packet.rows.length, "tickets")} from the cybercrime portal, {packet.requests.length} police hold requests
       </summary>
       <p className="max-w-[900px] text-[13px] muted">Reported on the {channels.join(" and on the ").toLowerCase()}, pushed to the bank between {when(first)} and {when(last)}. Scalpel matched each ticket to the bank&apos;s records as it arrived.</p>
       <div className="mt-3 grid gap-4 lg:grid-cols-[3fr_2fr]">
@@ -47,7 +47,7 @@ export function EvidenceStep({ caseId, packet, canDecide, open, asks }: { caseId
           <div>
             <p className="label">Police hold requests</p>
             <ul className="mt-1 space-y-1 text-[13px]" data-testid="packet-requests">
-              {packet.requests.map((q) => <li key={q.ref} className="border-t border-[var(--line)] pt-1">On <b>{q.holder}</b>&apos;s account · {q.issuer}, {q.station} <span className="mono text-[12px] muted">{q.ref}</span></li>)}
+              {packet.requests.map((q) => <li key={q.ref} className="border-t border-[var(--line)] pt-1"><b>{q.holder}</b> · {q.issuer}, {q.station} <span className="mono text-[12px] muted">{q.ref}</span></li>)}
             </ul>
           </div>
           <div className="rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3" data-testid="ask-more">

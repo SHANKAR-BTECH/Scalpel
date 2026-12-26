@@ -90,11 +90,15 @@ export const GATEWAY = {
 }
 export const START = W.now;
 
+// "3 month(s)" in the generated notes, written as people say it.
+for (const a of W.accounts as { before?: { text?: string } | null }[])
+  if (a.before?.text) a.before.text = a.before.text.replace(/(\d+) month\(s\)/g, (_, n) => `${n} ${n === "1" ? "month" : "months"}`);
+
 export const POLICIES: PolicySet[] = POLICY_YAML.map(parsePolicy);
 export const OVERLAYS: Overlay[] = OVERLAY_YAML.map(parseOverlay);
 export const policyNow = (at: number) => policyAt(POLICIES.filter((p) => p.id.startsWith("scalpel")), at);
 
-const EXIT_LABEL: Record<string, string> = { "EXT-ATM": "ATM cash", "EXT-CRYPTO": "Crypto exchange", "EXT-GOLD": "Gold dealer", "EXT-SETTLEMENT": "Shop's own settlement", "EXT-MERCHANT": "Online merchant", "EXT-OWNBANK": "Own account elsewhere", "EXT-RENT": "Rent", "EXT-FAMILY": "Family" };
+const EXIT_LABEL: Record<string, string> = { "EXT-ATM": "ATM cash", "EXT-CRYPTO": "Crypto exchange", "EXT-GOLD": "Gold dealer", "EXT-SETTLEMENT": "Shop payout", "EXT-MERCHANT": "Online merchant", "EXT-OWNBANK": "Own account elsewhere", "EXT-RENT": "Rent", "EXT-FAMILY": "Family" };
 export const exitLabel = (id: string) => EXIT_LABEL[id] ?? "Outside the bank";
 
 export interface AccountView {

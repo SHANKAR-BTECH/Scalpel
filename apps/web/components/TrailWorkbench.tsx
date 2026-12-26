@@ -15,7 +15,7 @@ import { lookupPayment, lookupStatement, lookupKyc, checkTrailAction, saveTrailA
 import type { PaymentResult, StatementResult, KycResult, StatementRow } from "@/lib/server/bank";
 import type { TrailCheck } from "@/lib/server/trailcheck";
 import { TRAIL_TITLE, type TrailKind, type TrailPin, type TrailHolds } from "@/lib/trail";
-import { inr, inrShort, when, day } from "@/lib/format";
+import { count, inr, inrShort, when, day } from "@/lib/format";
 
 type Tool = "pay" | "stmt" | "kyc";
 const TOOLS: [Tool, string, string][] = [["pay", "Payment", "UTR on the complaint, e.g. TP0002624"], ["stmt", "Statement", "Account ID, e.g. P00157"], ["kyc", "KYC card", "Account ID"]];
@@ -184,7 +184,7 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
             {tool === "stmt" && stmt && (!stmt.found ? <p className="muted">{stmt.note}</p> : (
               <div>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <p><b>{stmt.name}</b> <span className="mono muted">{stmt.id}</span> · {stmt.total} rows{stmt.total > stmt.rows.length ? `, first ${stmt.rows.length} listed (narrow the dates)` : ""}</p>
+                  <p><b>{stmt.name}</b> <span className="mono muted">{stmt.id}</span> · {count(stmt.total, "rows")}{stmt.total > stmt.rows.length ? `, first ${stmt.rows.length} listed (narrow the dates)` : ""}</p>
                   <p className="text-[13px] muted">Opening <span className="money">{inr(stmt.opening)}</span> · closing <span className="money">{inr(stmt.closing)}</span></p>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -205,7 +205,7 @@ export function TrailWorkbench({ caseId, complaints, firstDay, lastDay, saved, c
                             <td>{canPin && <input type="checkbox" aria-label={`Select ${r.id}`} checked={sel.has(r.id) || pinned.has(r.id)} disabled={pinned.has(r.id)} onChange={(e) => setSel((s) => { const n = new Set(s); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} />}</td>
                             <td className="whitespace-nowrap">{when(r.at)}</td>
                             <td className="max-w-[260px]">
-                              <span className="mono block truncate text-[12px]">{r.narration}</span>
+                              <span className="mono block break-all text-[12px]">{r.narration}</span>
                               <span className="block text-[12px] muted">{r.ours ? <button type="button" className="link" onClick={() => fill("stmt", r.other)}>{r.otherName} ({r.other})</button> : r.otherName}{r.exit ? " · cash-out" : ""}</span>
                             </td>
                             <td className="money text-right">{r.dir === "out" ? inr(r.amount) : ""}</td>

@@ -262,8 +262,11 @@ export function alerts(): Alert[] {
     const st = callRecords(r.imei, null, null).stats;
     const perDay = Math.round(st.perDay);
     const subs = r.sims.map((s) => subOf(s.msisdn)).filter((x): x is TSub => Boolean(x));
-    const activations = r.sims.map((s) => s.activatedAt);
-    const spread = Math.max(1, Math.round((Math.max(...activations) - Math.min(...activations)) / DAY));
+    // From the SIM papers. A few SIMs in a box can be a genuine owner's older number: they are counted apart, so the
+    // days given are true of the SIMs they are given for.
+    const activations = subs.map((s) => s.activatedAt);
+    const newest = Math.max(...activations), recent = activations.filter((x) => newest - x <= 60 * DAY);
+    const spread = Math.max(1, Math.round((newest - Math.min(...recent)) / DAY));
     const shops = new Set(subs.map((s) => s.pos)).size;
     const hits = score({ ...counters(r.imei), sims: r.sims.length });
     const cases = m.casesOfRig.get(r.id) ?? [];
@@ -280,7 +283,7 @@ export function alerts(): Alert[] {
         g("Incoming calls", pct(st.inRatio), st.inRatio * 4, st.inRatio < 0.12),
         g("Different numbers a day", `${perDay}`, perDay / 120, perDay > 40),
         g("Cell towers seen", `${st.towers.length}`, Math.min(1, st.towers.length / 8), st.towers.length <= 1),
-        g("SIMs activated within", `${spread} days, ${shops} shop${shops === 1 ? "" : "s"}`, 1 - spread / 60, spread < 30),
+        g("SIMs activated within", `${recent.length < activations.length ? `${recent.length} of ${activations.length} in ` : ""}${spread} days, ${shops} shop${shops === 1 ? "" : "s"}`, 1 - spread / 60, spread < 30),
         g("Average call", st.avgSec >= 120 ? `${Math.round(st.avgSec / 60)} min` : `${st.avgSec} s`, Math.min(1, st.avgSec / 300), st.avgSec >= 120),
       ],
       ai: { ...scorecard(sug, hits), smallest: `Barring the handset stops all ${calls.length} calls: every one came from this one device, so a smaller cut misses no paid call.${r.route ? ` Blocking ${r.route} would also cut ${r.genuineLinesOnRoute} genuine business line${r.genuineLinesOnRoute === 1 ? "" : "s"}.` : ""}` },
@@ -476,7 +479,7 @@ export function alerts(): Alert[] {
       ai: scorecard(sug, hits),
       options: sug === "DISCONNECT" ? ["DISCONNECT", "LABEL_SPAM", "CLEAR_REPORT", "GENUINE"] : ["LABEL_SPAM", "CLEAR_REPORT"],
       facts: [
-        `Registered to ${s.kycName}${s.bulk ? ` under enterprise KYC ${daysAgo(s.activatedAt, now)} days ago` : ""}${s.dlt ? `, with a ${s.dlt.type.toLowerCase()} sender registration (${s.dlt.header})` : ""}`,
+        `Registered to ${s.kycName}${s.bulk ? ` under enterprise KYC ${span(daysAgo(s.activatedAt, now))} ago` : ""}${s.dlt ? `, with a ${s.dlt.type.toLowerCase()} sender registration (${s.dlt.header})` : ""}`,
         `Citizens' reports say: "${s.chakshuKind ?? "no category given"}"`,
         `${pct(st.inRatio)} of its calls come in; it calls about ${day} different people a day, ${st.avgSec >= 120 ? `${Math.round(st.avgSec / 60)} minutes` : `${st.avgSec} seconds`} on average`,
       ],
@@ -564,6 +567,8 @@ export interface TraceView {
 
 const median = (xs: number[]) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]!; };
 
+/** Days as people say them: "19 days", "6 years". */
+const span = (days: number) => days >= 730 ? `${Math.round(days / 365)} years` : `${days} days`;
 /** `all`: every person and SIM (the full-size graph); otherwise the few that matter most. */
 export function traceView(a: Alert, focus: string[] = [], all = false): TraceView {
   if (a.calls.length) {
@@ -602,7 +607,7 @@ export function traceView(a: Alert, focus: string[] = [], all = false): TraceVie
     const med = median(uniqueCash.map((c) => c.mins));
     const spoofN = shownMap.size;
     return {
-      device: { label: a.kind === "IMEI" ? a.title : a.value, sub: a.kind === "IMEI" ? `IMEI ${a.value}` : a.id === GATEWAY.id ? `SIP trunk ${GATEWAY.trunk}: the line that really made the calls` : "the SIM that really made the calls" },
+      device: { label: a.kind === "IMEI" ? a.title : a.value, sub: a.kind === "IMEI" ? `IMEI ${a.value}` : a.id === GATEWAY.id ? `SIP trunk ${GATEWAY.trunk}: the line that really made the calls` : "The real caller" },
       sims, simsMore: Math.max(0, a.sims.length - sims.length), people, peopleMore: Math.max(0, persons.length - people.length), bank, edges, shown, cash: uniqueCash.slice(0, 5),
       totals: { calls: a.calls.length, people: persons.length, paid, medianMins: med },
       log: [
@@ -645,7 +650,7 @@ function recordTrace(a: Alert): TraceView {
   const simList = isImei ? [...a.sims].sort((x, y) => (simCalls.get(norm(y.msisdn)) ?? 0) - (simCalls.get(norm(x.msisdn)) ?? 0)).slice(0, 6) : [];
   const sims: TNode[] = isImei
     ? simList.map((x) => ({ id: `s:${norm(x.msisdn)}`, label: x.msisdn, sub: `KYC “${x.kycName}” · ${simCalls.get(norm(x.msisdn)) ?? 0} calls`, tone: "sim" as const }))
-    : [{ id: `s:${norm(a.value)}`, label: a.value, sub: (() => { const s = I().sub.get(norm(a.value)); return s ? `${s.kycName}${s.dlt ? ` · ${s.dlt.type.toLowerCase()} sender` : ""}` : "Telco-A line"; })(), tone: "sim" as const }];
+    : [{ id: `s:${norm(a.value)}`, label: a.value, sub: (() => { const s = I().sub.get(norm(a.value)); return s ? s.kycName : "Telco-A line"; })(), tone: "sim" as const }];
   const people: TNode[] = top.map(([n, p]) => ({
     id: `p:${n}`, label: p.num,
     sub: `${p.out} call${p.out === 1 ? "" : "s"} out${p.inn ? `, ${p.inn} back in` : ", none back"} · ${Math.round(p.secs / Math.max(1, p.out + p.inn))} s each${vp.has(n) ? " · reported fraud" : ""}`,
