@@ -71,7 +71,7 @@ export default async function ProofPage({ params }: { params: Promise<{ id: stri
 
       {t.red > 0 && (
         <section className="card mt-5 border-[var(--bad)] p-4" data-testid="proof-mistakes">
-          <h2>{t.red} line{t.red === 1 ? "" : "s"} with a mistake</h2>
+          <h2>{t.red} line{t.red === 1 ? "" : "s"} to look at</h2>
           <ul className="mt-2 space-y-1.5 text-[13.5px]">{p.rows.filter((r) => r.issues.length).map((r) => (
             <li key={r.account} className="flex gap-1.5"><TriangleAlert size={14} className="mt-0.5 shrink-0 text-[var(--bad)]" aria-hidden /><span><b>{r.holder}</b> <span className="mono text-[12px] muted">{r.account}</span>: {r.issues.join(" ")}</span></li>
           ))}</ul>

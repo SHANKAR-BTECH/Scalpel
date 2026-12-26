@@ -14,10 +14,13 @@ export const HOLDABLE = 1000_00;
 
 type DeskLike = Pick<Desk, "trails" | "intakes"> & Partial<Pick<Desk, "holds">>;
 
-/** Money sent back to victims on an order from this case's holds (it left the bank, to them). Per victim when given. */
+/** Whether a victim complained on this case: a return can also pay victims of another case whose money sat in the same account. */
+const onCase = (caseId: string, victim: string) => model().cases.find((c) => c.id === caseId)?.complaints.some((x) => x.victim === victim) ?? false;
+
+/** Money sent back to this case's victims on an order from its holds (it left the bank, to them). Per victim when given. */
 export function returnedOf(d: DeskLike, caseId: string, victim?: string): number {
   return (d.holds ?? []).filter((h) => h.caseId === caseId && h.returned)
-    .reduce((t, h) => t + h.returned!.split.reduce((s, l) => s + (victim === undefined || l.victim === victim ? l.amount : 0), 0), 0);
+    .reduce((t, h) => t + h.returned!.split.reduce((s, l) => s + ((victim === undefined ? onCase(caseId, l.victim) : l.victim === victim) ? l.amount : 0), 0), 0);
 }
 
 /** The active holds an account list carries on this case: a hold filed under another case is that case's. */
@@ -185,10 +188,16 @@ export function victimOnHoldTrace(d: DeskLike, caseId: string, victim: string): 
   return Object.values(lv.tr.accounts).reduce((s, t) => s + (t?.taint?.[victim] ?? 0), 0);
 }
 
-/** Money sent back to victims from this account's holds on this case (it left the account, to them). */
+/** What this case's holds paid back to victims of other cases. */
+export function returnedElsewhere(d: DeskLike, caseId: string): number {
+  return (d.holds ?? []).filter((h) => h.caseId === caseId && h.returned)
+    .reduce((t, h) => t + h.returned!.split.reduce((s, l) => s + (onCase(caseId, l.victim) ? 0 : l.amount), 0), 0);
+}
+
+/** Money sent back to this case's victims from this account's holds on it (it left the account, to them). */
 export function returnedOnAccount(d: Partial<Pick<Desk, "holds">>, caseId: string, account: string): number {
   return (d.holds ?? []).filter((h) => h.caseId === caseId && h.hold.account === account && h.returned)
-    .reduce((t, h) => t + h.returned!.split.reduce((s, l) => s + l.amount, 0), 0);
+    .reduce((t, h) => t + h.returned!.split.reduce((s, l) => s + (onCase(caseId, l.victim) ? l.amount : 0), 0), 0);
 }
 
 /**

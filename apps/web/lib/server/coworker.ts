@@ -245,13 +245,16 @@ export function clueMeaning(clue: string, type: string): "up" | "down" | null {
 }
 export const clueAgrees = (clue: string, push: number, type: string) => { const m = clueMeaning(clue, type); return m !== null && (m === "up") === (push > 0); };
 
+/** "Salary credited once in this period": the records cover about a month, so "every month" can't be shown. */
+const creditsIn = (salary: number, pension: number) => { const n = salary || pension; return `${salary ? "Salary" : "Pension"} credited ${n === 1 ? "once" : `${n} times`} in this period`; };
+
 function factsFor(v: AccountView, now: number, band: string | undefined, swap: boolean, cases: number): Fact[] {
   const age = now - v.a.openedAt;
   const yrs = age / YEAR;
   const f: Fact[] = [
     { id: "fact:age", label: age > YEAR ? `Account ${Math.floor(yrs)} yr old` : `Opened ${Math.max(1, Math.round(age / 86_400_000))} days ago`, dir: age < 90 * 86_400_000 ? "up" : yrs >= 2 ? "down" : null },
     { id: "fact:type", label: `${TYPE[v.a.type] ?? v.a.type} account${v.a.holder.business ? ` (${v.a.holder.business})` : ""}`, dir: v.a.type === "CURRENT" && v.a.holder.business ? "down" : null },
-    salaryIn(v.a.id).length || pensionIn(v.a.id).length ? { id: "fact:income", label: salaryIn(v.a.id).length ? "Salary comes in every month" : "Pension comes in every month", dir: "down" } : { id: "fact:income", label: v.a.type === "SALARY" ? "No salary credited in this period" : "No salary or pension comes in", dir: null },
+    salaryIn(v.a.id).length || pensionIn(v.a.id).length ? { id: "fact:income", label: creditsIn(salaryIn(v.a.id).length, pensionIn(v.a.id).length), dir: "down" } : { id: "fact:income", label: v.a.type === "SALARY" ? "No salary credited in this period" : "No salary or pension comes in", dir: null },
   ];
   if (band) f.push({ id: "fact:phone", label: `Telco-A phone risk: ${band.toLowerCase().replace("_", " ")}`, dir: band === "VERY_HIGH" || band === "HIGH" ? "up" : band === "LOW" ? "down" : null });
   if (swap) f.push({ id: "fact:swap", label: "SIM swapped just before the money came", dir: "up" });
@@ -412,6 +415,8 @@ export function vikramBrief(pid: string, r: BriefRecord, step: { from: string; t
     income: ["The hold doesn't catch the holder's own income.", "The hold catches the holder's own income: a carve-out is needed."],
     police: ["The request is signed and usable.", "The request can't be used as it stands."],
   };
+  // His amount check is the only place a second person judges the mule call, so it asks him in words.
+  if (r.fair != null && r.traced > r.fair && !r.upstream) says.amount[0] += ` The officer's mule call adds ${inr(shownDiff(r.traced, r.fair))}: do you agree the holder acted as a mule?`;
   // A request with a defect that the bank holds on anyway (its own grounds) says so, the same way the intake does.
   if (r.defect && truth("police", r)) says.police[0] = `The bank may hold on its own grounds; the request itself has a defect (${r.defect}).`;
   // A request for the whole account is flagged in plain words: the hold stays at the victims' money traced here.

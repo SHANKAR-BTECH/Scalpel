@@ -115,7 +115,7 @@ export function NumberTrace({ lead = false, a, view, labels, done, packetAt, now
             {view.cash.length > 0 && (
               <div className="card p-5" data-testid="call-to-cash">
                 <h2>From the call to the payment</h2>
-                <p className="mt-0.5 text-[13.5px] muted">Each victim paid soon after the call ended. This is what links the phone to the money.</p>
+                <p className="mt-0.5 text-[13.5px] muted">How long after the call each victim paid.</p>
                 <ul className="mt-3 space-y-2.5">
                   {view.cash.map((c) => (
                     <li key={c.who} className="text-[13.5px]">

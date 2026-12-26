@@ -8,7 +8,7 @@ import { ActForm } from "./ActForm";
 import { telcoRecheckAction } from "@/app/actions";
 
 export interface TelcoAfterProps {
-  lead?: boolean; action: string; cut: boolean; ago: string;
+  lead?: boolean; action: string; cut: boolean; reverify: boolean; ago: string;
   since: { calls: number; last: string | null };
   before: { calls: number; perDay: number };
   follow: { id: string; title: string; rule: string; decided: string | null }[];
@@ -28,6 +28,7 @@ export function TelcoAfter(p: TelcoAfterProps) {
           <b className="block text-[18px]">{p.since.calls}</b>
           <span className="block text-[12.5px]">{stopped ? <><Check size={12} className="mr-1 inline" aria-hidden />The calls stopped. Before {p.lead ? "Imran’s" : "your"} call it made {p.before.calls.toLocaleString("en-IN")} ({p.before.perDay} new numbers a day).</>
             : p.cut ? `Still calling after the cut${p.since.last ? `, last ${p.since.last}` : ""}: check the network block went through.`
+            : p.reverify ? `The owner must prove their identity again${p.since.last ? `; last call ${p.since.last}` : ""}.`
             : `The line stays live, as you decided${p.since.last ? `; last call ${p.since.last}` : ""}.`}</span>
         </div>
         <div className="rounded-xl bg-white/70 px-3 py-2.5" data-testid="after-follow">
@@ -41,7 +42,7 @@ export function TelcoAfter(p: TelcoAfterProps) {
       </div>
       {p.recheck && (
         <div id="recheck" className="mt-3 border-t border-[var(--line)] pt-3" data-testid="recheck">
-          <p className="text-[13.5px]"><b>24-hour re-check:</b> {p.recheck.done ? <span data-testid="recheck-done">{p.recheck.done}</span> : <span className={p.recheck.overdue ? "text-[var(--bad)]" : ""}>due {p.recheck.due}. Did the calls stop, or did the gang come back?</span>}</p>
+          <p className="text-[13.5px]"><b>24-hour re-check:</b> {p.recheck.done ? <span data-testid="recheck-done">{p.recheck.done}</span> : <span className={p.recheck.overdue ? "text-[var(--bad)]" : ""}>due by {p.recheck.due}. Did the calls stop, or did the gang come back?</span>}</p>
           {!p.recheck.done && p.recheck.canAct && (
             <div className="mt-2 flex flex-wrap items-start gap-2">
               <ActForm action={telcoRecheckAction} hidden={{ tid: p.recheck.tid, outcome: "stopped" }} label="The calls stopped" variant="phone" size="sm" testid="recheck-stopped"

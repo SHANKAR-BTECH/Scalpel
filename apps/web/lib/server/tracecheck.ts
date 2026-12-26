@@ -12,7 +12,7 @@ import { istYear } from "@/lib/format";
 import { sisters, DOT_SIM_LIMIT } from "./telcogroup";
 import { callRecords, subscriber, handset, shopLookup, kycDoc, switchLog, route, tower } from "./lookup";
 
-import { PIN_KINDS, PIN_TITLE, type PinKind, type PinRef } from "@/lib/pins";
+import { PIN_KINDS, PIN_TITLE, type CheckVerdict, type PinKind, type PinRef } from "@/lib/pins";
 export type { PinRef };
 export type Tool = "sub" | "cdr" | "imei" | "shop" | "tower" | "switch" | "route" | "doc" | "group";
 
@@ -417,8 +417,6 @@ export function overlap(alertId: string, toId: string, pins: PinRef[]): Overlap 
 
 /** One automatic check on an alert, in plain words: it stops the block (something on record argues against cutting
  *  the line), it found nothing, or it points to fraud. `red` stays true only for "stops". */
-export type CheckVerdict = "stops" | "nothing" | "fraud";
-export const VERDICT_LABEL: Record<CheckVerdict, string> = { stops: "Stops the block", nothing: "Nothing found", fraud: "Points to fraud" };
 export interface AutoCheck { key: "police" | "papers" | "swap" | "shares"; title: string; red: boolean; verdict: CheckVerdict; says: string }
 
 /** The four checks Telco-A runs on every alert before a person decides: a police letter, company papers (or a
@@ -427,13 +425,14 @@ export interface AutoCheck { key: "police" | "papers" | "swap" | "shares"; title
 export function autoChecks(alertId: string): { pins: PinRef[]; checks: AutoCheck[] } {
   const s = scope(alertId);
   if (!s) return { pins: [], checks: [] };
+  // Every SIM is read. The first 8 are pinned in full; after that only a SIM with something on record is.
   const nums = (s.a.kind === "MSISDN" ? [s.a.value] : T.attach.filter((x) => s.imeis.has(x.imei)).map((x) => x.msisdn))
-    .filter((n, i, xs) => xs.findIndex((y) => norm(y) === norm(n)) === i).slice(0, 8);
+    .filter((n, i, xs) => xs.findIndex((y) => norm(y) === norm(n)) === i);
   const pins: PinRef[] = [];
   const pin = (p: PinRef) => { if (belongs(p, s) && !pins.some((x) => pinKey(x) === pinKey(p))) pins.push(p); };
-  for (const n of nums) {
+  for (const [i, n] of nums.entries()) {
     const r = subscriber(n);
-    if (!r.found) continue;
+    if (!r.found || (i >= 8 && !r.police && !r.bulk && !r.swaps?.length)) continue;
     // Every check below reads the subscriber record, so the record itself is pinned too.
     pin({ kind: "number", ref: r.msisdn, label: `${r.msisdn} · ${r.kycName ?? ""}` });
     pin({ kind: "police", ref: r.msisdn, label: r.police ? `${r.msisdn}: police letter on file` : `${r.msisdn}: no police letter` });

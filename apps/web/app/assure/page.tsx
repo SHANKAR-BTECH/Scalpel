@@ -11,8 +11,7 @@ import { tamperAction, closeCaseAction } from "@/app/actions";
 import { CHOICE_LABEL, REASONS, clueClashes } from "@/lib/server/judge";
 import { holderName } from "@/lib/server/world";
 import { userById } from "@/lib/users";
-import { LearningPanel } from "@/components/LearningPanel";
-import { learningView, catchesOf, topUpOf, upstreamOf } from "@/lib/server/coworker";
+import { catchesOf, topUpOf, upstreamOf } from "@/lib/server/coworker";
 import { alertById, ACTION_LABEL, actLabel } from "@/lib/server/telco";
 import { GROUP_LABEL, ROLE_LABEL, quickSigned, type Decision } from "@/lib/server/desk";
 import { returnById, outcomeLabel, returnRecordOutcome } from "@/lib/server/returns";
@@ -41,7 +40,7 @@ export default async function Assure() {
   const verified = policy.sources.filter((s) => s.verified).length;
   const cases = m.cases.map((c) => ({ c, n: d.chain.filter((e) => e.caseId === c.id).length })).filter((x) => x.n > 0);
   // Her work, first: cases with a placed hold whose proof isn't signed as it stands now, and cases ready to close.
-  const toSign = m.cases.map((c) => { const sg = d.proofSigned.get(c.id); return { c, held: d.holds.filter((h) => h.caseId === c.id && h.hold.state === "ACTIVE").length, signed: Boolean(sg && sg.hash === caseProof(d, c.id)?.hash), again: Boolean(sg) }; }).filter((x) => x.held > 0 && !x.signed);
+  const toSign = m.cases.map((c) => { const sg = d.proofSigned.get(c.id); return { c, held: d.holds.filter((h) => h.caseId === c.id && h.hold.state === "ACTIVE").length, signed: Boolean(sg && sg.hash === caseProof(d, c.id)?.hash), again: Boolean(sg) }; }).filter((x) => (x.held > 0 || x.again) && !x.signed);
   const toClose = m.cases.filter((c) => d.holds.some((h) => h.caseId === c.id) && !d.closed.get(c.id) && !closeBlockers(d, c.id).length);
   return (
     <div>
@@ -53,7 +52,7 @@ export default async function Assure() {
           <ul className="mt-2 divide-y divide-[var(--line)] text-[14px]">
             {toSign.map((x) => (
               <li key={x.c.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
-                <span><span className="mono">{x.c.id}</span> <span className="muted">· {x.c.title} · {count(x.held, "holds")} placed{x.again ? " · changed since you signed" : ""}</span></span>
+                <span><span className="mono">{x.c.id}</span> <span className="muted">· {x.c.title} · {x.held ? `${count(x.held, "holds")} placed` : "every hold settled"}{x.again ? " · changed since you signed" : ""}</span></span>
                 <Link className="btn btn-primary btn-sm" href={`/assure/proof/${x.c.id}`} data-testid="sign-next">{x.again ? "Check and sign again" : "Check and sign"}</Link>
               </li>
             ))}
@@ -309,7 +308,6 @@ export default async function Assure() {
         );
       })()}
 
-      <LearningPanel view={learningView(d)} />
 
       {(() => {
         // The supervisor as a reviewer: decided holds with his locked findings, against what the record shows.

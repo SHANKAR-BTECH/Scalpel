@@ -689,7 +689,6 @@ export async function proposeRelease(u: User, holdId: string, note: string): Pro
   const now = await demoNow(s);
   const row = fold(await s.chain(), now).holds.find((h) => h.hold.id === holdId);
   must(row && row.hold.state === "ACTIVE", "This hold is not active.");
-  must(row.reply, "Release only after the holder has explained.");
   must(note.trim().length >= 10, "Say in your own words why the money should go back to the holder.");
   const label = holderName(model().accounts.get(row.hold.account)!.a);
   await s.append([{ at: now, actor: u.id, type: "PROPOSE", caseId: row.caseId, payload: { pid: id("P"), kind: "RELEASE", account: row.hold.account, amount: row.hold.amount, holdId, note } }], (c) => {
@@ -2194,6 +2193,8 @@ export async function telcoPrecheck(u: User, alertId: string, action: string, ce
     ...(radius.second ? [`it cuts off ${radius.genuine === 1 ? "1 line that looks" : `${radius.genuine} lines that look`} genuine`] : []),
     ...(highImpact(a, act) ? [act === "BLOCK_ROUTE" ? "it blocks a whole gateway (high impact)" : `it bars a handset ${a.sims.length} SIMs have used (high impact)`] : []),
     ...(other.length ? [`you ruled out ${other.length} paid link${other.length === 1 ? "" : "s"} for "Other"`] : []),
+    // Only a cut goes ahead before Ravi reads a rule-out the records confirmed; any other step waits for him.
+    ...(!cutsLine && checked.length ? [`you answered "Not linked" on ${checked.length} paid link${checked.length === 1 ? "" : "s"}`] : []),
     ...(locked ? [`your count missed ${COUNT_TRIES} times`] : []),
   ];
   void mine;
@@ -2869,8 +2870,9 @@ async function seedSignoff() {
   const pins: PinRef[] = [{ kind: "number", ref: GATEWAY.pilot, label: GATEWAY.pilot }, { kind: "spoof", ref: GATEWAY.pilot, label: GATEWAY.pilot }, { kind: "stats", ref: `${GATEWAY.pilot}||`, label: "Call statistics" }, { kind: "route", ref: r.id, label: r.id }, { kind: "police", ref: GATEWAY.pilot, label: "Police letter" }];
   try {
     await saveTrace(imran, "GW-1", pins, [], "Prepared at setup.");
-    const top = traceLinks(alertById("GW-1")!).find((l) => l.paid);
-    if (top) await reviewLink(imran, "GW-1", top.key, "kept", "");
+    // His cross-check, as he does it on the page: open each sampled link, then answer it.
+    for (const key of crossSample(alertById("GW-1")!, imran.id).keys) { await reviewLink(imran, "GW-1", key, "opened", ""); await reviewLink(imran, "GW-1", key, "kept", ""); }
+    await openAllEvidence(imran, "GW-1");
     const m = checkTrace("GW-1", pins).pins;
     const cite = m.filter((x) => !x.against.includes("BLOCK_ROUTE") && x.positive).map((x) => x.key);
     const answers = Object.fromEntries(m.filter((x) => x.against.includes("BLOCK_ROUTE")).map((x) => [x.key, "The spoofed calls on this gateway do more harm than the business lines a block would cut."]));

@@ -4,7 +4,7 @@
  *  bank's records as it arrived. The police hold requests came with them. She can ask for more, and look up a
  *  payment reference from a new complaint. */
 import { ActForm } from "./ActForm";
-import { lookupRefAction, askPoliceAction } from "@/app/actions";
+import { lookupRefAction } from "@/app/actions";
 import { Inbox as InboxIcon } from "lucide-react";
 import { count, inr, when } from "@/lib/format";
 
@@ -52,11 +52,9 @@ export function EvidenceStep({ caseId, packet, canDecide, open, asks }: { caseId
           </div>
           <div className="rounded-xl bg-[var(--surface-2,#f7f8fa)] p-3" data-testid="ask-more">
             <p className="label">Need more?</p>
-            {asks.length > 0 && <ul className="mt-1 space-y-1 text-[13px]" data-testid="police-asks">{asks.map((a, i) => <li key={i}>{a.by} asked {a.to} for the {a.what} {a.ago} · <span className="muted">waiting for the reply</span></li>)}</ul>}
+            {asks.length > 0 && <ul className="mt-1 space-y-1 text-[13px]" data-testid="police-asks">{asks.map((a, i) => <li key={i}>{a.by} asked {a.to} for the {a.what} {a.ago}</li>)}</ul>}
             {canDecide && station && (
               <div className="mt-2 flex flex-wrap gap-2">
-                {!asks.some((a) => a.what === "FIR copy") && <ActForm action={askPoliceAction} hidden={{ case: caseId, what: "fir" }} label="Ask police for the FIR copy" variant="ghost" size="sm" testid="ask-fir" />}
-                {!asks.some((a) => a.what === "court hold order") && <ActForm action={askPoliceAction} hidden={{ case: caseId, what: "order" }} label="Ask police for a court hold order" variant="ghost" size="sm" testid="ask-order" />}
                 <a href="#phone-panel" className="btn btn-ghost btn-sm" data-testid="ask-telco">Ask Telco-A about these numbers</a>
               </div>
             )}

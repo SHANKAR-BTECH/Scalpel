@@ -17,7 +17,7 @@ import type { BriefCheck, BriefKey } from "@/lib/server/coworker";
 import type { Findings } from "@/lib/server/findings";
 import { inr, when, day } from "@/lib/format";
 
-const CODES = ["Trail doesn't reach this account", "Amount doesn't match the trail", "Police request not usable yet", "Holder needs a carve-out (pension or salary)", "Looks innocent: don't hold", "Other"];
+const CODES = ["Trail doesn't reach this account", "Amount doesn't match the trail", "Police request not usable yet", "Holder needs a carve-out (pension or salary)", "The holder doesn't look like a mule", "Looks innocent: don't hold", "Other"];
 const CODE_OF: Record<BriefKey, string> = { path: CODES[0]!, amount: CODES[1]!, police: CODES[2]!, income: CODES[3]! };
 const VIEW: Record<BriefKey, "path" | "amount" | "police" | "impact"> = { path: "path", amount: "amount", income: "impact", police: "police" };
 
@@ -89,7 +89,7 @@ export function HoldReview({ pid, r, brief, saved, priya, ask, group = null }: {
           {priya.draft ? (
             <p className="mt-0.5">{priya.topUp ? <span data-testid="top-up">Scalpel&apos;s fair share <b>{priya.draft.replace(/^hold /, "")}</b> + <b>{inr(priya.topUp)}</b> {priya.upstream ? "from mule calls upstream" : `from the mule call ${priya.by} signed`}.</span>
               : priya.changed ? <>Scalpel drafted <b>{priya.draft}</b>; {priya.by} changed it to <b>{priya.final}</b>. Why: {priya.reason}{priya.note ? ` (“${priya.note}”)` : ""}.</>
-              : <>Scalpel drafted <b>{priya.draft}</b>; {priya.by} {priya.reviewed === "agree" ? "reviewed it and agreed" : priya.reviewed === "unopened" ? "sent it as drafted" : "kept it"}.{priya.note ? ` “${priya.note}”` : ""}</>}</p>
+              : <>Scalpel drafted <b>{priya.draft}</b>; {priya.by} {priya.reviewed === "agree" ? "reviewed it and agreed" : priya.reviewed === "unopened" ? "sent it as drafted" : `sent ${priya.final}`}.{priya.note ? ` “${priya.note}”` : ""}</>}</p>
           ) : <p className="mt-0.5">{priya.by} proposed <b>{priya.final}</b>. {priya.reason}{priya.note ? ` (“${priya.note}”)` : ""}</p>}
           {priya.call && (
             <p className="mt-1" data-testid="priya-call">Her call: <b>{priya.call.role}</b>{priya.call.scalpel && priya.call.scalpel !== priya.call.role ? ` (Scalpel read ${priya.call.scalpel.toLowerCase()})` : ""}. Cited: {priya.call.cited.join(", ")}.{priya.call.why ? ` Why: ${priya.call.why}.` : ""}{priya.call.how ? ` ${priya.call.how}` : ""}
@@ -143,7 +143,6 @@ export function HoldReview({ pid, r, brief, saved, priya, ask, group = null }: {
         })}
         {saved && saved.revised > 0 && <p className="px-3 pb-3 text-[12.5px]"><span className="chip chip-warn" data-testid="revised-chip">answers changed {saved.revised}×</span></p>}
       </div>
-      {ask && ask.length > 0 && <AskScalpel answers={ask} testid="vikram-ask" />}
 
       <div className="space-y-2 border-t border-[var(--line)] pt-4" data-testid="decide-area">
         <ActForm key={back ? "back" : "approve"} action={reviewDecideAction} hidden={{ ...fields, approve: back ? "no" : "yes", code: back ? code : "", group: !back && all ? all.join(",") : "", note: words }}

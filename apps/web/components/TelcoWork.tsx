@@ -117,7 +117,7 @@ export function TelcoWork(p: TelcoWorkProps) {
       {!p.readOnly && p.problems.length > 0 && (
         <div className="mt-4" data-testid="evidence-exceptions">
           <h3>What speaks against the alert</h3>
-          <p className="text-[13px] muted">These records look like an ordinary line, not a fraud line. Read them before you decide.</p>
+          <p className="text-[13px] muted">These records don&apos;t fit the alert. Read them before you decide.</p>
           <ul className="mt-2 grid gap-2">{p.problems.map((x) => {
             const table = (rows: string[][], head: boolean) => <table className="w-full table-fixed text-[12px]">{head && <thead><tr>{x.cols.map((c) => <th key={c} className="label pr-3 text-left">{c}</th>)}</tr></thead>}
               <tbody>{rows.map((r, i) => <tr key={i} className="border-t border-[var(--line)] align-top">{r.map((c, j) => <td key={j} className="break-words py-1 pr-3">{c}</td>)}</tr>)}</tbody></table>;

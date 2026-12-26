@@ -78,7 +78,7 @@ export function leaRequests(): LeaRequest[] {
     const real = T.subscribers.find((s) => norm(s.msisdn) === norm(slip));
     const others = sims.filter((x) => norm(x) !== d).slice(0, 2);
     out.push({
-      id: "LEA-3", receivedAt: now - DAY - 7_200_000, fromEmail: OFFICERS[1]!.email, officer: OFFICERS[1]!.name, rankWritten: OFFICERS[1]!.rank, station: OFFICERS[1]!.station,
+      id: "LEA-3", receivedAt: now - 3 * 3_600_000, fromEmail: OFFICERS[1]!.email, officer: OFFICERS[1]!.name, rankWritten: OFFICERS[1]!.rank, station: OFFICERS[1]!.station,
       caseRef: "FIR 528/2026, Cyber Crime PS, Patna", purpose: "Calls from a handset holding several SIMs to victims of investment fraud. Records of its SIMs for the weeks of the calls.",
       numbers: [...others, real ? real.msisdn : slip], from: dayStart(Math.min(...ts)), to: dayStart(Math.max(...ts)) + DAY - 1, urgent: false, signed: "Digitally signed, Meenakshi Iyer, SP (Cyber), Patna",
       callback: { sent: true, text: "The SP's office confirms Meenakshi Iyer sent this request on FIR 528/2026." },
@@ -156,7 +156,7 @@ export function leaPreRead(r: LeaRequest): string[] {
   return [
     `Rank as written: ${r.rankWritten}. ${RANK_OK.test(r.rankWritten) ? "That is Superintendent rank or above, if the directory agrees." : "That is below Superintendent rank."}`,
     `Sent from ${r.fromEmail}. ${o && o.email === r.fromEmail ? "The address matches the directory. A hacked mailbox would match too: only a call back tells them apart." : "The address is not the one in the directory."}`,
-    `Case: ${r.caseRef}. ${/FIR/.test(r.caseRef) ? "An FIR is named." : "No FIR is named."}`,
+    `Case: ${r.caseRef}. ${/^FIR/.test(r.caseRef) ? "An FIR is named." : "No FIR is named."}`,
     `${r.numbers.length} number${r.numbers.length === 1 ? "" : "s"} asked for, over ${days} day${days === 1 ? "" : "s"} (${fmt(r.from)} to ${fmt(r.to)}).${days > LEA_MAX_DAYS ? ` That is over Telco-A's ${LEA_MAX_DAYS}-day line.` : ""}`,
     r.urgent ? "Marked as an emergency with a short deadline. Pressure to skip the checks is common in fake requests." : "No emergency claimed.",
     "I have not looked up any number or called anyone. Those checks are yours.",
