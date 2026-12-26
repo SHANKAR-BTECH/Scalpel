@@ -564,18 +564,20 @@ export interface TraceView {
 
 const median = (xs: number[]) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]!; };
 
-export function traceView(a: Alert, focus: string[] = []): TraceView {
+/** `all`: every person and SIM (the full-size graph); otherwise the few that matter most. */
+export function traceView(a: Alert, focus: string[] = [], all = false): TraceView {
   if (a.calls.length) {
     // People who lost the most first (and any person asked for); then the SIMs that called them.
     const byPerson = new Map<string, TraceCall[]>();
     for (const c of a.calls) byPerson.set(c.to, [...(byPerson.get(c.to) ?? []), c]);
     const persons = [...byPerson.entries()].map(([to, cs]) => ({ to, cs, paid: Math.max(0, ...cs.map((c) => c.paid ?? 0)) })).sort((x, y) => y.paid - x.paid);
     const want = new Set(focus);
-    const topP = [...persons.filter((p) => want.has(`p:${p.to}`)), ...persons.filter((p) => !want.has(`p:${p.to}`))].slice(0, Math.max(7, Math.min(10, want.size))).sort((x, y) => y.paid - x.paid);
+    const topP = [...persons.filter((p) => want.has(`p:${p.to}`)), ...persons.filter((p) => !want.has(`p:${p.to}`))].slice(0, all ? persons.length : Math.max(7, Math.min(10, want.size))).sort((x, y) => y.paid - x.paid);
     const simRank = new Map<string, number>();
     for (const p of topP) for (const c of p.cs) simRank.set(c.sim, (simRank.get(c.sim) ?? 0) + 1);
-    const simIds = [...simRank.keys()].slice(0, 8);
-    for (const s of a.sims) if (simIds.length < Math.min(8, a.sims.length) && !simIds.includes(s.msisdn)) simIds.push(s.msisdn);
+    const most = all ? Infinity : 8;
+    const simIds = [...simRank.keys()].slice(0, most);
+    for (const s of a.sims) if (simIds.length < Math.min(most, a.sims.length) && !simIds.includes(s.msisdn)) simIds.push(s.msisdn);
     const simOf = new Map(a.sims.map((s) => [s.msisdn, s]));
     const sims: TNode[] = simIds.map((n) => ({ id: `s:${n}`, label: n, sub: a.kind === "IMEI" ? `KYC “${simOf.get(n)?.kycName ?? "unknown"}” · ${simOf.get(n)?.calls ?? 0} call${simOf.get(n)?.calls === 1 ? "" : "s"}` : `${a.calls.length} calls`, tone: "sim" }));
     const people: TNode[] = topP.map((p) => ({ id: `p:${p.to}`, label: p.cs[0]!.toName ?? p.to, sub: p.paid ? `paid ${Math.round(p.paid / 100).toLocaleString("en-IN")} rupees after the call` : `${p.cs.length} calls`, tone: "victim" }));

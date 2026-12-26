@@ -16,9 +16,9 @@ import type { Role } from "@/lib/users";
 
 const LINKS: Record<Role | "public", { href: string; label: string }[]> = {
   officer: [{ href: "/inbox", label: "Inbox" }, { href: "/mules", label: "Mules" }, { href: "/holds", label: "Holds" }],
-  supervisor: [{ href: "/approvals", label: "Approvals" }, { href: "/holds", label: "Holds" }, { href: "/inbox", label: "Inbox" }, { href: "/mules", label: "Mules" }],
+  supervisor: [{ href: "/approvals", label: "Approvals" }, { href: "/holds", label: "Holds" }, { href: "/inbox", label: "Inbox" }],
   auditor: [{ href: "/assure", label: "Assure" }, { href: "/mules", label: "Mules" }, { href: "/holds", label: "Holds" }],
-  telco: [{ href: "/telco", label: "Alerts" }, { href: "/telco/work", label: "Workbench" }, { href: "/telco/police", label: "Record requests" }],
+  telco: [{ href: "/telco", label: "Alerts" }, { href: "/telco/police", label: "Record requests" }],
   admin: [{ href: "/admin", label: "Admin" }],
   victim: [{ href: "/victim", label: "My complaint" }],
   public: [{ href: "/portal", label: "Account holder" }, { href: "/verify", label: "Verify a file" }],

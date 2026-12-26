@@ -5,9 +5,7 @@ import { desk } from "@/lib/server/desk";
 import { model, holderName, exitLabel, W, GATEWAY } from "@/lib/server/world";
 import { muleClues, clueClashes } from "@/lib/server/judge";
 import { MuleBoard, type MuleRow, type Link as Flow } from "@/components/MuleBoard";
-import { CountUp } from "@/components/CountUp";
-import { How } from "@/components/How";
-import { allHere, fairAccount, accountHere } from "@/lib/server/money";
+import { fairAccount, accountHere } from "@/lib/server/money";
 import { ROLE_LABEL } from "@/lib/server/desk";
 import { inr, shownDiff } from "@/lib/format";
 
@@ -63,24 +61,16 @@ export default async function Mules() {
   const sure = rows.filter((r) => !unsure.includes(r));
   rows.length = 0; rows.push(...sure);
   const still = Math.max(0, rows.reduce((s, r) => s + r.traced - (over.get(`${r.caseId}:${r.id}`) ?? 0), 0));
-  const through = rows.reduce((s, r) => s + r.received, 0);
-  const cases = new Set(rows.map((r) => r.caseId)).size;
-  const all = allHere(d);
-  const lost = m.cases.reduce((s, c) => s + c.reported, 0);
   return (
     <div>
       <h1>{count(rows.length, "accounts")} that look rented out to pass scam money</h1>
-      <p className="mt-1 max-w-[860px] muted">Accounts that score 80/100 or more on the mule-score model, across every case, where no clue disagrees with the account&apos;s own statement. What the model adds is its reasons, which you check against the statement; at ranking which money to hold first it only just beats a simple rule (amount times how fast money moves). Victims&apos; money still at this bank in all accounts is {inrShort(all)}; the other {inrShort(Math.max(0, all - still))} sits in accounts that don&apos;t look rented out.</p>
-      <div className="card stats mt-4">
-        <div className="stat"><p className="label">Likely mule accounts</p><p className="money text-[24px]"><CountUp value={rows.length} /></p></div>
-        <div className="stat"><p className="label">Victims&apos; money received, every hop</p><p className="money text-[24px]"><CountUp value={through} format="inrShort" /></p><p className="text-[12px] muted" data-testid="through-note"><How v="Counted at each account" how={`Money that passed through 3 of these accounts is counted 3 times. Victims lost ${inrShort(lost)} in all.`} /></p></div>
-        <div className="stat"><p className="label">Still sitting in these {rows.length}</p><p className="money text-[24px] text-[var(--accent)]"><CountUp value={still} format="inrShort" /></p></div>
-        <div className="stat"><p className="label">Cases they appear in</p><p className="money text-[24px]"><CountUp value={cases} /></p></div>
-      </div>
+      <p className="mt-1 max-w-[860px] muted">They score 80/100 or more on the mule-score model, and their own statements agree. {inrShort(still)} of victims&apos; money is still in them. Check the reasons before you act.</p>
+      <details className="fold mt-3"><summary>How good is the score? <span className="fold-hint">· what it adds, and what it doesn&apos;t</span></summary>
+        <p className="text-[13.5px] muted">What the model adds is its reasons, which you check against the statement. At ranking which money to hold first it only just beats a simple rule (amount times how fast money moves).</p></details>
       <div className="mt-5"><MuleBoard rows={rows} auditor={me.role === "auditor"} /></div>
       {unsure.length > 0 && (
-        <section className="card mt-6 p-4" data-testid="mules-unsure">
-          <h2>{count(unsure.length, "accounts")} the model is unsure about</h2>
+        <details className="fold mt-6" data-testid="mules-unsure">
+          <summary>{count(unsure.length, "accounts")} the model is unsure about <span className="fold-hint">· the officer calls each one on its case</span></summary>
           <p className="mt-1 text-[13px] muted">Scored between 50 and 80, or a model clue disagrees with the account&apos;s own statement. The officer makes the call on each one from the statement.</p>
           <ul className="mt-2 space-y-1.5 text-[13.5px]">
             {unsure.map((r) => {
@@ -88,7 +78,7 @@ export default async function Mules() {
               return <li key={r.id} data-testid="mule-unsure"><b>{r.name}</b> <span className="muted">· {r.caseId} · {Math.round(r.score * 100)}/100 · {inr(r.traced)}{r.withCall != null && r.withCall !== r.traced ? <span data-testid="mule-call"> {r.withCall > r.traced ? "+" : "−"} {inr(Math.abs(shownDiff(r.withCall, r.traced)))} {r.upstream ? "from mule calls upstream" : "from the mule call"}</span> : " still here"}</span>{r.status === "held" ? <span className="chip chip-blue ml-1">Held</span> : r.status === "pending" ? <span className="chip chip-warn ml-1">Waiting</span> : r.status === "returned" ? <span className="chip chip-good ml-1">Returned</span> : null}{clash && <span className="block text-[12.5px]"><s className="muted">Model read: {clash.clue.charAt(0).toLowerCase()}{clash.clue.slice(1)}</s> <span className="text-[var(--warn)]">{clash.fact}</span></span>}</li>;
             })}
           </ul>
-        </section>
+        </details>
       )}
     </div>
   );

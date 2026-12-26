@@ -6,7 +6,6 @@ import { requireUser } from "@/lib/server/auth";
 import { desk, phoneTarget, CUTS_LINE, returnsAfter, ASK_CLOCK } from "@/lib/server/desk";
 import { caseById, model, holderName, W, GATEWAY } from "@/lib/server/world";
 import { caseGraph } from "@/lib/server/graph";
-import { TrailGraph } from "@/components/TrailGraph";
 import { ActForm } from "@/components/ActForm";
 import { CaseWork, type DoneItem, type PhoneHelp, type LiveStats, type CutView } from "@/components/CaseWork";
 import { IntakeStep } from "@/components/IntakeStep";
@@ -14,7 +13,7 @@ import { EvidenceStep, LookupRef } from "@/components/EvidenceStep";
 import { How } from "@/components/How";
 import { BankHandoff } from "@/components/TelcoHandoff";
 import { intakeChecks, endName, ruledOutMoney, evidencePacket } from "@/lib/server/live";
-import { caseMoney, fairTrace, heldOnCase, HOLDABLE } from "@/lib/server/money";
+import { caseMoney, fairTrace, heldOnCase } from "@/lib/server/money";
 import { draftPlan, liveOf } from "@/lib/server/coworker";
 import { askTelcoAction, runTraceAction } from "@/app/actions";
 import { ago, inr, when, count, plainRefusal, clockLeft } from "@/lib/format";
@@ -155,14 +154,6 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
             <Link href={`/case/${c.id}/work`} className="ml-auto text-[13px] underline underline-offset-2" data-testid="open-trail">Follow it by hand instead</Link>
           </section>
         )}
-      {trail && (
-        <section className="panel mt-5 p-3" data-testid="trail-card">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="min-w-0 flex-1 text-[13px] muted">Trail version {trail.version}, {trail.source === "scalpel" ? "traced by Scalpel" : "built by hand"} for {userById(trail.by)?.name ?? trail.by} {ago(trail.at, d.now)}: {count(money.holding.length, "accounts")} hold {inr(HOLDABLE)} or more of victims&apos; money{money.small ? `, ${count(money.small, "more")} hold less` : ""}.</p>
-            <Link href={`/case/${c.id}/work`} className="btn btn-sm" data-testid="open-trail">Check the trail by hand</Link>
-          </div>
-        </section>
-      )}
       <details className="fold mt-5" data-testid="more">
         <summary><Phone size={16} aria-hidden />Phones, payment lookup and activity <span className="fold-hint">· calls Telco-A traced, look up a payment reference, the case&apos;s activity log</span></summary>
       {u.role === "officer" && <div className="panel mt-3 p-3" data-testid="lookup"><LookupRef caseId={c.id} /></div>}

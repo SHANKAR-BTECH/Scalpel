@@ -23,14 +23,7 @@ export default async function History({ searchParams }: { searchParams: Promise<
       <h1 className="mt-1">History</h1>
       <p className="mt-2 text-[13.5px] muted">Keep a copy of the work you finished. Kept work stays when the environment is reset, and the whole team can open it.</p>
 
-      <section className="mt-5 card p-4 space-y-3" data-testid="history-space">
-        <h2>Space</h2>
-        <UsageMeter label="Your items" used={mine} of={LIMITS.perPerson} text={`${mine} of ${LIMITS.perPerson}`} testid="meter-mine" />
-        <UsageMeter label="History, whole team" used={use.bytes} of={LIMITS.totalBytes} text={`${mb(use.bytes)} of ${mb(LIMITS.totalBytes)} · ${count(use.count, "items")}`} testid="meter-history" />
-        {db !== null && <UsageMeter label="Whole database (Neon free plan)" used={db} of={LIMITS.planBytes} text={`${mb(db)} of ${mb(LIMITS.planBytes)} · saving pauses at ${mb(LIMITS.safetyBytes)}`} testid="meter-db" />}
-        <p className="text-[12.5px] muted">Each item holds up to {LIMITS.itemLines} steps ({mb(LIMITS.itemBytes)} at most). The site runs on a free database, so these limits keep it from filling up.</p>
-        {full && <p className="chip chip-warn" data-testid="history-full">{full}</p>}
-      </section>
+      {full && <p className="mt-3 chip chip-warn chip-wrap" data-testid="history-full">{full}</p>}
 
       <section className="mt-5 card p-4">
         <h2>Your finished work</h2>
@@ -83,6 +76,15 @@ export default async function History({ searchParams }: { searchParams: Promise<
           </div>
         )}
       </section>
+      <details className="fold mt-5" data-testid="history-space">
+        <summary>Storage used <span className="fold-hint">· {mine} of your {LIMITS.perPerson} items</span></summary>
+        <div className="space-y-3">
+        <UsageMeter label="Your items" used={mine} of={LIMITS.perPerson} text={`${mine} of ${LIMITS.perPerson}`} testid="meter-mine" />
+        <UsageMeter label="History, whole team" used={use.bytes} of={LIMITS.totalBytes} text={`${mb(use.bytes)} of ${mb(LIMITS.totalBytes)} · ${count(use.count, "items")}`} testid="meter-history" />
+        {db !== null && <UsageMeter label="Whole database (Neon free plan)" used={db} of={LIMITS.planBytes} text={`${mb(db)} of ${mb(LIMITS.planBytes)} · saving pauses at ${mb(LIMITS.safetyBytes)}`} testid="meter-db" />}
+        <p className="text-[12.5px] muted">Each item holds up to {LIMITS.itemLines} steps ({mb(LIMITS.itemBytes)} at most). The site runs on a free database, so these limits keep it from filling up.</p>
+        </div>
+      </details>
     </div>
   );
 }

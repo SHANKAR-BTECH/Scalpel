@@ -50,6 +50,23 @@ function numbersOf(a: Alert): string[] {
   return [a.value];
 }
 
+/** Why a counter that looks clean doesn't fit a fraud alert, in one plain sentence. */
+export function misfit(label: string, claim: string): string {
+  const l = label.toLowerCase();
+  if (l.startsWith("sims activated")) return `The SIMs were not bought together: they were activated over ${claim.replace(", ", " in ")}.`;
+  if (l.startsWith("different numbers")) return `It calls few strangers: ${claim} new numbers a day.`;
+  if (l.startsWith("genuine lines")) return `Real businesses use the same gateway (${claim}), so a route block would cut them too.`;
+  if (l.startsWith("cell towers")) return `It moves between ${claim} cell towers, like a phone someone carries.`;
+  if (l.startsWith("incoming calls")) return `People call this line back: ${claim} of its calls come in.`;
+  if (l.startsWith("calls in its records")) return `It made few calls: ${claim} in all.`;
+  if (l.startsWith("number owned")) return `One owner had this number for ${claim} before the SIM was swapped, so the owner may be a victim.`;
+  if (l.startsWith("sims registered")) return `The SIMs are on company papers: ${claim}.`;
+  if (l.includes("sender")) return `It is on the register of approved senders: ${claim}.`;
+  if (l.startsWith("average call")) return `People stay on the line: ${claim} on average.`;
+  if (l.startsWith("sims in this handset")) return `${claim} SIMs in one handset is normal for a phone.`;
+  return `${label}: ${claim}. This counter looks normal.`;
+}
+
 const cache = new Map<string, { pieces: EvidencePiece[]; claims: ClaimRow[]; exceptions: Exception[]; count: Evidence["count"]; answer: number; sources: SourceRead[]; window: string | null }>();
 
 function build(a: Alert) {
@@ -102,7 +119,7 @@ function build(a: Alert) {
   }
 
   // 4 · SIM papers: whose ID, which shop, verified or not, swaps, police letters, company papers.
-  const subs = nums.slice(0, 40).map((n) => subscriber(n)).filter((s) => s.found);
+  const subs = nums.map((n) => subscriber(n)).filter((s) => s.found);
   const shops = new Map<string, { name: string; verified: boolean; n: number }>();
   for (const s of subs) if (s.shop) { const x = shops.get(s.shop.pos) ?? { name: s.shop.name, verified: s.shop.verified, n: 0 }; x.n++; shops.set(s.shop.pos, x); }
   const docs = new Map<string, number>();
@@ -199,7 +216,7 @@ function build(a: Alert) {
   // What doesn't fit the alert, first: checks that stop a block, then the alert's own counters that look clean.
   const exceptions: Exception[] = [
     ...autoChecks(a.id).checks.filter((c) => c.verdict === "stops").map((c) => ({ text: `${c.title}: ${c.says}`, piece: "checks" as const })),
-    ...claims.filter((c) => c.exception).map((c) => ({ text: `${c.label}: ${c.claim}. This counter doesn't look like fraud.`, piece: c.piece })),
+    ...claims.filter((c) => c.exception && c.claim !== "none").map((c) => ({ text: misfit(c.label, c.claim), piece: c.piece })),
   ];
   // A piece's own warning joins the list only when nothing above already sends him to that piece.
   for (const p of pieces) for (const f of p.flags.filter((x) => x.tone === "warn"))
@@ -228,10 +245,10 @@ function build(a: Alert) {
     count = { q: `Of the ${shownRows.length} calls listed in the call records, how many lasted longer than a minute?`, piece: "calls", unit: "calls" }; answer = shownRows.filter((r) => r.seconds > 60).length;
   } else { count = { q: "How many different towers did this number's calls go through?", piece: "towers", unit: "towers" }; answer = st.towers.length; }
 
-  // Each system's own count next to what the AI read (the AI reads at most 40 SIM papers per line).
+  // Each system's own count next to what the AI read.
   const totals: Record<PieceKey, [number, number, string]> = {
     calls: [st.total, st.total, "calls"], switch: [sw.length, sw.length, "entries"], handset: [hs.reduce((t, x) => t + x.sims.length, 0), hs.reduce((t, x) => t + x.sims.length, 0), "SIMs"],
-    papers: [nums.length, subs.length, "SIM papers"], towers: [st.towers.length, st.towers.length, "towers"], victims: [links.length, links.length, "people called"], reports: [nums.length, Math.min(nums.length, 40), "numbers"],
+    papers: [nums.length, subs.length, "SIM papers"], towers: [st.towers.length, st.towers.length, "towers"], victims: [links.length, links.length, "people called"], reports: [nums.length, nums.length, "numbers"],
   };
   const sources: SourceRead[] = pieces.map((p) => ({ piece: p.key, title: p.title, total: totals[p.key][0], read: totals[p.key][1], unit: totals[p.key][2] }));
   for (const x of sources) if (x.read < x.total && !exceptions.some((e) => e.piece === x.piece)) exceptions.push({ text: `${x.title}: the AI read ${x.read} of ${x.total} ${x.unit}.`, piece: x.piece });

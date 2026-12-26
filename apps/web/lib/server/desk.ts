@@ -1438,9 +1438,9 @@ export async function signoffNeeds(d: Desk, x: TelcoPending, uid: string): Promi
   const missing: string[] = [];
   if (unread.length) missing.push(`Open the paid links the analyst ruled out: ${unread.map((l) => l.who).join(", ")}.`);
   if (onRules.length) missing.push(`Open ${count(onRules.length, "links")} accepted on the AI's rule: ${onRules.map((l) => l.who).join(" and ")}.`);
-  if (fits.length) missing.push(`Open the links tied against the AI's rule: ${fits.map((l) => l.who).join(", ")}.`);
+  if (fits.length) missing.push(`Open the links he linked against the AI's rule: ${fits.map((l) => l.who).join(", ")}.`);
   const noTie = links.filter((l) => l.review?.verdict === "ruled-out" && l.review.code === "NO_TIE" && !l.alsoOn && !mine.has(l.key) && !unread.includes(l));
-  if (noTie.length) missing.push(`Open the links ruled out as No tie: ${noTie.map((l) => l.who).join(", ")}.`);
+  if (noTie.length) missing.push(`Open the links marked Not linked: ${noTie.map((l) => l.who).join(", ")}.`);
   if (bulk.length) missing.push(`The analyst kept paid links within seconds of opening them: open ${bulk.map((l) => l.who).join(" and ")} to check them.`);
   // A bar cuts off every SIM in the handset: he opens each one that looks genuine before he signs.
   const genuine = x.action === "BAR_IMEI" && al.kind === "IMEI" ? genuineInBar(al.value).filter((g) => !d.simOpened.get(al.id)?.get(uid)?.has(tnorm(g.msisdn))) : [];
@@ -1502,7 +1502,7 @@ export const RULEOUT_CODES = {
   CALLED_IN: "The person called this line first",
   SHORT: "Every call was under a minute",
   LATE: "The payment came more than a day after the call",
-  NO_TIE: "No tie: paid more than an hour after the call",
+  NO_TIE: "Not linked: paid more than an hour after the call",
   OTHER: "Other",
 } as const;
 export type RuleoutCode = keyof typeof RULEOUT_CODES;
@@ -1585,8 +1585,8 @@ export function crossSample(a: AlertSource, uid: string, revs?: Map<string, Link
   const misses = keys.filter(miss);
   return { keys, misses, redrawn: true, passed: misses.length === 1 && extra.length > 0 && extra.every((k) => revs?.get(k)?.verdict === "kept") };
 }
-/** The cross-check in one save: each sample row is Match or No match (he never sees the AI's answer first), each
- *  doubt is Tie (his words) or No tie. Every row must be set; the rows were shown inline, so they count as opened. */
+/** The cross-check in one save: each row is Linked or Not linked. On a sample row he never sees
+ *  the AI's answer first; on a doubt, Linked needs his own words. Every row must be set; the rows were shown inline, so they count as opened. */
 export async function crossCheck(u: User, alertId: string, picks: Record<string, string>, words: Record<string, string>, codes: Record<string, string> = {}, together = false): Promise<ActionResult> {
   must(u.role === "telco" && !isLead(u), "The trace is the analyst's: the shift lead reads it and signs or sends back the call.");
   const a = alertById(alertId);
@@ -1604,32 +1604,32 @@ export async function crossCheck(u: User, alertId: string, picks: Record<string,
   must(todo.length, "Every row of the cross-check already has your answer.");
   const by = (k: string) => paid.find((l) => l.key === k)!;
   const unset = todo.filter((k) => !picks[k]);
-  must(!unset.length, `Set every row first: ${unset.map((k) => by(k).who).join(", ")}.`);
+  must(!unset.length, `Answer every row first: ${unset.map((k) => by(k).who).join(", ")}.`);
   const { ownWords } = await import("./tracecheck");
   const drafts: Omit<AuditEntry, "seq" | "prevHash" | "hash">[] = [];
-  // "No tie" pressed once for every doubt: the record says so on each of them.
+  // "Not linked" pressed once for every doubt: the record says so on each of them.
   const noTies = doubts.filter((k) => picks[k] === "notie").length;
   const oncePress = together && noTies > 1;
   for (const k of todo) {
     const l = by(k), pick = picks[k]!, w = (words[k] ?? "").trim();
     const caseId = l.caseId ?? a.cases[0] ?? "TELCO";
     const isDoubt = doubts.includes(k);
-    must(isDoubt ? ["tie", "notie"].includes(pick) : ["match", "nomatch"].includes(pick), "Pick Match or No match, Tie or No tie.");
+    must(isDoubt ? ["tie", "notie"].includes(pick) : ["match", "nomatch"].includes(pick), "Pick Linked or Not linked.");
     if (!myLinks(d, a.id, u.id).has(k)) drafts.push({ at: now, actor: u.id, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "opened" } });
     if (pick === "match") drafts.push({ at: now, actor: u.id, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "kept", openedAt: now, basis: "spot", reason: "Blind check: the call and payment times match", blind: "match" } });
     else if (pick === "nomatch") {
       const code = codes[k] || "OTHER";
       const clash = ruleoutCheck(a, l, code);
       must(!clash, `${l.who}: the records disagree: ${clash}`);
-      must(ownWords(w), `${l.who}: say in a few words why it doesn't match (at least 6 words).`);
+      must(ownWords(w), `${l.who}: say in a few words why it isn't linked (at least 6 words).`);
       drafts.push({ at: now, actor: u.id, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "ruled-out", openedAt: now, basis: "spot", code, reason: w.slice(0, 300), blind: "nomatch" } });
     } else if (pick === "tie") {
-      must(ownWords(w), `${l.who}: say in your own words why it belongs to this line (at least 6 words).`);
+      must(ownWords(w), `${l.who}: say in your own words why this call led to the payment (at least 6 words).`);
       drafts.push({ at: now, actor: u.id, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "kept", openedAt: now, basis: "analyst-fits", reason: w.slice(0, 300) } });
     } else {
       const clash = ruleoutCheck(a, l, "NO_TIE");
       must(!clash, `${l.who}: ${clash}`);
-      drafts.push({ at: now, actor: u.id, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "ruled-out", openedAt: now, code: "NO_TIE", ...(oncePress ? { together: true } : {}), reason: `Paid ${l.mins} min after the call: no tie to this line under the AI's own rule.${oncePress ? ` Set in one press for ${noTies} people.` : ""}` } });
+      drafts.push({ at: now, actor: u.id, type: "TRACE_LINK", caseId, payload: { alert: a.id, link: k, verdict: "ruled-out", openedAt: now, code: "NO_TIE", ...(oncePress ? { together: true } : {}), reason: `Paid ${l.mins} min after the call: not linked to this line under the AI's own rule.${oncePress ? ` Set in one press for ${noTies} people.` : ""}` } });
     }
   }
   await s.append(drafts);
@@ -1637,7 +1637,7 @@ export async function crossCheck(u: User, alertId: string, picks: Record<string,
   const x = crossSample(a, u.id, d2.linkReviews.get(a.id));
   const agreed = x.keys.filter((k) => d2.linkReviews.get(a.id)?.get(k)?.verdict === "kept").length;
   const left = x.keys.filter((k) => !d2.linkReviews.get(a.id)?.get(k)).length;
-  return { message: left ? `1 miss: check ${left} more rows.` : x.misses.length >= 2 ? `The AI missed ${x.misses.length}: judge the other links in the full record.` : "Cross-check saved." };
+  return { message: left ? `1 miss: check ${left} more rows.` : x.misses.length >= 2 ? `The AI missed ${x.misses.length}: judge the rest under Every link the AI drew.` : "Cross-check saved." };
 }
 /** Saving the cross-check, and then the checks run on their own once no row is left for him. A press he made, so the
  *  record says who ran them; if they can't run now, his answers stay saved and the page keeps its button. */
