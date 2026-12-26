@@ -1258,7 +1258,8 @@ test("Vikram reviews one clean hold in full, then approves the clean group with 
   const spotName = ((await vikram.getByTestId("clean-spot").textContent()) ?? "").trim().replace(/^Check /i, "");
   await vikram.getByTestId("clean-spot").click();
   await expect(vikram.getByTestId("detail")).toHaveCount(1);
-  await expect(vikram.getByTestId("detail")).toContainText(spotName);
+  // Its heading, not any text: the first hold's statement can name the picked holder too, while it is still sliding out.
+  await expect(vikram.getByTestId("detail").getByRole("heading").first()).toContainText(spotName);
   await answerBrief(vikram);
   await vikram.getByTestId("spot-clean-note").fill("Checked one in full; briefs and drafts agree");
   await vikram.getByTestId("spot-clean-approve").click();
