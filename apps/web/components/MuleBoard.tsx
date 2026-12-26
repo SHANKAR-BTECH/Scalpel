@@ -109,7 +109,7 @@ function MiniNet({ r }: { r: MuleRow }) {
   const BW = 150, BH = 40, GAP = 10, width = 640;
   const rowsN = Math.max(1, r.ins.length, r.outs.length);
   const height = Math.max(BH + 20, rowsN * (BH + GAP) + 10);
-  const cx = width / 2 - 75, cy = height / 2 - 26;
+  const cx = width / 2 - 88, cy = height / 2 - 26;
   const col = (items: Link[], x: number) => items.map((it, i) => ({ it, x, y: (height - items.length * (BH + GAP) + GAP) / 2 + i * (BH + GAP) }));
   const L = col(r.ins, 0), R = col(r.outs, width - BW);
   const max = Math.max(1, ...r.ins.map((x) => x.amount), ...r.outs.map((x) => x.amount));
@@ -130,14 +130,14 @@ function MiniNet({ r }: { r: MuleRow }) {
           return <g key={`li${i}`}><path d={d} fill="none" stroke="var(--accent)" strokeWidth={1 + 4 * Math.sqrt(it.amount / max)} opacity=".5" pathLength={1} className="edge-draw" style={{ animationDelay: `${150 + i * 80}ms` }} /></g>;
         })}
         {R.map(({ it, x, y }, i) => {
-          const d = path(cx + 150, cy + 26, x, y + BH / 2);
+          const d = path(cx + 176, cy + 26, x, y + BH / 2);
           return <g key={`ro${i}`}><path d={d} fill="none" stroke={it.kind === "exit" ? "#9aa3b2" : "var(--accent)"} strokeWidth={1 + 4 * Math.sqrt(it.amount / max)} opacity=".55" pathLength={1} className="edge-draw" style={{ animationDelay: `${450 + i * 80}ms` }} /></g>;
         })}
         {L.map(({ it, x, y }, i) => box(it, x, y, `l${i}`, i * 80))}
         {R.map(({ it, x, y }, i) => box(it, x, y, `r${i}`, 400 + i * 80))}
         <g transform={`translate(${cx},${cy})`}>
-          <rect width="150" height="52" rx="2" fill="var(--bad-tint)" stroke="var(--bad)" strokeWidth="1.6" />
-          <text x="11" y="21" fontSize="12.5" fontWeight="700" fill="var(--fg)">{r.name.length > 18 ? r.name.slice(0, 17) + "…" : r.name}</text>
+          <rect width="176" height="52" rx="2" fill="var(--bad-tint)" stroke="var(--bad)" strokeWidth="1.6" />
+          <text x="11" y="21" fontSize="12.5" fontWeight="700" fill="var(--fg)">{r.name.length > 20 ? r.name.slice(0, 19) + "…" : r.name}</text>
           <text x="11" y="39" fontSize="11" fill="var(--bad)">score {Math.round(r.score * 100)} · {inrShort(r.traced)} here</text>
         </g>
         {r.ins.length === 0 && <text x="0" y={cy + 30} fontSize="11.5" fill="var(--muted)">No transfers in above ₹500</text>}

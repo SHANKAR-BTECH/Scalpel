@@ -1460,7 +1460,7 @@ for (const [who, pages] of Object.entries(PAGES)) {
       await p.goto(url);
       await p.locator("main").waitFor();
       await p.evaluate(() => document.querySelectorAll("details").forEach((x) => { x.open = true; }));
-      for (const width of [1280, 390]) {
+      for (const width of [1280, 390, 360]) {
         await p.setViewportSize({ width, height: 900 });
         await p.waitForTimeout(250);
         expect(await p.evaluate(layoutFaults), `${url} at ${width}px`).toEqual([]);
