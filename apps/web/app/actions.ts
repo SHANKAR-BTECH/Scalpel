@@ -156,6 +156,12 @@ export async function telcoSignoffAction(_: Result | null, f: FormData) {
     Object.fromEntries([...f.keys()].filter((k) => k.startsWith("verdict:")).map((k) => [k.slice(8), str(f, k)])),
     Object.fromEntries([...f.keys()].filter((k) => k.startsWith("why:")).map((k) => [k.slice(4), str(f, k)]))));
 }
+export async function telcoWithdrawAction(_: Result | null, f: FormData) {
+  return run(async () => D.telcoWithdraw(await me(), str(f, "sid")));
+}
+export async function takeBackAction(_: Result | null, f: FormData) {
+  return run(async () => D.takeBack(await me(), str(f, "ref")));
+}
 export async function reviewLinkAction(_: Result | null, f: FormData) {
   return run(async () => D.reviewLink(await me(), str(f, "alert"), str(f, "link"), str(f, "verdict"), str(f, "reason"), str(f, "code")));
 }

@@ -58,7 +58,7 @@ export interface DraftRow {
   must: boolean; spot: boolean;
   traced: number; balance: number; asked: string; score: number | null;
   evidence: Evidence[];
-  returned: { by: string; note: string } | null;
+  returned: { by: string; note: string; own?: boolean } | null;
   /** Which lane of the board: Scalpel holds, needs her, or doesn't hold. */
   lane: "hold" | "you" | "none";
   /** One plain line on why, for the box. */
@@ -312,7 +312,7 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
     const ev = evidenceFor(v, caseId, lv?.tr.flows);
     const back = d.returned.get(v.a.id);
     const swap = ai.clash?.includes("SIM was swapped") ?? false;
-    const flag = back?.signoff ? `Sent back by ${returnedBy(back.signoff.by)}: "${back.signoff.note}"`
+    const flag = back?.signoff ? back.signoff.own ? "You took this back" : `Sent back by ${returnedBy(back.signoff.by)}: "${back.signoff.note}"`
       : mv?.disagree ? `${mv.disagree} Check the payments and the holder's story.`
       : dr.choice === "HOLD" && magistrateState(v, d.now).late ? MAG_FLAG
       : score !== null && score >= 0.2 && score < 0.8 ? `The mule-score model is unsure (${Math.round(score * 100)}/100). Check the payments.`
@@ -353,7 +353,7 @@ export function draftPlan(d: Desk, caseId: string, returnedBy: (id: string) => s
       sure, unsure,
       flag, lean: null, fix: dr.ai.suggest === "HOLD" ? dr.ai.amount : 0, must: false, spot: false, traced: v.traced, balance: v.balance, asked, score,
       evidence: ev,
-      returned: back?.signoff ? { by: returnedBy(back.signoff.by), note: back.signoff.note } : null,
+      returned: back?.signoff ? { by: returnedBy(back.signoff.by), note: back.signoff.note, ...(back.signoff.own ? { own: true } : {}) } : null,
       lane: "none", why1: oneLine(dr.choice, dr.amount, v, ai.clues ?? [], null), doubt: flag ?? (unsure[0] ? doubtLine(unsure[0]) : null),
       sum: sumOf(v, lv, vs), proof: Math.floor(v.traced / 100) * 100, cap: ai.amount, model: mv,
     };

@@ -13,7 +13,8 @@ import { Bot, Check, Users, X } from "lucide-react";
 import type { TAction } from "@/lib/server/telco";
 import { VERDICT_LABEL, type AutoCheck, type CallCheck, type PinMeaning } from "@/lib/server/tracecheck";
 import { ActForm } from "./ActForm";
-import { callCheckAction, openGenuineAction, runChecksAction, telcoBlindAction, telcoDecideAction, telcoPrecheckAction, telcoSignoffAction } from "@/app/actions";
+import { ClearPick } from "./ClearPick";
+import { callCheckAction, openGenuineAction, runChecksAction, telcoBlindAction, telcoDecideAction, telcoPrecheckAction, telcoSignoffAction, telcoWithdrawAction } from "@/app/actions";
 
 type Precheck = Awaited<ReturnType<typeof telcoPrecheckAction>>;
 
@@ -104,6 +105,8 @@ export function AlertDesk(p: AlertDeskProps) {
   const [simRec, setSimRec] = useState<Record<string, string>>({});
   const openSim = (n: string) => { void openGenuineAction(p.alert, n).then((r) => { if (r) setSimRec((x) => ({ ...x, [n]: r })); router.refresh(); }); };
   const [blindCeir, setBlindCeir] = useState(true);
+  /** Back to nothing picked: the choice, its reason and everything typed for it. */
+  const clear = () => { setAct(null); setReason(""); setAnswers({}); setNote(""); setPicked([]); setCeir(true); setCheck(null); setPre(null); };
   const label = (a: TAction, withCeir: boolean) => (a === "BAR_IMEI" && !withCeir && p.barLocal ? p.barLocal : p.labels[a]);
   // The pre-send check is read again whenever something on the page is saved or a piece of evidence is opened.
   const [tick, setTick] = useState(0);
@@ -207,12 +210,13 @@ export function AlertDesk(p: AlertDeskProps) {
               <p className="font-semibold">{p.pending.by} asks the shift lead to sign a call on this alert</p>
               <p className="mt-0.5 text-[12.5px] muted">Make your own call first, from the trace and the checks above. You see {p.pending.by.split(" ")[0]}&apos;s call after yours is recorded; the record keeps both.</p>
               <ActForm action={telcoBlindAction} hidden={{ sid: p.pending.sid }} label="Record my call" variant="phone" testid="blind-record" className="mt-2 space-y-2">
-                <fieldset className="grid gap-1.5 sm:grid-cols-2">
+                <fieldset className="group/pick grid gap-1.5 sm:grid-cols-2">
                   {p.options.map((o) => (
                     <label key={o.action} className="flex cursor-pointer items-start gap-2 rounded-xl px-2.5 py-2 text-[13.5px] hover:bg-white/70 has-[:checked]:bg-[var(--accent-tint)]" data-testid={`blind-opt-${o.action}`}>
                       <input type="radio" name="action" value={o.action} className="mt-1 accent-[var(--phone)]" required onChange={() => setBlindAct(o.action)} /><span>{label(o.action, blindCeir)}</span>
                     </label>
                   ))}
+                  <div className="sm:col-span-2"><ClearPick testid="blind-clear" onClear={() => { setBlindAct(null); setBlindCeir(true); }} /></div>
                 </fieldset>
                 {blindAct === "BAR_IMEI" && (
                   <label className="flex items-start gap-2 text-[13px]">
@@ -234,6 +238,9 @@ export function AlertDesk(p: AlertDeskProps) {
               <p className="font-semibold">{p.pending.mine ? `Waiting for Ravi Menon (shift lead) to sign: ${p.pending.action}` : `${p.pending.by.split(" ")[0]} asks you to sign: ${p.pending.action}`}</p>
               <p className="mt-0.5 text-[12.5px] muted">Asked by {p.pending.by}, {p.pending.at}. Nothing changes on the network until it is signed. The sign-off covers the trace as it stood when asked.</p>
               {p.pending.mine && p.next && <Link href={p.next.href} className="btn btn-phone mt-2" data-testid="next-alert">Next alert: {p.next.title}</Link>}
+              {p.pending.mine && (p.pending.blind
+                ? <p className="mt-2 text-[12.5px] muted" data-testid="withdraw-closed">Ravi has already recorded his own call on this, so it can&apos;t be taken back now. He can still send it back to you.</p>
+                : <ActForm action={telcoWithdrawAction} hidden={{ sid: p.pending.sid }} label="Take it back" variant="ghost" size="sm" testid="desk-withdraw" className="mt-2" />)}
               {p.pending.blind && <p className={`mt-1.5 rounded-xl px-3 py-2 text-[13px] ${p.pending.blind.same ? "bg-[var(--good-tint)]" : "bg-[var(--warn-tint)] text-[var(--warn)]"}`} data-testid="blind-result">
                 {p.pending.mine ? (p.pending.blind.same ? "The shift lead's own call matched: " : "The shift lead's own call was different: ") : (p.pending.blind.same ? "Your own call matched: " : p.pending.blind.differs === "national block (CEIR)" ? "Your call differs: national block (CEIR). Yours: " : "Your own call was different: ")}{p.pending.blind.action}. &ldquo;{p.pending.blind.note}&rdquo;</p>}
               <ul className="mt-1.5 list-disc pl-5 text-[13px]">{p.pending.why.map((w) => <li key={w}>{w}</li>)}</ul>
@@ -294,7 +301,8 @@ export function AlertDesk(p: AlertDeskProps) {
                   {o.ready && (o.stops ? <span className="chip chip-bad ml-1.5" data-testid="opt-records">Records rule it out</span> : o.reds ? <span className="chip chip-warn ml-1.5" data-testid="opt-records">{o.reds} red check{o.reds === 1 ? "" : "s"} against</span> : <span className="chip chip-good ml-1.5" data-testid="opt-records">Records allow it</span>)}
                   {o.ready && o.stops && <span className="block text-[12px] text-[var(--bad)]">{o.stops}</span>}
                   {(() => { const h = p.hurt.find((x) => x.action === o.action); const g = h?.genuine ?? 0; return <span className={`block text-[12px] ${g ? "text-[var(--warn)]" : "muted"}`} data-testid="opt-cuts">{h?.line || (g ? `Cuts ${g} genuine line${g === 1 ? "" : "s"}` : "Cuts no genuine line")}{h?.second || h?.high ? " Needs the shift lead's signature." : ""}</span>; })()}
-                  {!o.ready && <span className="block text-[12px] muted">Needs: {o.missing.join("; ")}. <a className="link" href={o.find ?? `/telco/work?alert=${p.alert}`} data-testid={`desk-find-${o.action}`}>Find it</a></span>}</span>
+                  {!o.ready && <span className="block text-[12px] muted">Needs: {o.missing.join("; ")}. <a className="link" href={o.find ?? `/telco/work?alert=${p.alert}`} data-testid={`desk-find-${o.action}`}>Find it</a></span>}
+                  {act === o.action && <span className="mt-1 block"><ClearPick show onClear={clear} testid="desk-clear" /></span>}</span>
               </label>
             ))}
           </fieldset>

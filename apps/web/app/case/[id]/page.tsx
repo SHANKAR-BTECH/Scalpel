@@ -50,7 +50,8 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
     if (!dec || dec.caseId !== c.id) continue;
     const pr = dec.pid ? d.proposals.find((p) => p.pid === dec.pid) : undefined;
     const status = d.holdByAccount.get(v.a.id)?.caseId === c.id ? "held" : pr?.status === "pending" ? "with supervisor" : dec.needsSignoff && !dec.signoff ? "waiting sign-off" : dec.signoff?.approved ? "signed off" : "recorded";
-    done.push({ id: v.a.id, name: holderName(v.a), choice: dec.choice, agreed: dec.agreed, status, changed: dec.changedAfterAi });
+    done.push({ id: v.a.id, name: holderName(v.a), choice: dec.choice, agreed: dec.agreed, status, changed: dec.changedAfterAi,
+      back: dec.by !== u.id ? null : pr?.status === "pending" && !d.findings.has(pr.pid) ? pr.pid : dec.needsSignoff && !dec.signoff && !dec.pid ? dec.did : null });
   }
   const rows = draftPlan(d, c.id, (x) => userById(x)?.name ?? x);
   const heldTotal = heldOnCase(d, c.id, withMoney.map((v) => v.a.id)).amount;

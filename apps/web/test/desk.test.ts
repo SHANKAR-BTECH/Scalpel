@@ -174,7 +174,7 @@ describe("person and AI decide together", () => {
   });
 });
 
-import { telcoDecide, telcoSignoff, telcoBlind, reviewLink, keepOpened, handoffReply, highImpact, policePacket, saveTrace, openEvidence, telcoCount, telcoPrecheck, evidenceGaps } from "@/lib/server/desk";
+import { telcoDecide, telcoSignoff, telcoWithdraw, telcoBlind, reviewLink, keepOpened, handoffReply, highImpact, policePacket, saveTrace, openEvidence, telcoCount, telcoPrecheck, evidenceGaps } from "@/lib/server/desk";
 import { pieceKeys, countAnswer, alertEvidence } from "@/lib/server/telcoevidence";
 import { genuineInBar } from "@/lib/server/telcogroup";
 import { openGenuineLine } from "@/lib/server/desk";
@@ -620,6 +620,15 @@ describe("Imran works beyond one alert: linked SIMs, the shop, who else gets cut
     expect(sent.message).toMatch(/Sent to Ravi for sign-off/);
     expect((await desk()).telcoByAlert.has(a.id)).toBe(false);
     await expect(telcoDecide(imran, a.id, "SUSPEND_TRUNK", "Signals match the suggestion", "", false, commit(a.id, pins, "SUSPEND_TRUNK"))).rejects.toThrow(/waiting for a second analyst/);
+    // He can take the ask back while Ravi has not started, and ask again; nothing is blocked in between.
+    const first = (await desk()).telcoPending.at(-1)!.sid;
+    await expect(telcoWithdraw(ravi, first)).rejects.toThrow(/Only the analyst/);
+    expect((await telcoWithdraw(imran, first)).message).toMatch(/Taken back/);
+    expect((await desk()).telcoPending.some((x) => x.alert === a.id)).toBe(false);
+    expect((await desk()).chain.at(-1)!.type).toBe("TELCO_WITHDRAWN");
+    await expect(telcoWithdraw(imran, first)).rejects.toThrow(/Nothing is waiting/);
+    await expect(telcoBlind(ravi, first, "SUSPEND_TRUNK", "The switch log shows the trunk stops every call", "switch")).rejects.toThrow(/Nothing is waiting/);
+    await telcoDecide(imran, a.id, "BLOCK_ROUTE", "Other", "The route itself carries spoofed calls", false, c);
     const sid = (await desk()).telcoPending.at(-1)!.sid;
     await expect(telcoSignoff(imran, sid, true, "")).rejects.toThrow(/shift lead/);
     await expect(telcoSignoff(ravi, sid, false, "")).rejects.toThrow(/Say why/);
@@ -628,6 +637,7 @@ describe("Imran works beyond one alert: linked SIMs, the shop, who else gets cut
     const blind = await telcoBlind(ravi, sid, "SUSPEND_TRUNK", "The switch log shows suspending the trunk stops every call; the gateway carries business lines", await leadReads(a.id));
     expect(blind.message).toMatch(/You disagree/);
     expect((await desk()).telcoPending.at(-1)!.blind?.action).toBe("SUSPEND_TRUNK");
+    await expect(telcoWithdraw(imran, sid)).rejects.toThrow(/already recorded his own call/);
     await expect(telcoSignoff(ravi, sid, true, "ok")).rejects.toThrow(/own words/);
     await expect(telcoSignoff(ravi, sid, true, "Two business lines share it but the spoofing is worse")).rejects.toThrow(/trunk alone/);
     await telcoSignoff(ravi, sid, true, "The trunk alone is insufficient because the traffic can move to another line");

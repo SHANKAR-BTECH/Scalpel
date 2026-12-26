@@ -3,6 +3,7 @@
  *  reply to the officer. Nothing is chosen for him; the server checks his checks were done before anything leaves. */
 import { useState } from "react";
 import { ActForm } from "./ActForm";
+import { ClearPick } from "./ClearPick";
 import { leaDecideAction } from "@/app/actions";
 
 export function LeaDecideForm({ req, numbers, from, to, reasons, ready }: {
@@ -18,6 +19,7 @@ export function LeaDecideForm({ req, numbers, from, to, reasons, ready }: {
             <input type="radio" name="outcome" value={k} checked={out === k} onChange={() => setOut(k)} className="accent-[var(--phone)]" data-testid={`lea-${k}`} />{l}
           </label>
         ))}
+        <ClearPick show={out !== null} onClear={() => setOut(null)} testid="lea-clear" />
       </fieldset>
       {out === "NARROW" && (
         <div className="space-y-2 rounded-2xl border border-[var(--line)] p-3 text-[13.5px]" data-testid="lea-narrow">

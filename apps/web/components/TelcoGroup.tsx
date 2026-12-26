@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { Store, Users } from "lucide-react";
 import { ActForm } from "./ActForm";
+import { ClearPick } from "./ClearPick";
 import { telcoGroupAction, telcoShopAction } from "@/app/actions";
 import { istYear, when } from "@/lib/format";
 
@@ -80,11 +81,12 @@ function Group({ alert, g, labels }: { alert: string; g: GroupView; labels: Reco
             ))}</tbody>
           </table>
         </div>
-        <fieldset className="flex flex-wrap gap-3 text-[13.5px]">
+        <fieldset className="group/pick flex flex-wrap gap-3 text-[13.5px]">
           <legend className="label mb-1">Do this to the ticked SIMs</legend>
           {Object.entries(labels).map(([k, v]) => (
             <label key={k} className="flex items-center gap-1.5"><input type="radio" name="action" value={k} required data-testid={`group-${k}`} className="accent-[var(--phone)]" />{v}</label>
           ))}
+          <ClearPick testid="group-clear" />
         </fieldset>
         <input name="note" className="input" placeholder="Note (what you checked)" />
       </ActForm>
