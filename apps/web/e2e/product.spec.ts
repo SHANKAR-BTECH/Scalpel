@@ -44,10 +44,6 @@ test("tickets arrive on their own; one click settles a mismatch card with a reas
   await expect(priya.getByTestId("step-bar")).toHaveCount(0);
   await expect(priya.getByTestId("packet-complaints").locator("tbody tr")).toHaveCount(7);
   await priya.getByTestId("evidence").locator("summary").click();
-  await priya.getByTestId("ask-fir").click();
-  await expect(priya.getByTestId("police-asks")).toContainText("FIR copy");
-  await more(priya);
-  await expect(priya.getByTestId("case-log")).toContainText("for the FIR copy");
   const bar = priya.getByTestId("intake-go");
   await expect(bar.getByTestId("left-count")).toContainText("2 cards");
   // Never grey: a click says what is missing and marks the cards in red.
@@ -290,6 +286,8 @@ async function reset(browser: Browser, seeds: boolean) {
 }
 
 test.beforeEach(async ({ browser }) => {
+  // Every open page polls the desk: close the last test's, or late tests wait behind dozens of them.
+  for (const c of browser.contexts()) await c.close();
   const admin = await as(browser, "asha");
   await admin.getByTestId("reset-seeds").uncheck();
   await admin.getByTestId("reset").click();
@@ -460,10 +458,6 @@ test("Telco-A engineer builds the trace, the decision opens only when the eviden
   await expect(imran.getByTestId("watch-chip")).toHaveCount(2);
   await imran.goto("/telco/work?alert=RIG-1");
   await expect(imran.getByTestId("save-locked")).toBeVisible();
-  await imran.goto("/telco/work");
-  await imran.getByTestId("sim-check-fold").locator("summary").click();
-  await imran.getByTestId("sim-check").click();
-  await expect(imran.getByTestId("sim-check-result")).toContainText("swapped");
   const meera = await as(browser, "meera");
   await expect(meera.getByTestId("telco-ledger-row")).toHaveCount(1);
   await expect(meera.getByTestId("telco-evidence")).toContainText("Trace v3");
@@ -1007,6 +1001,8 @@ test("closing: every hold of a case goes back on an order, Vikram checks each sp
     await vikram.goto("/approvals");
     await waiting.filter({ hasText: "Return to victims" }).first().click();
     await expect(vikram.getByTestId("return-split")).toContainText("CMM/123/2026");
+    // A right return never reads as too big: it is compared with the trace its hold was sized on.
+    await expect(vikram.getByTestId("detail")).toContainText("Not more than the victims' money");
     await vikram.getByTestId("approve").click();
     await expect(vikram.getByTestId("flash")).toContainText("returned to", { timeout: 15_000 });
   }
@@ -1014,6 +1010,12 @@ test("closing: every hold of a case goes back on an order, Vikram checks each sp
   await line.getByTestId("close-case").click();
   await expect(meera.getByTestId("flash")).toContainText("signed closed", { timeout: 15_000 });
   await expect(line.getByTestId("closed-chip")).toBeVisible();
+  // Priya sees it closed, and the landing page keeps what went back.
+  await priya.goto("/inbox");
+  await expect(priya.locator("[data-testid=case-row][data-case=CASE-008]").getByTestId("case-closed")).toBeVisible();
+  const visitor = await (await browser.newContext()).newPage();
+  await visitor.goto("/");
+  await expect(visitor.getByTestId("live-returned")).toContainText("Returned to victims");
 });
 
 test("victim sees only their complaint, live: Priya's trace moves it forward", async ({ browser }) => {

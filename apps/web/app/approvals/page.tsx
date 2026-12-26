@@ -1,6 +1,7 @@
 import { DeadlinesDue, holdsDue } from "@/components/DeadlinesDue";
 import Link from "next/link";
 import { requireUser } from "@/lib/server/auth";
+import { holdBasis } from "@/lib/server/money";
 import { desk, briefFor, cleanGroup, quickSigned, sentBackBefore, ROLE_LABEL } from "@/lib/server/desk";
 import { answersFor } from "@/lib/server/ask";
 import { lessonsOf, LEARN_AFTER, topUpOf, upstreamOf } from "@/lib/server/coworker";
@@ -60,7 +61,7 @@ export default async function Approvals() {
       return {
         key: x.did, did: x.did, kind: "OVERRULE", asDrafted: x.agreed, name: holderName(v.a), account: x.account, caseId: x.caseId, amount: null, amountText: null,
         by: userById(x.by)?.name ?? x.by, ago: ago(x.at, d.now), mine: false, agreed: false,
-        aiText: `${CHOICE_LABEL[x.ai.suggest]} · ${Math.round(x.ai.confidence * 100)}% sure`, clash: x.ai.clash, traced: inr(v.traced), withinTraced: null,
+        aiText: `${CHOICE_LABEL[x.ai.suggest]}`, clash: x.ai.clash, traced: inr(v.traced), withinTraced: null,
         rules: null, score: v.a.score ? `${Math.round(v.a.score.muleScore * 100)}/100: ${muleClues(v, d.now).join(" · ")}` : null,
         officerChoice: CHOICE_LABEL[x.choice], reason: x.reason, note: x.note || null,
       };
@@ -68,11 +69,13 @@ export default async function Approvals() {
     ...pending.map((p): ApprovalItem => {
       const v = m.accounts.get(p.account)!;
       const x = decOf(p.pid);
+      // The trace the hold was sized on (with the officer's mule calls), so a right return never reads as too big.
+      const traced = holdBasis(d, p.caseId, p.account).traced;
       return {
         key: p.pid, pid: p.pid, kind: p.kind, name: holderName(v.a), account: p.account, caseId: p.caseId, amount: p.amount, amountText: inr(p.amount),
         by: userById(p.by)?.name ?? p.by, ago: ago(p.at, d.now), mine: p.by === u.id,
         agreed: x ? x.agreed : null, aiText: x ? `${CHOICE_LABEL[x.ai.suggest]} · ${Math.round(x.ai.confidence * 100)}% sure` : null, clash: x?.ai.clash ?? null,
-        traced: inr(v.traced), withinTraced: p.amount <= v.traced, rules: p.kind === "HOLD" ? suggestion(v).text : null,
+        traced: inr(traced), withinTraced: p.kind === "RELEASE" ? null : p.amount <= traced, rules: p.kind === "HOLD" ? suggestion(v).text : null,
         score: v.a.score ? `${Math.round(v.a.score.muleScore * 100)}/100: ${muleClues(v, d.now).join(" · ")}` : null,
         officerChoice: null, reason: x?.reason ?? null, note: (x ? x.note : p.note) || null,
         backBefore: p.kind === "HOLD" && sentBackBefore(d, p), review: p.kind === "HOLD" ? hideTrap(holdReview(d, p.pid)) : null, seed: Boolean(p.seed),

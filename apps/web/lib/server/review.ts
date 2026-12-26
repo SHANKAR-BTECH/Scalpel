@@ -15,7 +15,7 @@ export const REVIEW_CHECKS = ["path", "amount", "police", "impact"] as const;
 export type ReviewCheck = (typeof REVIEW_CHECKS)[number];
 export const SEND_BACK_CODES = [
   "Trail doesn't reach this account", "Amount doesn't match the trail", "Police request not usable yet",
-  "Holder needs a carve-out (pension or salary)", "Looks innocent: don't hold", "Other",
+  "Holder needs a carve-out (pension or salary)", "The holder doesn't look like a mule", "Looks innocent: don't hold", "Other",
 ] as const;
 
 export interface ReviewStep { id: string; at: number; from: string; fromId: string; to: string; amount: number; kind: "payment" | "move" }

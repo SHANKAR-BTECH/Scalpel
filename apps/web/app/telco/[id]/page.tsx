@@ -69,6 +69,8 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
   const first = (uid: string) => userById(uid)?.name.split(" ")[0] ?? uid;
   const keys = pieceKeys(a);
   const atMe = alertTrace(d, a, me.id);
+  // Before his own call the shift lead sees every link's figure: the kept one would give away what Imran ruled out.
+  const shown = hideAi ? atMe.all : atMe.kept;
   const requirements = lead && pendNow?.blind ? await signoffNeeds(d, pendNow, me.id) : null;
   const needs = requirements?.missing ?? [];
   const ownReason = lead && pendNow?.blind ? await signsOnOwnReason(d, pendNow) : false;
@@ -214,7 +216,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         </div>
         <div className="text-left lg:max-w-[420px] lg:shrink-0 lg:text-right">
           <span className="chip chip-phone chip-wrap" title="The rule that raised this alert">{a.rule}</span>
-          {atMe.kept.paidLinks > 0 && <p className="mt-2" data-testid="holdable-figure"><b className="block text-[30px] leading-none tabular-nums">{inr(atMe.kept.here)}</b><span className="text-[12.5px] muted">the bank can still hold for {atMe.kept.paidLinks} {atMe.kept.paidLinks === 1 ? "person" : "people"}</span></p>}
+          {shown.paidLinks > 0 && <p className="mt-2" data-testid="holdable-figure"><b className="block text-[30px] leading-none tabular-nums">{inr(shown.here)}</b><span className="text-[12.5px] muted">the bank can still hold for {shown.paidLinks} {shown.paidLinks === 1 ? "person" : "people"}</span></p>}
         </div>
       </div>
       {!hideAi && <p className="mt-2 text-[14px]" data-testid="ai-line"><b>AI suggests:</b> {ACTION_LABEL[a.ai.suggest]}.</p>}
@@ -329,7 +331,7 @@ export default async function TelcoAlert({ params, searchParams }: { params: Pro
         const st = callRecords(a.value, null, null).stats;
         const cut = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"].includes(t.action);
         const follow = alerts().filter((x) => x.after?.alert === a.id && alertShown(x, d.telcoByAlert)).map((x) => ({ id: x.id, title: x.title, rule: x.rule, decided: d.telcoByAlert.get(x.id) ? actLabel(d.telcoByAlert.get(x.id)!.action, d.telcoByAlert.get(x.id)!.ceir) : null }));
-        return <div className="mt-5"><TelcoAfter lead={lead} action={actLabel(t.action, t.ceir)} cut={cut} ago={when(t.at)} since={{ calls: after.length, last: after.length ? ago(after.at(-1)!.at, d.now) : null }}
+        return <div className="mt-5"><TelcoAfter lead={lead} action={actLabel(t.action, t.ceir)} cut={cut} reverify={t.action === "REVERIFY"} ago={when(t.at)} since={{ calls: after.length, last: after.length ? ago(after.at(-1)!.at, d.now) : null }}
           before={{ calls: mine.filter((c) => c.at <= t.at).length, perDay: st.perDay }} follow={follow}
           recheck={cut ? (() => {
             const due = rechecksDue(d).find((x) => x.t.tid === t.tid);

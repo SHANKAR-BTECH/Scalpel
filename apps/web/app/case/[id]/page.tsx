@@ -13,7 +13,7 @@ import { EvidenceStep, LookupRef } from "@/components/EvidenceStep";
 import { How } from "@/components/How";
 import { BankHandoff } from "@/components/TelcoHandoff";
 import { intakeChecks, endName, ruledOutMoney, evidencePacket } from "@/lib/server/live";
-import { caseMoney, fairTrace, heldOnCase } from "@/lib/server/money";
+import { caseMoney, fairTrace, heldOnCase, returnedElsewhere } from "@/lib/server/money";
 import { draftPlan, liveOf } from "@/lib/server/coworker";
 import { askTelcoAction, runTraceAction } from "@/app/actions";
 import { ago, inr, when, count, plainRefusal, scamName, clockLeft } from "@/lib/format";
@@ -107,21 +107,22 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   // The trace box states the same figures as the header.
   const stats: LiveStats | null = lv ? { ...lv.stats, leftOut: trail?.leftOut.length ?? 0, movedOut: shown.gone, catchable: shown.here, reached: money.holding.length, small: money.small,
     before: withCalls ? { here: money.here, gone: money.gone } : null } : null;
+  const elsewhere = returnedElsewhere(d, c.id);
   return (
     <div>
       <Link href="/inbox" className="inline-flex items-center gap-1 text-[13px] muted hover:text-[var(--fg)]"><ChevronLeft size={15} aria-hidden />Inbox</Link>
       <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="label"><span className="mono">{c.id}</span> · {count(c.complaints.length, "complaints")} · first {when(c.firstAt)}</p>
+          <p className="label"><span className="mono">{c.id}</span> · {count(c.complaints.length, "complaints")} · first {when(c.firstAt)}{d.closed.has(c.id) && <span className="chip chip-good ml-2" data-testid="case-closed">Closed</span>}</p>
           <h1 className="mt-1">{c.scamType}: {count(c.complaints.length, "victims")}</h1>
         </div>
         <dl className={`grid grid-cols-2 gap-x-6 gap-y-2 text-right ${["sm:grid-cols-4", "sm:grid-cols-5", "sm:grid-cols-6"][Number(ruled + outPays >= 100) + Number(money.returned >= 100)]}`} data-testid="case-numbers">
           <div><dt className="text-[12px] muted">Lost by victims</dt><dd className="text-[20px]"><How v={inr(c.reported)} how={`The ${count(c.complaints.length, "complaints")} on this case, at the bank's record of each payment.`} /></dd></div>
           <div><dt className="text-[12px] muted">Still at our bank</dt><dd className="text-[20px] text-[var(--accent)]" data-testid="still-here"><How v={inr(shown.here)} how={`Victims' money still in our accounts${withCalls ? `, with ${whose} ${count(muleCount, "mule calls")} (their own money counted as spent first)` : ", each holder counted at a fair share"}.${money.scattered >= 100 ? ` ${inr(money.scattered)} of it sits in accounts too small to draw.` : ""} Lost ${inr(money.lost)} = still here ${inr(shown.here)} + gone ${inr(shown.gone)}${money.takenOut >= 100 ? ` + taken out by ${officer ?? "you"} ${inr(money.takenOut)}` : ""}${money.returned >= 100 ? ` + sent back to victims ${inr(money.returned)}` : ""}.`} />
-            {withCalls && <span className="block text-[12px] muted" data-testid="still-with-calls">{inr(money.here)} before {whose} {count(muleCount, "mule calls")}</span>}</dd></div>
+            {withCalls && money.returned < 100 && <span className="block text-[12px] muted" data-testid="still-with-calls">{inr(money.here)} before {whose} {count(muleCount, "mule calls")}</span>}</dd></div>
           <div><dt className="text-[12px] muted">Already gone</dt><dd className="text-[20px]" data-testid="gone"><How v={inr(shown.gone)} how="Victims' money that left the bank: cash at ATMs, crypto, gold, or other banks." />
-            {withCalls && <span className="block text-[12px] muted">{inr(money.gone)} before</span>}</dd></div>
-          {money.returned >= 100 && <div><dt className="text-[12px] muted">Returned to victims</dt><dd className="text-[20px]" data-testid="returned-total">{inr(money.returned)}</dd></div>}
+            {withCalls && money.returned < 100 && <span className="block text-[12px] muted">{inr(money.gone)} before</span>}</dd></div>
+          {money.returned >= 100 && <div><dt className="text-[12px] muted">Returned to victims</dt><dd className="text-[20px]" data-testid="returned-total">{inr(money.returned)}{elsewhere >= 100 && <span className="block text-[12px] muted" data-testid="returned-elsewhere">+ {inr(elsewhere)} to other cases&apos; victims</span>}</dd></div>}
           {ruled + outPays >= 100 && <div><dt className="text-[12px] muted">Taken out by {officer ?? "you"}</dt><dd className="text-[20px]" data-testid="ruled-total"><How v={inr(ruled + outPays)} how={[ruled >= 100 && `${inr(ruled)} went along arrows ${officer ?? "you"} ruled "not scam money".`, outPays >= 100 && `${inr(outPays)} is the complaint ${officer ?? "you"} left out at the check.`].filter(Boolean).join(" ")} /></dd></div>}
           <div><dt className="text-[12px] muted">Holds proposed</dt><dd className="text-[20px]" data-testid="held-total"><How v={trail ? inr(drafted) : "—"} how={trail ? `Holds on the plan, waiting for Vikram, or placed (${inr(heldTotal)} placed).` : "Scalpel drafts holds after the trace."} />
             {trail && <span className="block text-[12px] muted" data-testid="held-placed">{inr(heldTotal)} placed</span>}

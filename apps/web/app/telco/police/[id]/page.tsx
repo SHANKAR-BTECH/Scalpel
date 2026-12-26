@@ -81,7 +81,7 @@ export default async function PoliceRequest({ params }: { params: Promise<{ id: 
             </div>
             <div className="mt-4 border-t border-[var(--line)] pt-3 text-[13.5px]">
               <p className="font-medium">4 · Do the dates fit the purpose?</p>
-              <p className="mt-1">{count(days, "days")} asked for. Telco-A releases at most {LEA_MAX_DAYS} days, and only the period the purpose needs.</p>
+              <p className="mt-1">{count(days, "days")} asked for. Telco-A&apos;s policy is {LEA_MAX_DAYS} days, and only the period the purpose needs. More is flagged to compliance.</p>
             </div>
           </section>
         </div>

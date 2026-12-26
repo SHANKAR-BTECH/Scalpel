@@ -36,6 +36,8 @@ export default async function VictimPage() {
     );
   }
   const pct = Math.round((status.current / (steps.length - 1)) * 100);
+  // A closed case with money sent back: every step is done, the last one too.
+  const finished = status.closed && status.returned > 0;
   return (
     <div className="mx-auto max-w-[760px]">
       <p className="label">SDB Bank · complaint status</p>
@@ -58,7 +60,7 @@ export default async function VictimPage() {
         <ol className="mt-3 grid grid-cols-5 gap-2 text-center text-[12.5px]">
           {steps.map((step, i) => (
             <li key={step} aria-current={i === status.current ? "step" : undefined} className={i <= status.current ? "font-semibold" : "muted"}>
-              <span className={`mx-auto mb-1 flex h-6 w-6 items-center justify-center rounded-full text-[12px] ${i < status.current ? "bg-[var(--good)] text-white" : i === status.current ? "border-2 border-[var(--good)]" : "border border-[var(--line)]"}`}>{i < status.current ? "✓" : i + 1}</span>
+              <span className={`mx-auto mb-1 flex h-6 w-6 items-center justify-center rounded-full text-[12px] ${i < status.current || finished ? "bg-[var(--good)] text-white" : i === status.current ? "border-2 border-[var(--good)]" : "border border-[var(--line)]"}`}>{i < status.current || finished ? "✓" : i + 1}</span>
               {step}
             </li>
           ))}
