@@ -1,3 +1,4 @@
+import { count } from "@/lib/format";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/server/auth";
@@ -44,7 +45,7 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
     row(["Trace", `Version ${tr.version} (hash ${tr.hash}), ${tr.pins.length} clues, saved by ${userById(tr.by)?.name ?? tr.by} at ${t(tr.at)} IST`]),
     row(["Decision", dec ? `${actLabel(dec.action, dec.ceir)} (${dec.reason})` : "Not decided yet"]),
     row(["Calls", `${a.calls.length} calls listed below; ${scam.length} reached people who later reported fraud`]),
-    ...groups.map((g) => row(["Linked SIMs action", `${g.outcome === "DONE" ? "" : "REFUSED: "}${g.action} on ${g.sims.length} SIM(s) linked to ${g.anchor}${g.refused.length ? ` (${g.refused.join("; ")})` : ""}, ${t(g.at)} IST`])),
+    ...groups.map((g) => row(["Linked SIMs action", `${g.outcome === "DONE" ? "" : "REFUSED: "}${g.action} on ${count(g.sims.length, "SIMs")} linked to ${g.anchor}${g.refused.length ? ` (${g.refused.join("; ")})` : ""}, ${t(g.at)} IST`])),
     ...shops.map((x) => row(["Shop action", `${x.outcome === "SUSPENDED" ? "Suspended and reported to DoT" : "Refused"}: ${x.pos}. ${x.why}`])),
     ...chk.signals.filter((x) => x.seen).map((x) => row(["Sign shown by the clues", `${x.label}: ${x.why}`])),
     ...chk.shows.map((x) => row(["AI summary of the clues", x])),

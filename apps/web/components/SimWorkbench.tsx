@@ -1,4 +1,5 @@
 "use client";
+import { count, dayRange, dayText } from "@/lib/format";
 import { ToolTabs } from "./ToolTabs";
 /**
  * Imran's SIM trace workbench. No one-click answer: he types a number, handset, shop, tower, route or ID document
@@ -204,7 +205,7 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
                       <div><dt className="label">Average call</dt><dd>{r.cdr.stats.avgSec} s</dd></div>
                       <div><dt className="label">Towers · handsets</dt><dd>{r.cdr.stats.towers.length} · {r.cdr.stats.handsets.length}</dd></div>
                     </dl>
-                    <PinBtn testid="pin-stats" on={has("stats", `${r.cdr.key}|${from}|${to}`)} label="Pin these statistics" onClick={() => add({ kind: "stats", ref: `${r.cdr!.key}|${from}|${to}`, label: `${r.cdr!.by} ${r.cdr!.key}, ${from} to ${to}: ${pct(r.cdr!.stats.inRatio)} incoming, ${r.cdr!.stats.perDay}/day, ${r.cdr!.stats.towers.length} tower(s)` })} />
+                    <PinBtn testid="pin-stats" on={has("stats", `${r.cdr.key}|${from}|${to}`)} label="Pin these statistics" onClick={() => add({ kind: "stats", ref: `${r.cdr!.key}|${from}|${to}`, label: `${r.cdr!.by} ${r.cdr!.key}, ${from && to ? dayRange(dayText(from), dayText(to)) : from ? `from ${dayText(from)}` : to ? `up to ${dayText(to)}` : "all days"}: ${pct(r.cdr!.stats.inRatio)} incoming, ${r.cdr!.stats.perDay}/day, ${count(r.cdr!.stats.towers.length, "towers")}` })} />
                   </div>
                 )}
                 {r.cdr.rows.length > 0 && (
@@ -315,7 +316,7 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
                 {r.route.found && (
                   <>
                     <ul className="mt-2 list-disc pl-5">{r.route.lines.map((l) => <li key={l.owner}>{l.owner} <span className="muted">({l.kind})</span></li>)}{r.route.devices.map((d) => <li key={d}>Flagged device <Go onClick={() => fill("imei", d)}>{d}</Go></li>)}</ul>
-                    <PinBtn testid="pin-route" on={has("route", r.route.id)} label="Pin this route" onClick={() => add({ kind: "route", ref: r.route!.id, label: `${r.route!.id}: ${r.route!.lines.length} genuine line(s)` })} />
+                    <PinBtn testid="pin-route" on={has("route", r.route.id)} label="Pin this route" onClick={() => add({ kind: "route", ref: r.route!.id, label: `${r.route!.id}: ${count(r.route!.lines.length, "genuine lines")}` })} />
                   </>
                 )}
               </div>
@@ -371,7 +372,7 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
             <p className="mt-1"><b>Suggests: {draft.label}.</b> {draft.why}</p>
             {draft.pins.some((p) => !has(p.kind, p.ref)) && (
               <button type="button" className="btn btn-sm mt-2" data-testid="use-ai-draft" onClick={() => { setPins((x) => [...x, ...draft.pins.filter((p) => !x.some((y) => y.kind === p.kind && y.ref === p.ref))]); setCheck(null); }}>
-                {pins.length === 0 ? `Start from the AI's draft (${draft.pins.length} pins)` : "Add the AI's pins"}
+                {pins.length === 0 ? `Start from the AI's draft (${count(draft.pins.length, "pins")})` : "Add the AI's pins"}
               </button>
             )}
             <p className="mt-1.5 text-[12px] muted">Its pins are marked &ldquo;AI&rdquo; in your trace. Unpin what doesn&apos;t hold up; what it didn&apos;t look at is yours to look up.</p>
@@ -390,7 +391,7 @@ export function SimWorkbench({ alert, leads, start, firstDay, lastDay, saved, lo
                   <p className="label">{PIN_TITLE[kind]}</p>
                   <ul className="mt-1 space-y-1">
                     {list.slice(0, 10).map((p) => (
-                      <li key={p.ref} className="flex items-center justify-between gap-2"><span className="truncate">{fromAi.has(`${p.kind}::${p.ref}`) && <span className="chip chip-blue mr-1.5" data-testid="ai-pin">AI</span>}{p.label}</span>
+                      <li key={p.ref} className="flex items-center justify-between gap-2"><span className="min-w-0 [overflow-wrap:anywhere]">{fromAi.has(`${p.kind}::${p.ref}`) && <span className="chip chip-blue mr-1.5" data-testid="ai-pin">AI</span>}{p.label}</span>
                         <button type="button" aria-label="Unpin" className="text-[var(--muted)] hover:text-[#0d0d0d]" onClick={() => drop(p)}><X size={13} /></button>
                       </li>
                     ))}

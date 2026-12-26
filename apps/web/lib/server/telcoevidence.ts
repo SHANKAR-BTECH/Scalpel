@@ -53,7 +53,10 @@ function numbersOf(a: Alert): string[] {
 /** Why a counter that looks clean doesn't fit a fraud alert, in one plain sentence. */
 export function misfit(label: string, claim: string): string {
   const l = label.toLowerCase();
-  if (l.startsWith("sims activated")) return `The SIMs were not bought together: they were activated over ${claim.replace(", ", " in ")}.`;
+  if (l.startsWith("sims activated")) {
+    const m = claim.match(/^(?:(\d+ of \d+) in )?(\d+ days?), (\d+ shops?)$/);
+    return m ? `The SIMs were not bought together: ${m[1] ?? "they"} were activated over ${m[2]}, and they came from ${m[3]}.` : `The SIMs were not bought together: ${claim}.`;
+  }
   if (l.startsWith("different numbers")) return `It calls few strangers: ${claim} new numbers a day.`;
   if (l.startsWith("genuine lines")) return `Real businesses use the same gateway (${claim}), so a route block would cut them too.`;
   if (l.startsWith("cell towers")) return `It moves between ${claim} cell towers, like a phone someone carries.`;
@@ -189,6 +192,10 @@ function build(a: Alert) {
     if (l.includes("someone else's number")) return { shows: `${off.length} of ${sw.length} in the switch log`, piece: "switch" };
     if (l.includes("numbers shown")) return { shows: `${new Set(off.map((r) => norm(r.presented))).size} in the switch log`, piece: "switch" };
     if (l.includes("genuine lines")) { const r = T.routes.find((x) => x.devices.some((dv) => sw.some((w) => w.entry.includes(dv))) || x.lines.length); return { shows: r ? `${r.lines.length} registered business line${r.lines.length === 1 ? "" : "s"} share ${r.id}` : "no shared route on record", piece: "switch" }; }
+    if (l.startsWith("sims activated") && subs.length > 1) {
+      const at = subs.map((s) => s.activatedAt).filter((x): x is number => Boolean(x)).sort((x, y) => x - y);
+      return { shows: `${at.length} SIM papers, activated ${day(at[0]!)} to ${day(at.at(-1)!)}`, piece: "papers" };
+    }
     if (l.includes("swapped") || l.includes("owned for") || l.includes("owned before") || l.includes("rented") || l.includes("activated") || l.includes("registered") || l.includes("forwarding") || l.includes("first seen") || l.includes("watched shop")) {
       const me = subs.find((x) => norm(x.msisdn) === norm(a.value)) ?? subs[0];
       if (!me) return { shows: "no SIM papers on file", piece: "papers" };

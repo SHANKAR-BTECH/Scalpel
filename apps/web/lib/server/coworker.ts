@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { model, holderName, W, type AccountView } from "./world";
 import { aiView, clueClash, type Choice } from "./judge";
 import { party } from "./bank";
-import { inr, when, shownDiff } from "@/lib/format";
+import { inr, plainClue, when, shownDiff } from "@/lib/format";
 import type { Desk, Decision } from "./desk";
 import { liveCase, liveOfTrails, type LiveCase } from "./live";
 import { magistrateState } from "./findings";
@@ -261,7 +261,7 @@ function factsFor(v: AccountView, now: number, band: string | undefined, swap: b
   // "business current account" clue on a savings account, would read as nonsense to a reviewer).
   for (const c of [...(v.a.score?.why ?? [])].filter((x) => !/long history|opened only/i.test(x.clue) && clueAgrees(x.clue, x.push, v.a.type)).sort((a, b) => Math.abs(b.push) - Math.abs(a.push)).slice(0, 3)) {
     const no = clueClash(v.a.id, c.clue);
-    f.push(no ? { id: `fact:clue:${c.clue}`, label: `Model read: ${c.clue.charAt(0).toLowerCase()}${c.clue.slice(1)}`, dir: null, disproved: no } : { id: `fact:clue:${c.clue}`, label: c.clue, dir: c.push > 0 ? "up" : "down" });
+    f.push(no ? { id: `fact:clue:${c.clue}`, label: `Model read: ${c.clue.charAt(0).toLowerCase()}${plainClue(c.clue.slice(1))}`, dir: null, disproved: no } : { id: `fact:clue:${c.clue}`, label: plainClue(c.clue), dir: c.push > 0 ? "up" : "down" });
   }
   return f;
 }

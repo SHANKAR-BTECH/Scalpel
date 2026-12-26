@@ -2,7 +2,7 @@
  *  the evidence clashes so a person should look. Built from the mule-score model (run live on the statement, lib/server/mulemodel.ts) and the
  *  rules engine (run live on the police request). Nothing here is random. */
 import { W, model, type AccountView } from "./world";
-import { inr } from "@/lib/format";
+import { inr, plainClue } from "@/lib/format";
 
 export type Choice = "HOLD" | "NO_HOLD" | "SEND_BACK";
 export interface AiView {
@@ -123,7 +123,7 @@ export function muleClues(v: AccountView, now: number): string[] {
     const long = r.match(/long history \((\d+) days\)/i);
     if (long && age < 365) return false;
     return true;
-  });
+  }).map(plainClue);
 }
 
 /** A rule check that cut the hold down to what is allowed is not a failure of the police request: the request is

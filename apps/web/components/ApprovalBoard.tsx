@@ -72,7 +72,7 @@ export function ApprovalBoard({ items, clean = null }: { items: ApprovalItem[]; 
     );
   };
   return (
-    <div ref={board} className="scroll-mt-20 grid items-start gap-5 lg:grid-cols-[minmax(320px,440px)_1fr]">
+    <div ref={board} className="scroll-mt-20 grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(320px,440px)_minmax(0,1fr)]">
       <div className="space-y-3">
         {rest.length > 0 && <ul className="space-y-2" data-testid="queue">{rest.map(row)}</ul>}
         {clean && (

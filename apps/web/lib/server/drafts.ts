@@ -4,6 +4,7 @@
  * and the report can't be signed until he ties each one to a pin of the right kind or deletes it. It drafts; it
  * never sends and never decides what is true.
  */
+import { day } from "@/lib/format";
 import { alertById, actLabel, type TAction } from "./telco";
 import { checkTrace, pinKey, type PinRef } from "./tracecheck";
 import type { PinKind } from "@/lib/pins";
@@ -19,7 +20,6 @@ export interface DraftLine {
 /** The decisions that send a report to DoT: the ones that cut a handset or a line. */
 export const REPORTED: TAction[] = ["BAR_IMEI", "BLOCK_ROUTE", "SUSPEND_TRUNK", "DISCONNECT"];
 
-const day = (t: number) => new Date(t + 19_800_000).toISOString().slice(0, 10);
 
 /** Built on the server from the decision and his saved trace; the browser only chooses a pin or deletes a line. */
 export function dotDraft(alertId: string, dec: { action: TAction; at: number; cited: string[]; linkedTo?: string | null; ceir?: boolean }, pins: PinRef[]): DraftLine[] {

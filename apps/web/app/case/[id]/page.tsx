@@ -16,7 +16,7 @@ import { intakeChecks, endName, ruledOutMoney, evidencePacket } from "@/lib/serv
 import { caseMoney, fairTrace, heldOnCase } from "@/lib/server/money";
 import { draftPlan, liveOf } from "@/lib/server/coworker";
 import { askTelcoAction, runTraceAction } from "@/app/actions";
-import { ago, inr, when, count, plainRefusal, clockLeft } from "@/lib/format";
+import { ago, inr, when, count, plainRefusal, scamName, clockLeft } from "@/lib/format";
 import { userById } from "@/lib/users";
 import { describe } from "@/lib/server/describe";
 import { alerts, alertForTarget, ACTION_LABEL, actLabel, type TAction } from "@/lib/server/telco";
@@ -90,7 +90,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
   const fairDrafted = rows.reduce((t, r) => t + (r.choice === "HOLD" ? r.draft : 0), 0) + placedOrPending;
   const days = Math.max(1, Math.round((c.lastReportAt - c.firstAt) / 86_400_000));
   const summary = [
-    `${count(c.complaints.length, "people")} reported a ${c.scamType.toLowerCase()} scam over ${count(days, "days")}, from ${when(c.firstAt)}. They lost ${inr(c.reported)} in all.`,
+    `${count(c.complaints.length, "people")} reported ${scamName(c.scamType)} over ${count(days, "days")}, from ${when(c.firstAt)}. They lost ${inr(c.reported)} in all.`,
     `How they were tricked, in the first victim's words: "${c.complaints[0]!.story}"`,
     c.calls.length ? `The calls came from ${phoneHelp!.device === "recently swapped SIM" ? "a recently swapped SIM" : `one ${phoneHelp!.device}`}: ${count(c.calls.length, "calls")} to ${count(phoneHelp!.victims, "victims")}.` : "No scam calls are linked to these victims at Telco-A.",
     `Their money reached ${count(c.accounts.length, "accounts")} at this bank. The police sent a hold request for each of them.`,
@@ -162,7 +162,7 @@ export default async function CasePage({ params }: { params: Promise<{ id: strin
         <aside className="grid items-start gap-3 lg:grid-cols-2">
           <div className="card p-4" id="phone-panel" data-testid="phone-panel">
             <h2 className="text-[var(--phone)]">The phone behind it</h2>
-            <p className="mt-1 text-[14px]">{c.calls.length} scam calls reached these victims.</p>
+            <p className="mt-1 text-[14px]">{count(c.calls.length, "scam calls")} reached these victims.</p>
             {(() => {
               // The same case at Telco-A: the alerts its fraud desk works on these calls. Banks see the outcome only, never call records.
               const tal = alerts().filter((a) => a.cases.includes(c.id));

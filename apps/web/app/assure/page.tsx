@@ -96,7 +96,7 @@ export default async function Assure() {
             return (
               <li key={c.id}><Link href={`/assure/proof/${c.id}`} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] px-3 py-2 text-[13.5px] hover:bg-white/70" data-testid="proof-link">
                 <span><span className="mono">{c.id}</span> <span className="muted">· {c.title}</span></span>
-                <span className={`chip whitespace-normal text-right ${sg ? "chip-good" : n || stale ? "chip-warn" : "chip-grey"}`} style={{ whiteSpace: "normal" }}>{sg ? "Signed" : stale ? "Signed earlier · changed since" : n ? [heldN ? `${heldN} held` : "", waitN ? `${waitN} waiting` : "", n - heldN - waitN - signedN ? `${n - heldN - waitN - signedN} decided` : "", signedN ? `${signedN} signed by the officer` : ""].filter(Boolean).join(" · ") + ` of ${mine.length} holding ₹1,000+` : "Not started"}</span>
+                <span className={`chip whitespace-normal text-right ${sg ? "chip-good" : n || stale ? "chip-warn" : "chip-grey"}`} style={{ whiteSpace: "normal" }}>{sg ? "Signed" : stale ? "Signed earlier · changed since" : n ? [heldN ? `${heldN} held` : "", waitN ? `${waitN} waiting` : "", n - heldN - waitN - signedN ? `${n - heldN - waitN - signedN} sent back or not held` : "", signedN ? `${signedN} signed by the officer` : ""].filter(Boolean).join(" · ") : "Not started"}</span>
               </Link></li>
             );
           })}
@@ -144,12 +144,12 @@ export default async function Assure() {
 
       <div className="fold-group mt-6">
         <details className="fold" data-testid="fold-rules">
-          <summary>Rules, tamper check and who carries the holds <span className="fold-hint">· {chainOk.ok ? `all ${d.chain.length} records intact` : "a record is broken"}</span></summary>
+          <summary>Rules, tamper check and who carries the holds <span className="fold-hint">· {chainOk.ok ? `all ${count(d.chain.length, "records")} intact` : "a record is broken"}</span></summary>
       <section className="mt-6 grid gap-4 lg:grid-cols-2">
         <div className="card p-4" data-testid="chain">
           <h2>Tamper check</h2>
           <p className="mt-1 text-[13.5px] muted">Every action is written with a fingerprint (SHA-256) of the one before it. Changing any old record breaks every fingerprint after it.</p>
-          <p className={`mt-3 chip ${chainOk.ok ? "chip-good" : "chip-bad"}`}>{chainOk.ok ? `All ${d.chain.length} records intact` : `Broken at record ${chainOk.brokenAt}: ${chainOk.reason}`}</p>
+          <p className={`mt-3 chip ${chainOk.ok ? "chip-good" : "chip-bad"}`}>{chainOk.ok ? `All ${count(d.chain.length, "records")} intact` : `Broken at record ${chainOk.brokenAt}: ${chainOk.reason}`}</p>
           <ActForm action={tamperAction} label="Run a tamper test" variant="ghost" size="sm" testid="tamper-test" className="mt-3" />
           <p className="mt-1 text-[12px] muted">Changes one old record in a copy and checks that the fingerprints catch it.</p>
           {d.chain.length > 0 && <p className="mt-2 break-all mono text-[11.5px] muted">Latest fingerprint {d.chain.at(-1)!.hash}</p>}
@@ -163,7 +163,7 @@ export default async function Assure() {
         <div className="card p-4">
           <h2>Who carries the holds</h2>
           <p className="mt-1 text-[13.5px] muted">Above 1.00× would mean innocent money is caught.</p>
-          <table className="table mt-2">
+          <div className="overflow-x-auto"><table className="table mt-2">
             <thead><tr><th>Group</th><th>Accounts</th><th>Held</th><th>Ratio</th></tr></thead>
             <tbody>
               {Object.entries(f.byGroup).map(([g, s]) => (
@@ -171,7 +171,7 @@ export default async function Assure() {
               ))}
               {heldRows.length === 0 && <tr><td colSpan={4} className="muted">No holds yet.</td></tr>}
             </tbody>
-          </table>
+          </table></div>
           <p className="mt-2 text-[12.5px] muted">Victims&apos; money still unheld across all cases: <b data-testid="unheld">{inr(left.notHeld)}</b> of {inr(left.here)} ({pct(left.notHeld / Math.max(1, left.here))}), counted account by account{left.calls ? ` with the officer's ${count(left.calls, "mule calls")}` : ""}.</p>
         </div>
       </section>
@@ -197,13 +197,13 @@ export default async function Assure() {
           <section className="mt-6 card p-4" data-testid="blind-rate">
             <h2>Agreed without looking</h2>
             <p className="mt-1 text-[13.5px] muted">How often each person signed or answered without the evidence in front of them. Quick signing is allowed; it shows up here.</p>
-            <table className="table mt-3 w-full text-[13.5px]">
+            <div className="overflow-x-auto"><table className="table mt-3 w-full text-[13.5px]">
               <thead><tr><th>Person</th><th>What counts</th><th className="text-right">Without looking</th></tr></thead>
               <tbody>{list.map(([by, x]) => (
                 <tr key={`${by}|${x.what}`} data-testid="blind-row" data-person={by}><td>{userById(by)?.name ?? by}</td><td className="muted">{x.what}</td>
                   <td className={`text-right ${x.blind / x.total > 0.5 ? "text-[var(--warn)]" : ""}`}>{x.blind} of {x.total} ({Math.round((x.blind / x.total) * 100)}%)</td></tr>
               ))}</tbody>
-            </table>
+            </table></div>
           </section>
         );
       })()}
@@ -341,7 +341,7 @@ export default async function Assure() {
       })()}
         </details>
         <details className="fold" data-testid="fold-telco">
-          <summary>Telco-A&apos;s record <span className="fold-hint">· {count(d.telco.length, "alert decisions")}, linked SIMs, police requests, past decisions coming back</span></summary>
+          <summary>Telco-A&apos;s record <span className="fold-hint">· {count(d.telco.length, "decisions")} on alerts; also linked SIMs, police requests and past decisions coming back</span></summary>
       <section className="mt-6 card p-4" data-testid="telco-ledger">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2>Telco-A analyst and its AI</h2>

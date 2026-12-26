@@ -90,7 +90,7 @@ export function TelcoTrace(p: TelcoTraceProps) {
       <ol className="mt-3 grid gap-2 text-[13px] sm:grid-cols-5" data-testid="trace-chain">
         <li className="rounded-xl bg-[var(--phone-tint,#eef4ff)] px-3 py-2"><span className="label block">Device</span><b className="block">{p.device.label}</b><span className="block mono text-[11.5px] muted">{p.device.sub}</span></li>
         <li className="rounded-xl bg-white/70 px-3 py-2"><span className="label block">SIMs</span><b className="block">{p.simCount || "one line"}</b></li>
-        <li className="rounded-xl bg-white/70 px-3 py-2" data-testid="trace-people"><span className="label block">People called</span><b className="block">{p.all.people}</b>{p.ruledOut > 0 && <span className="block text-[11.5px] muted">{p.ruledOut} ruled out</span>}</li>
+        <li className="rounded-xl bg-white/70 px-3 py-2" data-testid="trace-people"><span className="label block">{p.all.paidLinks ? "People called" : "Called most often"}</span><b className="block">{p.all.people}</b>{p.ruledOut > 0 && <span className="block text-[11.5px] muted">{p.ruledOut} ruled out</span>}</li>
         <li className="rounded-xl bg-white/70 px-3 py-2" data-testid="trace-paid"><span className="label block">Paid after a call</span><b className="block">{k.paidLinks ? <><CountUp value={k.paid} format="inr" /> · {k.paidLinks} people</> : "nobody"}</b></li>
         <li className="rounded-xl bg-[var(--good-tint,#eaf7ef)] px-3 py-2" data-testid="trace-here"><span className="label block">Bank can still hold</span><b className="block">{k.paidLinks ? <CountUp value={k.here} format="inr" /> : "–"}</b>{k.paidLinks > 0 && <span className="block text-[11.5px] muted">{inr(Math.max(0, k.paid - k.here))} already gone</span>}</li>
       </ol>

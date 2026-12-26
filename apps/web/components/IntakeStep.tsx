@@ -7,7 +7,7 @@ import Link from "next/link";
 import { ActForm } from "./ActForm";
 import { saveAndTraceAction } from "@/app/actions";
 import { AlertTriangle, CheckCircle2, ListChecks } from "lucide-react";
-import { inr } from "@/lib/format";
+import { count, inr } from "@/lib/format";
 
 export interface IntakeCheckView {
   id: string; kind: "amount" | "repeat" | "found" | "police"; ok: boolean; victim?: string; amount?: number;
@@ -63,7 +63,7 @@ export function IntakeStep({ caseId, summary, checks, saved, canDecide, payments
     <section className="card p-5" id="step-check" data-testid="intake">
       <h2>{ex.length ? `${ex.length} thing${ex.length === 1 ? "" : "s"} don't match the bank` : "Everything matches the bank"}</h2>
       <p className="mt-1 text-[13.5px] muted" data-testid="scalpel-work">
-        Scalpel checked {found.length} payment references, {police.length} police requests and every amount: {passed.length} passed{ex.length ? `, ${ex.length} need${ex.length === 1 ? "s" : ""} you` : ""}.
+        Scalpel checked {count(found.length, "payment references")}, every amount, and the police {police.length === 1 ? "request" : "requests"} on the {police.length === 1 ? "account" : `${police.length} accounts`} victims paid first: {passed.length} passed{ex.length ? `, ${ex.length} need${ex.length === 1 ? "s" : ""} you` : ""}.
       </p>
 
       {ex.length > 0 && (
@@ -112,12 +112,12 @@ export function IntakeStep({ caseId, summary, checks, saved, canDecide, payments
 
       {canDecide && (
         <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--line)] pt-4" data-testid="intake-go">
-          <ActForm action={saveAndTraceAction} hidden={{ case: caseId, answers: json }} label={`Save and start the trace (${toTrace} of ${payments} payments)`} pendingLabel="Tracing…" testid="save-intake"
+          <ActForm action={saveAndTraceAction} hidden={{ case: caseId, answers: json }} label={`Save and start the trace (${toTrace} of ${count(payments, "payments")})`} pendingLabel="Tracing…" testid="save-intake"
             blocked={left > 0 ? `Pick an option on ${left === 1 ? "the card" : `the ${left} cards`} marked in red above${ex.some((k) => ans[k.id]?.choice) ? " (each needs a reason of 5+ letters)" : ""}.` : null}
             onBlocked={() => { setFlag(true); document.querySelector("[data-testid=exception][data-settled=no]")?.scrollIntoView({ block: "center" }); }} />
           <p className="text-[13px]" data-testid="left-count">
             {left > 0 ? <span className="text-[var(--warn)]">{left === 1 ? "1 card" : `${left} cards`} above still need{left === 1 ? "s" : ""} your pick.</span>
-              : <span className="muted" data-testid="trace-preview">Follows <b className="money">{inr(money)}</b> from {toTrace} of {payments} payments.</span>}
+              : <span className="muted" data-testid="trace-preview">Follows <b className="money">{inr(money)}</b> from {toTrace} of {count(payments, "payments")}.</span>}
           </p>
           <Link href={`/case/${caseId}/work`} className="ml-auto text-[13px] underline underline-offset-2" data-testid="open-trail">Follow it by hand instead</Link>
         </div>
@@ -125,7 +125,7 @@ export function IntakeStep({ caseId, summary, checks, saved, canDecide, payments
       {!canDecide && <p className="mt-4 chip chip-grey">The fraud officer works this case</p>}
 
       <details className="mt-4" data-testid="passed-box">
-        <summary className="cursor-pointer text-[13px] muted">{passed.length} checks passed</summary>
+        <summary className="cursor-pointer text-[13px] muted">{count(passed.length, "checks")} passed</summary>
         <table className="mt-2 w-full text-[13px]" data-testid="passed">
           <tbody>
             {passed.map((k) => (

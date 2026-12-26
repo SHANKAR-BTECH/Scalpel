@@ -92,7 +92,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
               <span className={`mt-2 inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-medium ${soon ? "bg-[var(--warn-tint)] text-[var(--warn-ink,#8a5a00)]" : "bg-[var(--surface-2,#f7f8fa)]"}`} data-testid="case-leaves">{live ? `Accounts pass money on in ~${c.minutesToCashOut} min` : c.lastMoveAt ? `Money last moved ${ago(c.lastMoveAt, d.now)}` : `Accounts usually pass money on in ~${c.minutesToCashOut} min`}</span>
               <span className="mt-3 block text-[13px] muted">{count(c.complaints.length, "victims")} · last ticket {ago(c.lastReportAt, d.now)}</span>
               <span className="mt-2 flex flex-wrap gap-1.5">
-                {started ? <span className="chip">{h.length} of {withMoney.length} held</span> : <span className="chip chip-grey">Not started</span>}
+                {started ? <span className="chip">{c.open >= 100 ? `${h.length} of ${withMoney.length} held` : `${count(h.length, "accounts")} held`}</span> : <span className="chip chip-grey">Not started</span>}
                 {pending > 0 && <span className="chip chip-warn">{pending} waiting approval</span>}
                 {linked.length > 0 && <span className="chip text-[var(--phone)]">Same phone as {count(linked.length, "other cases")}</span>}
                 {d.handoffs.filter((x) => !x.replies[c.id] && x.links.some((l) => l.caseId === c.id)).slice(0, 1).map((x) =>

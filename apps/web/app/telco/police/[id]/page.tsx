@@ -7,7 +7,7 @@ import { leaById, leaRequests, leaPreRead, leaDay, LEA_MAX_DAYS } from "@/lib/se
 import { ActForm } from "@/components/ActForm";
 import { LeaDecideForm } from "@/components/LeaDecideForm";
 import { leaOfficerAction, leaCallbackAction, leaNumberAction } from "@/app/actions";
-import { when } from "@/lib/format";
+import { count, dayRange, when } from "@/lib/format";
 import { isLead, userById } from "@/lib/users";
 
 const OUT: Record<string, string> = { RELEASE: "Released as asked", NARROW: "Released less than asked", REFUSE: "Refused" };
@@ -39,7 +39,7 @@ export default async function PoliceRequest({ params }: { params: Promise<{ id: 
               <div><dt className="label">Officer, as written</dt><dd>{r.officer}, {r.rankWritten}</dd></div>
               <div><dt className="label">Station</dt><dd>{r.station}</dd></div>
               <div><dt className="label">Case</dt><dd>{r.caseRef}</dd></div>
-              <div><dt className="label">Dates asked for</dt><dd>{leaDay(r.from)} to {leaDay(r.to)} <span className="muted">({days} days)</span></dd></div>
+              <div><dt className="label">Dates asked for</dt><dd>{dayRange(leaDay(r.from), leaDay(r.to))} <span className="muted">({count(days, "days")})</span></dd></div>
             </dl>
             <p className="mt-3 text-[14px]"><span className="label block">Purpose</span>{r.purpose}</p>
             <p className="mt-3 text-[14px]"><span className="label block">Numbers</span><span className="mono">{r.numbers.join(" · ")}</span></p>
@@ -81,7 +81,7 @@ export default async function PoliceRequest({ params }: { params: Promise<{ id: 
             </div>
             <div className="mt-4 border-t border-[var(--line)] pt-3 text-[13.5px]">
               <p className="font-medium">4 · Do the dates fit the purpose?</p>
-              <p className="mt-1">{days} days asked for. Telco-A releases at most {LEA_MAX_DAYS} days, and only the period the purpose needs.</p>
+              <p className="mt-1">{count(days, "days")} asked for. Telco-A releases at most {LEA_MAX_DAYS} days, and only the period the purpose needs.</p>
             </div>
           </section>
         </div>

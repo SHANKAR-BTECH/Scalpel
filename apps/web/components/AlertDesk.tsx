@@ -5,6 +5,7 @@
  * argues against his call can be overruled only in his own words, and then a second analyst signs it on their own
  * login; so does any high-impact step. The workbench stays behind "Investigate more".
  */
+import { count } from "@/lib/format";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -240,7 +241,7 @@ export function AlertDesk(p: AlertDeskProps) {
                 <div className="mt-2 border-l-[3px] border-[var(--warn)] px-3 py-1.5 text-[13px]" data-testid="signoff-needs"><b>Before you sign:</b>
                   <ul className="list-disc pl-5">{p.pending.needs!.map((n) => <li key={n}>{withLinks(n, p.pending!.needLinks ?? [], p.pending!.genuine ?? [], openSim)}</li>)}</ul>
                   {(p.pending.needLinks?.length ?? 0) > 1 && <button type="button" className="btn btn-sm mt-1" data-testid="open-need-links"
-                    onClick={() => p.pending!.needLinks!.forEach((x) => window.dispatchEvent(new CustomEvent("scalpel-open-link", { detail: x.key })))}>Open the {p.pending.needLinks!.length} links to check</button>}
+                    onClick={() => p.pending!.needLinks!.forEach((x) => window.dispatchEvent(new CustomEvent("scalpel-open-link", { detail: x.key })))}>Open the {count(p.pending.needLinks!.length, "links")} to check</button>}
                   <p className="text-[12px] muted">What you open counts at once. The server checks this list again when you press Sign.</p></div>
               )}
               {!p.pending.mine && Object.entries(simRec).map(([n, r]) => <p key={n} className="mt-1.5 border-l-[3px] border-[var(--line-strong)] px-3 py-1 text-[13px]" data-testid="genuine-record">{r}</p>)}
@@ -342,7 +343,7 @@ export function AlertDesk(p: AlertDeskProps) {
           </div>}
           {p.reportable && p.linked.length > 0 && act && CUTS.includes(act) && (
             <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" name="report" className="mt-0.5" data-testid="desk-report" />
-              <span>Report to DoT the {p.linked.length === 1 ? "phone" : `${p.linked.length} phones`} of accounts the bank signed as mules:
+              <span>Report to DoT the {p.linked.length === 1 ? "phone" : `${count(p.linked.length, "phones")}`} of accounts the bank signed as mules:
                 <span className="mt-0.5 block mono text-[12px]" data-testid="desk-report-list">{p.linked.map((l) => `${l.msisdn} (${l.name}${l.caseId ? `, ${l.caseId}` : ""})`).join(" · ")}</span></span></label>
           )}
           {needsSecond && <p className="text-[12.5px]" data-testid="desk-second">{signoff}</p>}

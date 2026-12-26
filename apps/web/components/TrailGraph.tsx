@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Graph, GNode, GEdge } from "@/lib/server/graph";
 import { useStill } from "./useStill";
-import { inr } from "@/lib/format";
+import { count, inr } from "@/lib/format";
 
 const H = 48, ROW = 64, TOP = 30, MIN_W = 136, MAX_W = 176, MIN_GAP = 26, MAX_GAP = 96;
 const GREY = "#8b919b";
@@ -95,7 +95,7 @@ export function TrailGraph({ g, onEdge, picked, onNode, focus }: { g: Graph; onE
           {lines.map((l) => (
             <path key={`${l.key}>${l.e.kind}`} d={l.d} fill="none" stroke={INK[l.k]} strokeWidth={thick(l)} strokeDasharray={l.k === "call" ? "4 4" : undefined}
               markerEnd={`url(#tip-${l.k})`} opacity={hover && !lit(l.e) ? 0.12 : l.k === "main" || (hover && lit(l.e)) ? 1 : 0.6} style={{ transition: "opacity .2s" }} data-line={l.k}>
-              <title>{l.e.kind === "call" ? `${l.e.calls ?? 1} call(s)` : inr(l.e.amount)}</title>
+              <title>{l.e.kind === "call" ? count(l.e.calls ?? 1, "calls") : inr(l.e.amount)}</title>
             </path>
           ))}
           {/* Dots run along the main road only, the way the money went. */}
@@ -127,7 +127,7 @@ export function TrailGraph({ g, onEdge, picked, onNode, focus }: { g: Graph; onE
                   strokeWidth={held || pending || focus === x.id ? 1.8 : 1} strokeDasharray={x.kind === "group" ? "3 3" : undefined} />
                 {x.kind === "mule" && <rect width={4} height={H} fill="var(--bad)" data-mule="yes" />}
                 <text x="11" y="20" fontSize="12.5" fontWeight="600" fill={x.kind === "phone" ? "var(--phone)" : "var(--fg)"}>{clip(x.label, chars)}</text>
-                <text x="11" y="37" fontSize="11" fill={held ? "var(--accent-ink)" : pending ? "var(--warn)" : "var(--muted)"}>{clip(under(x), Math.floor((W - 16) / 5.9))}</text>
+                <text x="11" y="37" fontSize="11" fill={held ? "var(--accent-ink)" : pending ? "var(--warn)" : "var(--muted)"}>{clip(under(x), Math.floor((W - 16) / 5.4))}</text>
                 <title>{[x.label, under(x), x.tip].filter(Boolean).join(" · ")}</title>
               </g>
             );

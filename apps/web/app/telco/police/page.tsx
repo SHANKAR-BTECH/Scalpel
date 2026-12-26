@@ -3,7 +3,7 @@ import { ChevronRight, FileLock2 } from "lucide-react";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { leaRequests, leaDay } from "@/lib/server/lea";
-import { ago } from "@/lib/format";
+import { ago, dayRange } from "@/lib/format";
 
 const OUT: Record<string, string> = { RELEASE: "Released as asked", NARROW: "Released less", REFUSE: "Refused" };
 
@@ -33,7 +33,7 @@ export default async function PoliceRequests() {
                     <span className="min-w-0">
                       <span className="block font-semibold">{r.officer}, {r.station}</span>
                       <span className="block text-[12.5px] muted">{r.caseRef}</span>
-                      <span className="block text-[12.5px] muted">{r.numbers.length} number{r.numbers.length === 1 ? "" : "s"} · {leaDay(r.from)} to {leaDay(r.to)}{r.urgent && <span className="ml-1.5 chip chip-warn">Marked urgent</span>}</span>
+                      <span className="block text-[12.5px] muted">{r.numbers.length} number{r.numbers.length === 1 ? "" : "s"} · {dayRange(leaDay(r.from), leaDay(r.to))}{r.urgent && <span className="ml-1.5 chip chip-warn">Marked urgent</span>}</span>
                     </span>
                   </span>
                   <span className="text-[13px]">{done ? <><span className="label block">Answered</span>{OUT[done.outcome]}{done.flags.length > 0 && <span className="block text-[var(--bad)]">{done.flags.length} flag{done.flags.length > 1 ? "s" : ""}</span>}</> : <><span className="label block">Your checks</span>{checks ? `${checks} done` : <span className="muted">{r.urgent ? "Urgent: check first" : "New request"}</span>}</>}</span>

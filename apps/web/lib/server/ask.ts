@@ -8,7 +8,7 @@ import { model, W, type AccountView } from "./world";
 import { party } from "./bank";
 import { moneyIn } from "./review";
 import { blocking, type Choice } from "./judge";
-import { inr, when } from "@/lib/format";
+import { inr, plainClue, when } from "@/lib/format";
 import { magistrateState } from "./findings";
 
 import type { AskAnswer, Intent } from "@/lib/askmatch";
@@ -35,7 +35,7 @@ export function whatIf(v: AccountView): WhatIf[] {
   const s = v.a.score;
   if (!s) return [];
   const z = logit(s.muleScore);
-  return s.why.map((w) => { const without = sig(z - w.push); return { clue: w.clue, push: w.push, without, flips: (s.muleScore >= 0.5) !== (without >= 0.5) }; })
+  return s.why.map((w) => { const without = sig(z - w.push); return { clue: plainClue(w.clue), push: w.push, without, flips: (s.muleScore >= 0.5) !== (without >= 0.5) }; })
     .sort((a, b) => Math.abs(b.push) - Math.abs(a.push));
 }
 

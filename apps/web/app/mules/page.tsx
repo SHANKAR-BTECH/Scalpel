@@ -1,5 +1,5 @@
 /** Every likely mule account across all cases, with the mule-score model's reasons and who it passed money to. */
-import { count, inrShort } from "@/lib/format";
+import { count, inrShort, plainClue } from "@/lib/format";
 import { requireUser } from "@/lib/server/auth";
 import { desk } from "@/lib/server/desk";
 import { model, holderName, exitLabel, W, GATEWAY } from "@/lib/server/world";
@@ -75,7 +75,7 @@ export default async function Mules() {
           <ul className="mt-2 space-y-1.5 text-[13.5px]">
             {unsure.map((r) => {
               const clash = clueClashes(m.accounts.get(r.id)!)[0];
-              return <li key={r.id} data-testid="mule-unsure"><b>{r.name}</b> <span className="muted">· {r.caseId} · {Math.round(r.score * 100)}/100 · {inr(r.traced)}{r.withCall != null && r.withCall !== r.traced ? <span data-testid="mule-call"> {r.withCall > r.traced ? "+" : "−"} {inr(Math.abs(shownDiff(r.withCall, r.traced)))} {r.upstream ? "from mule calls upstream" : "from the mule call"}</span> : " still here"}</span>{r.status === "held" ? <span className="chip chip-blue ml-1">Held</span> : r.status === "pending" ? <span className="chip chip-warn ml-1">Waiting</span> : r.status === "returned" ? <span className="chip chip-good ml-1">Returned</span> : null}{clash && <span className="block text-[12.5px]"><s className="muted">Model read: {clash.clue.charAt(0).toLowerCase()}{clash.clue.slice(1)}</s> <span className="text-[var(--warn)]">{clash.fact}</span></span>}</li>;
+              return <li key={r.id} data-testid="mule-unsure"><b>{r.name}</b> <span className="muted">· {r.caseId} · {Math.round(r.score * 100)}/100 · {inr(r.traced)}{r.withCall != null && r.withCall !== r.traced ? <span data-testid="mule-call"> {r.withCall > r.traced ? "+" : "−"} {inr(Math.abs(shownDiff(r.withCall, r.traced)))} {r.upstream ? "from mule calls upstream" : "from the mule call"}</span> : " still here"}</span>{r.status === "held" ? <span className="chip chip-blue ml-1">Held</span> : r.status === "pending" ? <span className="chip chip-warn ml-1">Waiting</span> : r.status === "returned" ? <span className="chip chip-good ml-1">Returned</span> : null}{clash && <span className="block text-[12.5px]"><s className="muted">Model read: {clash.clue.charAt(0).toLowerCase()}{plainClue(clash.clue.slice(1))}</s> <span className="text-[var(--warn)]">{clash.fact}</span></span>}</li>;
             })}
           </ul>
         </details>

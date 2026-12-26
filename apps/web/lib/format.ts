@@ -56,7 +56,18 @@ export function inDays(due: number, now: number): string {
 }
 export const pct = (x: number) => `${Math.round(x * 100)}%`;
 /** "1 decision", "2 decisions": the word is given in its plural form. */
-export const count = (n: number, plural: string) => `${n} ${n === 1 ? plural.replace(/ies$/, "y").replace(/s$/, "") : plural}`;
+export const count = (n: number, plural: string) => `${n} ${n === 1 && plural === "people" ? "person" : n === 1 ? plural.replace(/ies$/, "y").replace(/s$/, "") : plural}`;
+
+/** A scam type inside a sentence: "a fake KYC update scam", "an investment scam". */
+export const scamName = (type: string) => { const t = type[0]!.toLowerCase() + type.slice(1); return `${/^[aeiou]/.test(t) ? "an" : "a"} ${t}${/scam$/i.test(t) ? "" : " scam"}`; };
+/** "2026-12-11" as "11 Dec 2026"; two dates as one when they are the same day. */
+export const dayText = (ymd: string) => day(Date.parse(`${ymd}T12:00:00+05:30`));
+export const dayRange = (from: string, to: string) => from === to ? from : `${from} to ${to}`;
+
+/** A model clue as people say it: "24 hours", not "1440 minutes"; "8 years", not "2920 days". The model keeps its own words. */
+export const plainClue = (s: string) => s
+  .replace(/(\d+) minutes/g, (t, n) => Number(n) >= 120 ? `${Math.round(Number(n) / 60)} hours` : t)
+  .replace(/(\d+) days/g, (t, n) => Number(n) >= 730 ? `${Math.round(Number(n) / 365)} years` : t);
 
 /** The block rule's short code text, said in plain words for people. */
 export function plainRefusal(r: string): string {
