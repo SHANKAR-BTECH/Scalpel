@@ -50,6 +50,9 @@ jobs:
       - run: pnpm --filter web exec playwright install --with-deps chromium
       - run: pnpm --filter web e2e
       # A failed browser test leaves a snapshot of the page as it stood: keep it, so a rare failure can be explained.
+      # The same snapshot, in words, in the log itself.
+      - if: failure()
+        run: find apps/web/test-results -name error-context.md -exec head -c 20000 {} \;
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
