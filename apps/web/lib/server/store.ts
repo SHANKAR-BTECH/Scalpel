@@ -84,7 +84,10 @@ export class MemoryStore implements Store {
     check?.(this.log);
     checkAppend(this.log.length, drafts.map((d) => d.payload));
     const out: AuditEntry[] = [];
-    for (const d of drafts) { const e = await appendEntry(this.log, d); this.log.push(e); out.push(e); }
+    // Shown all at once, like the database's single insert: a reader never sees half a batch.
+    const work = [...this.log];
+    for (const d of drafts) { const e = await appendEntry(work, d); work.push(e); out.push(e); }
+    this.log.push(...out);
     this.rev++;
     return out;
   }

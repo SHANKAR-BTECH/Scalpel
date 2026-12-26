@@ -114,3 +114,29 @@ describe("taking a sent hold back", () => {
     await expect(takeBack(priya, p.pid)).rejects.toThrow(/no longer waiting/);
   });
 });
+
+describe("a plan is sent whole", () => {
+  it("anyone reading while it is saved sees none of it or all of it; sending it twice adds nothing", async () => {
+    useStore(new MemoryStore());
+    await resetDemo(asha);
+    await traceIt(priya, id);
+    const opened = await signAll(priya, id);
+    const seen = new Set<number>();
+    let on = true;
+    const watch = (async () => { while (on) { seen.add((await desk()).proposals.filter((p) => p.caseId === id && !p.seed).length); await new Promise((r) => setTimeout(r, 0)); } })();
+    const s = await store();
+    const writes: string[][] = [];
+    const real = s.append.bind(s);
+    s.append = (d, c) => { writes.push(d.map((x) => x.type)); return real(d, c); };
+    await sendPlan(priya, id, [], { opened });
+    const total = (await waiting()).length;
+    await new Promise((r) => setTimeout(r, 5));
+    on = false; await watch;
+    expect(total).toBeGreaterThan(1);
+    expect(writes.filter((w) => w.includes("DECISION"))).toHaveLength(1);
+    expect([...seen].filter((n) => n !== 0 && n !== total)).toEqual([]);
+    const before = (await s.chain()).length;
+    await expect(sendPlan(priya, id, [], { opened })).rejects.toThrow();
+    expect((await s.chain()).length).toBe(before);
+  });
+});

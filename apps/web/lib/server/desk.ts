@@ -867,7 +867,7 @@ function decideDrafts(u: User, pid: string, approved: boolean, note: string, rev
   } };
 }
 
-export async function decideAccount(u: User, account: string, choice: Choice, reason: string, note: string, amount: number | null = null, first: { choice: Choice; amount: number | null } | null = null, extra: { [k: string]: Json } = {}, quiet = false, onCase: string | null = null): Promise<ActionResult> {
+export async function decideAccount(u: User, account: string, choice: Choice, reason: string, note: string, amount: number | null = null, first: { choice: Choice; amount: number | null } | null = null, extra: { [k: string]: Json } = {}, quiet = false, onCase: string | null = null, into: { drafts: EntryDraft[]; checks: ((c: AuditEntry[]) => void)[] } | null = null): Promise<ActionResult> {
   must(u.role === "officer", "Only the fraud officer decides on accounts.");
   must(["HOLD", "NO_HOLD", "SEND_BACK"].includes(choice), "Pick what to do.");
   must((REASONS as readonly string[]).includes(reason), "Pick a reason.");
@@ -912,11 +912,14 @@ export async function decideAccount(u: User, account: string, choice: Choice, re
     { at: now, actor: u.id, type: "DECISION", caseId, payload: { did, account, ai: { suggest: ai.suggest, confidence: ai.confidence, clash: ai.clash }, choice, reason, note: note.trim().slice(0, 500), agreed, needsSignoff, first: locked, changedAfterAi, ...extra, pid: pid ?? null, trail: { caseId: tr.caseId, version: tr.version, hash: tr.hash }, amount: choice === "HOLD" ? hold : null } },
   ];
   if (pid) drafts.push({ at: now, actor: u.id, type: "PROPOSE", caseId, payload: { pid, kind: "HOLD", account, amount: hold, note: `${reason}${note ? `: ${note}` : ""}` } });
-  await s.append(drafts, (c) => {
+  const check = (c: AuditEntry[]) => {
     const d = fold(c, now);
     must(!d.decisionByAccount.has(account), "This account has already been decided.");
     must(!d.holdByAccount.has(account) && !d.pendingByAccount.has(account), "This account already has a hold or one waiting.");
-  });
+  };
+  // A plan collects every account's entries and writes them together.
+  if (into) { into.drafts.push(...drafts); into.checks.push(check); }
+  else await s.append(drafts, check);
   const who = holderName(v.a);
   // A plan sends one notification for all its rows (sendPlan); a single decision sends its own.
   if (quiet) { /* sendPlan notifies once */ }
@@ -1227,6 +1230,9 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
   must(!spot || opened.has(spot.account), `Open ${spot?.name} first: Scalpel picked it for a random check.`);
   const warnings = (extra.warnings ?? []).map((w) => String(w).slice(0, 300)).slice(0, 10);
   must(!warnings.length || (extra.override ?? "").trim().length >= 5, "Scalpel's check before sending found something: write a short note on why you send anyway.");
+  // The whole plan lands in one write: the supervisor never sees half of it, which would move his random check to
+  // another hold while he is answering, and a failure never leaves some accounts sent and others not.
+  const plan: { drafts: EntryDraft[]; checks: ((c: AuditEntry[]) => void)[] } = { drafts: [], checks: [] };
   let holds = 0, decided = 0;
   for (const r of rows) {
     const c = calls[r.account]!;
@@ -1245,12 +1251,13 @@ export async function sendPlan(u: User, caseId: string, _raw: PlanAnswer[] = [],
     const note = [c.role === "mule" && r.amount !== r.draft ? `Mule call: own money counted as spent first (fair share ${inr(r.draft)} + top-up ${inr(shownDiff(r.amount, r.draft))})` : "", c.finding, c.reason].filter(Boolean).join(" · ");
     await decideAccount(u, r.account, r.choice, ROLE_REASON[c.role], note, r.choice === "HOLD" ? r.amount : null, topUp || upstream ? { choice: r.choice, amount: r.amount } : draft,
       { draft, topUp: upstream ? "upstream" : topUp ? "own" : null, reviewed: (c.scalpel && c.scalpel !== c.role) || (r.choice === "HOLD" && r.amount !== draft.amount && !topUp && !upstream) ? "change" : "agree", flagged: (r.flag !== null && !(r.model?.disagree && r.flag.startsWith(r.model.disagree))) || c.check?.ok === false, spot: r.spot, draftWrong: false, caught: false,
-        holderCall: c as unknown as Json, method: c.role === "mule" ? "own money first" : "fair share", draftAmount: r.draft }, true, caseId);
+        holderCall: c as unknown as Json, method: c.role === "mule" ? "own money first" : "fair share", draftAmount: r.draft }, true, caseId, plan);
     decided++;
     if (r.choice === "HOLD") holds++;
   }
   const text = (extra.handover ?? "").trim().slice(0, 1500);
-  if (text || warnings.length) await s.append([{ at: await demoNow(s), actor: u.id, type: "PLAN_NOTE", caseId, payload: { caseId, text: text || "(no handover note)", warnings, override: (extra.override ?? "").trim().slice(0, 300) } }]);
+  if (text || warnings.length) plan.drafts.push({ at: await demoNow(s), actor: u.id, type: "PLAN_NOTE", caseId, payload: { caseId, text: text || "(no handover note)", warnings, override: (extra.override ?? "").trim().slice(0, 300) } });
+  if (plan.drafts.length) await s.append(plan.drafts, (c) => plan.checks.forEach((x) => x(c)));
   const after = fold(await s.chain(), await demoNow(s));
   const signoffs = rows.filter((r) => { const dd = after.decisionByAccount.get(r.account); return Boolean(dd?.needsSignoff && !dd.pid); }).length;
   if (holds || signoffs) await s.notify([{ at: await demoNow(s), to: "vikram", link: "/approvals",
