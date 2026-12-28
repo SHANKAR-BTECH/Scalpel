@@ -54,7 +54,7 @@ jobs:
       - if: failure()
         run: find apps/web/test-results -name error-context.md -exec head -c 20000 {} \;
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: failed-browser-tests-${{ github.run_id }}-${{ github.run_attempt }}
           path: apps/web/test-results
